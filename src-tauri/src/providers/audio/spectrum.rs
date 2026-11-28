@@ -10,16 +10,86 @@ const BAND_EDGES_HZ: [(f32, f32); 4] = [
     (630.0, 2500.0),
     (2500.0, 10000.0),
 ];
-// Start-reference: lav nok til at et rigtigt signal slår ud med det
-// samme, høj nok til at lækage i nabobånd ikke normaliseres op.
-const INITIAL_REF_DB: f32 = -30.0;
-/// Laveste reference-niveau pr. bånd, så stille passager ikke blåses op.
-const MIN_REF_DB: f32 = -60.0;
-/// AGC-vinduet er 30 dB bredt: level 0 ved ref-30, level 1 ved ref.
-const AGC_RANGE_DB: f32 = 30.0;
-const REF_DECAY_PER_TICK: f32 = 0.15;
+/// Mindste dB-spænd mellem et bånds løbende max og min — uden et minimum
+/// bliver konstante signaler enten udefinerede eller låst på 1.0.
+const MIN_SPAN_DB: f32 = 10.0;
+/// Max falder 0.08 dB/tick når signalet ikke overstiger det.
+const HI_DECAY_PER_TICK: f32 = 0.08;
+/// Min stiger 0.08 dB/tick når signalet ligger over det.
+const LO_RISE_PER_TICK: f32 = 0.08;
+/// Min må højst falde 0.5 dB/tick, så ét stille hul ikke blæser spændet op.
+const LO_FALL_MAX_PER_TICK: f32 = 0.5;
+/// Bånd hvis niveau ligger mere end 48 dB under det kraftigste bånds max
+/// gates til 0 — ellers ville FFT-lækage fra en ren tone blive forstærket op.
+const FLOOR_BELOW_MAX_DB: f32 = 48.0;
 /// Under denne vindue-RMS regnes signalet som stille, og referencen fryses.
 const SILENCE_RMS: f32 = 1e-4;
+
+/// Adaptiv normalisering af en dB-måling: niveauet er placeringen mellem et
+/// løbende min og max, så selv små udsving i signalet giver synlig bevægelse.
+/// Max stiger øjeblikkeligt og falder langsomt; min falder begrænset og
+/// stiger langsomt, så dynamikken følger musikken uden at et enkelt stille
+/// mellemrum nulstiller alt.
+pub struct AdaptiveRange {
+    hi: f32,
+    lo: f32,
+    init: bool,
+}
+
+impl Default for AdaptiveRange {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AdaptiveRange {
+    pub fn new() -> Self {
+        Self {
+            hi: 0.0,
+            lo: 0.0,
+            init: false,
+        }
+    }
+
+    /// Nuværende løbende max — bruges til at beregne gulv på tværs af bånd
+    /// ud fra forrige ticks værdier.
+    pub fn hi(&self) -> f32 {
+        self.hi
+    }
+
+    pub fn level(&mut self, db: f32, floor_db: f32) -> f32 {
+        if !self.init {
+            self.hi = db;
+            self.lo = db - MIN_SPAN_DB;
+            self.init = true;
+        } else {
+            if db > self.hi {
+                self.hi = db;
+            } else {
+                self.hi -= HI_DECAY_PER_TICK;
+            }
+            if db < self.lo {
+                self.lo = (self.lo - LO_FALL_MAX_PER_TICK).max(db);
+            } else {
+                self.lo += LO_RISE_PER_TICK;
+            }
+        }
+        if self.hi - self.lo < MIN_SPAN_DB {
+            self.lo = self.hi - MIN_SPAN_DB;
+        }
+        // Gulvet anvendes EFTER spænd-håndhævelsen og vinder over det: et bånd
+        // hvis måling ligger under gulvet (fx FFT-lækage langt under det
+        // kraftigste bånd) skal gate til 0 — ellers ville spænd-håndhævelsen
+        // sænke lo under gulvet igen og forstærke lækagen op til 1.0.
+        self.lo = self.lo.max(floor_db);
+        if db <= self.lo {
+            return 0.0;
+        }
+        // hi >= db altid her (hi stiger øjeblikkeligt til db), og db > lo
+        // medfører hi > lo, så nævneren er positiv.
+        ((db - self.lo) / (self.hi - self.lo)).clamp(0.0, 1.0)
+    }
+}
 
 /// Iterativ radix-2 FFT (in-place, re/im har længde N = potens af 2).
 fn fft_inplace(re: &mut [f32], im: &mut [f32]) {
@@ -73,7 +143,7 @@ pub struct SpectrumAnalyzer {
     sample_rate: u32,
     ring: [f32; FFT_SIZE],
     pos: usize,
-    ref_db: [f32; 4],
+    ranges: [AdaptiveRange; 4],
     out: [f32; 4],
 }
 
@@ -83,7 +153,12 @@ impl SpectrumAnalyzer {
             sample_rate: sample_rate.max(1),
             ring: [0.0; FFT_SIZE],
             pos: 0,
-            ref_db: [INITIAL_REF_DB; 4],
+            ranges: [
+                AdaptiveRange::new(),
+                AdaptiveRange::new(),
+                AdaptiveRange::new(),
+                AdaptiveRange::new(),
+            ],
             out: [0.0; 4],
         }
     }
@@ -119,12 +194,29 @@ impl SpectrumAnalyzer {
         fft_inplace(&mut re, &mut im);
 
         let silent = rms < SILENCE_RMS;
+        if silent {
+            // Stilhed: niveauerne glider mod 0 uden at røre rangene — ellers
+            // ville den næste lyd stå overfor en forkert normalisering.
+            let mut result = [0u8; 4];
+            for (band, slot) in result.iter_mut().enumerate() {
+                self.out[band] *= 0.82;
+                *slot = (self.out[band] * 100.0).round().clamp(0.0, 100.0) as u8;
+            }
+            return result;
+        }
+
+        // Gulv pr. bånd = forrige ticks kraftigste max minus 48 dB, så ren
+        // FFT-lækage (langt under det dominerende bånd) gates til 0 i stedet
+        // for at blive auto-forstærket op.
+        let max_hi = self
+            .ranges
+            .iter()
+            .map(|r| r.hi())
+            .fold(f32::NEG_INFINITY, f32::max);
+        let floor_db = max_hi - FLOOR_BELOW_MAX_DB;
+
         let mut target = [0.0f32; 4];
         for (band, &(lo, hi)) in BAND_EDGES_HZ.iter().enumerate() {
-            if silent {
-                target[band] = 0.0;
-                continue;
-            }
             let nyquist_bin = FFT_SIZE / 2;
             let k_lo =
                 ((lo * FFT_SIZE as f32 / self.sample_rate as f32).ceil() as usize).min(nyquist_bin);
@@ -142,14 +234,10 @@ impl SpectrumAnalyzer {
             power /= (k_hi - k_lo).max(1) as f32;
             // Normaliser med N² så fuld-skala signal lander i et fornuftigt
             // dB-område omkring -20 .. -45 — ellers er alle dB positive og
-            // AGC-reference og -gulv virker ikke som beregnet.
+            // normaliseringen og -gulvet virker ikke som beregnet.
             power /= (FFT_SIZE as f32) * (FFT_SIZE as f32);
             let db = 10.0 * (power + 1e-12).log10();
-            self.ref_db[band] = db
-                .max(self.ref_db[band] - REF_DECAY_PER_TICK)
-                .max(MIN_REF_DB);
-            target[band] =
-                ((db - (self.ref_db[band] - AGC_RANGE_DB)) / AGC_RANGE_DB).clamp(0.0, 1.0);
+            target[band] = self.ranges[band].level(db, floor_db);
         }
 
         let mut result = [0u8; 4];
@@ -192,9 +280,11 @@ impl LevelSmoother {
     }
 }
 
-/// Peak-meter fallback for medie-widgetten: ét niveau formes til 4 bånd med
-/// fast profil og per-bånd release, så søjlerne ikke bevæger sig identisk.
+/// Peak-meter fallback for medie-widgetten: rå peak (0-1) normaliseres
+/// adaptivt i dB og formes til 4 bånd med fast profil og per-bånd release,
+/// så søjlerne ikke bevæger sig identisk.
 pub struct MeterBandShaper {
+    range: AdaptiveRange,
     values: [f32; 4],
 }
 
@@ -207,12 +297,25 @@ impl Default for MeterBandShaper {
 impl MeterBandShaper {
     const PROFILE: [f32; 4] = [0.9, 1.0, 0.8, 0.65];
     const RELEASE: [f32; 4] = [0.80, 0.84, 0.78, 0.74];
+    /// Session-peaks er dBFS; under -60 dB regnes der som stille.
+    const FLOOR_DB: f32 = -60.0;
 
     pub fn new() -> Self {
-        Self { values: [0.0; 4] }
+        Self {
+            range: AdaptiveRange::new(),
+            values: [0.0; 4],
+        }
     }
 
-    pub fn tick(&mut self, level: f32) -> [u8; 4] {
+    /// `peak` er den rå peak-meter-værdi (0-1). Peak <= 0 = stilhed: niveau
+    /// 0 uden at opdatere normaliseringen.
+    pub fn tick(&mut self, peak: f32) -> [u8; 4] {
+        let level = if peak <= 0.0 {
+            0.0
+        } else {
+            let db = 20.0 * peak.log10();
+            self.range.level(db, Self::FLOOR_DB)
+        };
         let mut out = [0u8; 4];
         for (band, slot) in out.iter_mut().enumerate() {
             let target = level * Self::PROFILE[band];
@@ -227,13 +330,23 @@ impl MeterBandShaper {
 mod tests {
     use super::*;
 
-    fn push_sine(analyzer: &mut SpectrumAnalyzer, freq: f32, sample_rate: u32, seconds: f32) {
+    fn push_sine_amp(
+        analyzer: &mut SpectrumAnalyzer,
+        freq: f32,
+        sample_rate: u32,
+        seconds: f32,
+        amplitude: f32,
+    ) {
         let count = (sample_rate as f32 * seconds) as usize;
         let mut buf = Vec::with_capacity(count);
         for i in 0..count {
-            buf.push(0.5 * (2.0 * PI * freq * i as f32 / sample_rate as f32).sin());
+            buf.push(amplitude * (2.0 * PI * freq * i as f32 / sample_rate as f32).sin());
         }
         analyzer.push(&buf);
+    }
+
+    fn push_sine(analyzer: &mut SpectrumAnalyzer, freq: f32, sample_rate: u32, seconds: f32) {
+        push_sine_amp(analyzer, freq, sample_rate, seconds, 0.5);
     }
 
     fn dominant_band(freq: f32) -> [u8; 4] {
@@ -243,6 +356,17 @@ mod tests {
         analyzer.tick()
     }
 
+    fn assert_leakage_gated(bands: [u8; 4], dominant: usize) {
+        for (band, &level) in bands.iter().enumerate() {
+            if band != dominant {
+                assert!(
+                    level <= 10,
+                    "lækage-bånd {band} skal gates af -48 dB-gulvet: {bands:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn sine_100hz_hits_band0() {
         let bands = dominant_band(100.0);
@@ -250,6 +374,7 @@ mod tests {
         for other in 1..4 {
             assert!(bands[0] > bands[other], "bånd 0 skal dominere: {bands:?}");
         }
+        assert_leakage_gated(bands, 0);
     }
 
     #[test]
@@ -259,6 +384,7 @@ mod tests {
         for other in 0..3 {
             assert!(bands[3] > bands[other], "bånd 3 skal dominere: {bands:?}");
         }
+        assert_leakage_gated(bands, 3);
     }
 
     #[test]
@@ -277,6 +403,92 @@ mod tests {
             bands[2] > bands[3],
             "bånd 2 skal dominere over 3: {bands:?}"
         );
+        assert_leakage_gated(bands, 2);
+    }
+
+    #[test]
+    fn loud_quiet_phases_swing_band0() {
+        // Regression for "bevæger sig for lidt": 10 ticks høj (amplitude 1.0),
+        // 10 ticks lav (amplitude 0.2 ≈ -14 dB), gentaget — bånd 0 skal nå
+        // >= 90 i hver høj fase og falde til <= 30 i hver lav fase.
+        let rate = 48_000;
+        let tick_seconds = 1600.0 / rate as f32;
+        let mut analyzer = SpectrumAnalyzer::new(rate);
+        // Opvarm ringbufferen så vinduet er fuldt af signal.
+        push_sine_amp(&mut analyzer, 100.0, rate, 0.5, 1.0);
+        for round in 0..2 {
+            let mut loud = analyzer.tick();
+            for _ in 1..10 {
+                push_sine_amp(&mut analyzer, 100.0, rate, tick_seconds, 1.0);
+                loud = analyzer.tick();
+            }
+            assert!(
+                loud[0] >= 90,
+                "runde {round}: høj fase skal ende højt: {loud:?}"
+            );
+            let mut quiet = loud;
+            for _ in 0..10 {
+                push_sine_amp(&mut analyzer, 100.0, rate, tick_seconds, 0.2);
+                quiet = analyzer.tick();
+            }
+            assert!(
+                quiet[0] <= 30,
+                "runde {round}: lav fase skal ende lavt: {quiet:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn adaptive_range_first_call_is_one() {
+        let mut range = AdaptiveRange::new();
+        let level = range.level(-30.0, -60.0);
+        assert!(level.is_finite(), "første niveau skal være endeligt");
+        assert!(
+            (level - 1.0).abs() < 0.01,
+            "første måling er pr. definition max: {level}"
+        );
+        // Konstant input: niveauet skal forblive veldefineret (min-span).
+        for _ in 0..50 {
+            let level = range.level(-30.0, -60.0);
+            assert!(level.is_finite(), "niveau må ikke blive NaN");
+        }
+    }
+
+    #[test]
+    fn adaptive_range_single_quiet_frame_drops_lo_slowly() {
+        let mut range = AdaptiveRange::new();
+        // Etabler et stabilt højt signal.
+        for _ in 0..5 {
+            range.level(-20.0, -60.0);
+        }
+        // Ét meget stille frame: lo må højst falde 0.5 dB, så et efterfølgende
+        // normalt frame ikke pludselig måles mod et enormt spænd.
+        range.level(-50.0, -60.0);
+        let recovery = range.level(-20.0, -60.0);
+        assert!(
+            recovery > 0.9,
+            "ét stille frame må ikke ødelægge normaliseringen: {recovery}"
+        );
+    }
+
+    #[test]
+    fn meter_shaper_swings_with_alternating_peaks() {
+        let mut shaper = MeterBandShaper::new();
+        let mut loud = shaper.tick(1.0);
+        for _ in 1..10 {
+            loud = shaper.tick(1.0);
+        }
+        assert!(loud[1] >= 90, "høj fase, bånd 1 højt: {loud:?}");
+        let mut quiet = loud;
+        for _ in 0..10 {
+            quiet = shaper.tick(0.2);
+        }
+        assert!(quiet[1] <= 30, "lav fase, bånd 1 lavt: {quiet:?}");
+        let mut loud2 = quiet;
+        for _ in 0..10 {
+            loud2 = shaper.tick(1.0);
+        }
+        assert!(loud2[1] >= 90, "anden høj fase, bånd 1 højt: {loud2:?}");
     }
 
     #[test]

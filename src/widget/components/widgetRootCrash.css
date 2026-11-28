@@ -1,0 +1,33 @@
+.widget-root-crash {
+  box-sizing: border-box;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  font-family: system-ui, sans-serif;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(24, 24, 28, 0.85);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.widget-root-crash-hint,
+.widget-root-crash-status {
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 11px;
+}
+.widget-root-crash details summary {
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 11px;
+}
+.widget-root-crash-detail {
+  max-height: 80px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.55);
+}

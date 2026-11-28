@@ -1,4 +1,6 @@
 import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
+import { CrashBoundary } from "../shared/CrashBoundary";
+import { WidgetCrash } from "./components/WidgetCrash";
 import type { ClusterModuleRenderProps } from "./cluster/clusterModuleShared";
 import type { Location } from "../shared/bindings";
 import type { ThemeId } from "../shared/bindings";
@@ -638,9 +640,15 @@ export function clampSizeToAllowed(
 export function renderWidget(kind: FreeWidgetKind, ctx: WidgetRenderContext): ReactNode {
   const meta = WIDGET_REGISTRY[kind];
   return (
-    <Suspense fallback={null}>
-      {meta.render({ ...ctx, size: clampSizeToAllowed(ctx.size, meta.allowedSizes) })}
-    </Suspense>
+    <CrashBoundary
+      context={`widget ${kind}`}
+      resetKey={kind}
+      fallback={(info) => <WidgetCrash info={info} compact={ctx.preview} />}
+    >
+      <Suspense fallback={null}>
+        {meta.render({ ...ctx, size: clampSizeToAllowed(ctx.size, meta.allowedSizes) })}
+      </Suspense>
+    </CrashBoundary>
   );
 }
 

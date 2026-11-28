@@ -1,0 +1,44 @@
+.widget-crash {
+  padding: calc(4 * var(--u));
+  min-height: 0;
+  overflow: hidden;
+}
+.widget-crash .state-error-body {
+  align-items: flex-start;
+  text-align: left;
+  gap: calc(3 * var(--u));
+}
+.widget-crash-actions {
+  gap: calc(3 * var(--u));
+  align-items: flex-start;
+  margin-top: calc(2 * var(--u));
+}
+.widget-crash-btn {
+  font-size: calc(10 * var(--u));
+  padding: calc(3 * var(--u)) calc(8 * var(--u));
+}
+.widget-crash-status {
+  max-width: 100%;
+}
+.widget-crash-details {
+  margin-top: calc(2 * var(--u));
+  max-width: 100%;
+  min-width: 0;
+}
+.widget-crash-details summary {
+  cursor: pointer;
+  color: var(--ink-3);
+  user-select: none;
+}
+.widget-crash-details summary:hover {
+  color: var(--ink-2);
+}
+.widget-crash-detail-text {
+  margin-top: calc(3 * var(--u));
+  max-height: calc(40 * var(--u));
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+  color: var(--ink-3);
+}

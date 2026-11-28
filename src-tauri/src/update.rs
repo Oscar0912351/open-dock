@@ -323,6 +323,9 @@ fn set_status(app: &AppHandle, status: &UpdateStatus) {
     if let Err(err) = crate::events::UpdateStatusEvent(status.clone()).emit(app) {
         log::warn!(target: "update", "Kunne ikke sende update://status: {err}");
     }
+    // Trayens flugtvej skifter mellem "Søg efter opdatering" og
+    // "Installer opdatering og genstart" ud fra netop denne status.
+    crate::tray::sync(app);
 }
 
 /// Henter manifest, sammenligner build-id og downloader automatisk i baggrunden

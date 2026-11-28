@@ -78,18 +78,20 @@ pub fn effective_engine_in_context(
     size: WidgetSize,
     windows_11: bool,
     game_overlay: bool,
-    native_backdrop_available: bool,
+    live_backdrop_available: bool,
 ) -> GlassEngine {
     let normal = effective_engine(preferred, widget_override, size, windows_11);
     if !game_overlay {
         return normal;
     }
     // Over et spil beholdes samme motor som på skrivebordet, så glasset ikke skifter
-    // farve ved fokus-skift. Kun motorer der ikke kan vise det der faktisk ligger bag
-    // (statisk tapet-plade / Win10-capture) falder tilbage til tint.
+    // farve ved fokus-skift. Wallpaper beholdes når et live backdrop findes — både
+    // native host backdrop og CaptureD2d (desktop duplication viser den komponerede
+    // skærm, altså også spillet bag widgetten). Kun helt uden live backdrop
+    // (før Win10 2004) falder vi tilbage til tint.
     match normal {
         GlassEngine::Acrylic => GlassEngine::Acrylic,
-        GlassEngine::Wallpaper if native_backdrop_available => GlassEngine::Wallpaper,
+        GlassEngine::Wallpaper if live_backdrop_available => GlassEngine::Wallpaper,
         _ => GlassEngine::Tint,
     }
 }

@@ -17,23 +17,10 @@ use windows::Win32::Media::Audio::{
     PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
     WAVEFORMATEX, WAVE_FORMAT_PCM,
 };
-use windows::Win32::System::Com::StructuredStorage::{
-    InitPropVariantFromBuffer, PropVariantClear, PROPVARIANT,
-};
-use windows::Win32::System::Com::{IAgileObject, IAgileObject_Impl};
-
-/// RAII-guard for en PROPVARIANT fra `InitPropVariantFromBuffer`: blobben er
-/// en CoTaskMem-kopi ejet af varianten og skal frigives med PropVariantClear.
-struct BlobPropVariant(PROPVARIANT);
-
-impl Drop for BlobPropVariant {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = PropVariantClear(&mut self.0);
-        }
-    }
-}
+use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+use windows::Win32::System::Com::{IAgileObject, IAgileObject_Impl, BLOB};
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+use windows::Win32::System::Variant::VT_BLOB;
 
 const SAMPLE_RATE: u32 = 48_000;
 const CHANNELS: u16 = 2;
@@ -95,15 +82,21 @@ impl ProcessLoopback {
             },
         };
 
-        // InitPropVariantFromBuffer kopierer params ind i en CoTaskMem-ejet
-        // blob inde i varianten. Guarden holder kopien levende til activationen
-        // er fuldført (eller timet ud) på alle returstier, og Drop frigiver den.
-        let propvariant = BlobPropVariant(unsafe {
-            InitPropVariantFromBuffer(
-                (&activation_params) as *const _ as *const core::ffi::c_void,
-                size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
-            )?
-        });
+        // ActivateAudioInterfaceAsync kræver vt = VT_BLOB med blobben pegende
+        // direkte på AUDIOCLIENT_ACTIVATION_PARAMS. InitPropVariantFromBuffer
+        // kan ikke bruges: den producerer VT_VECTOR|VT_UI1, som mmdevapi
+        // afviser med E_INVALIDARG. Blobben peger på stak-hukommelse, så den
+        // må ALDRIG røres af PropVariantClear — begge dele holdes levende i
+        // denne funktion til activationen er fuldført (eller timet ud).
+        let mut propvariant = PROPVARIANT::default();
+        unsafe {
+            let inner = &mut *propvariant.Anonymous.Anonymous;
+            inner.vt = VT_BLOB;
+            inner.Anonymous.blob = BLOB {
+                cbSize: size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
+                pBlobData: (&activation_params) as *const _ as *mut u8,
+            };
+        }
 
         let state: Arc<(Mutex<Option<SyncOperation>>, Condvar)> =
             Arc::new((Mutex::new(None), Condvar::new()));
@@ -112,14 +105,20 @@ impl ProcessLoopback {
         }
         .into();
 
-        unsafe {
+        // Hvert trin logges med navn og HRESULT, så en fejl kan diagnosticeres
+        // fra brugerens log — start kaldes højst én gang pr. pid (caller
+        // falder tilbage til session-meteret), så det spammer ikke.
+        if let Err(err) = unsafe {
             ActivateAudioInterfaceAsync(
                 VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
                 &IAudioClient::IID,
-                Some(&propvariant.0 as *const _),
+                Some(&propvariant as *const _),
                 &handler,
-            )?
-        };
+            )
+        } {
+            log::info!(target: "provider:media", "loopback pid {pid}: ActivateAudioInterfaceAsync fejlede ({err})");
+            return Err(err);
+        }
 
         // Vent max 2 s på completion-callbacken.
         let (lock, cvar) = &*state;
@@ -129,6 +128,7 @@ impl ProcessLoopback {
                 .wait_for(&mut guard, std::time::Duration::from_secs(2))
                 .timed_out();
             if timeout {
+                log::info!(target: "provider:media", "loopback pid {pid}: activation timed ud efter 2 s");
                 return Err(windows::core::Error::from_hresult(
                     windows::core::HRESULT::from_win32(1460), // ERROR_TIMEOUT
                 ));
@@ -141,11 +141,21 @@ impl ProcessLoopback {
 
         let mut hr = windows::core::HRESULT::default();
         let mut unknown: Option<windows::core::IUnknown> = None;
-        unsafe { operation.0.GetActivateResult(&mut hr, &mut unknown) }?;
-        hr.ok()?;
-        let client: IAudioClient = unknown
-            .and_then(|u| u.cast::<IAudioClient>().ok())
-            .ok_or_else(|| windows::core::Error::from(E_FAIL))?;
+        if let Err(err) = unsafe { operation.0.GetActivateResult(&mut hr, &mut unknown) } {
+            log::info!(target: "provider:media", "loopback pid {pid}: GetActivateResult fejlede ({err})");
+            return Err(err);
+        }
+        if let Err(err) = hr.ok() {
+            log::info!(target: "provider:media", "loopback pid {pid}: activation-hresult fejlede ({err})");
+            return Err(err);
+        }
+        let client: IAudioClient = match unknown.and_then(|u| u.cast::<IAudioClient>().ok()) {
+            Some(client) => client,
+            None => {
+                log::info!(target: "provider:media", "loopback pid {pid}: activation gav ikke en IAudioClient");
+                return Err(windows::core::Error::from(E_FAIL));
+            }
+        };
 
         let block_align = CHANNELS * (BITS_PER_SAMPLE / 8);
         let fmt = WAVEFORMATEX {
@@ -158,7 +168,7 @@ impl ProcessLoopback {
             cbSize: 0,
         };
 
-        unsafe {
+        if let Err(err) = unsafe {
             client.Initialize(
                 AUDCLNT_SHAREMODE_SHARED,
                 AUDCLNT_STREAMFLAGS_LOOPBACK
@@ -168,11 +178,15 @@ impl ProcessLoopback {
                 0,
                 &fmt,
                 None,
-            )?
-        };
+            )
+        } {
+            log::info!(target: "provider:media", "loopback pid {pid}: Initialize fejlede ({err})");
+            return Err(err);
+        }
 
         let event = unsafe { CreateEventW(None, false, false, None)? };
         if let Err(err) = unsafe { client.SetEventHandle(event) } {
+            log::info!(target: "provider:media", "loopback pid {pid}: SetEventHandle fejlede ({err})");
             unsafe {
                 let _ = CloseHandle(event);
             }
@@ -182,6 +196,7 @@ impl ProcessLoopback {
         let capture = match unsafe { client.GetService::<IAudioCaptureClient>() } {
             Ok(c) => c,
             Err(err) => {
+                log::info!(target: "provider:media", "loopback pid {pid}: GetService fejlede ({err})");
                 unsafe {
                     let _ = CloseHandle(event);
                 }
@@ -190,6 +205,7 @@ impl ProcessLoopback {
         };
 
         if let Err(err) = unsafe { client.Start() } {
+            log::info!(target: "provider:media", "loopback pid {pid}: Start fejlede ({err})");
             unsafe {
                 let _ = CloseHandle(event);
             }

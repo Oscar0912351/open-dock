@@ -1,4 +1,6 @@
 import { Suspense } from "react";
+import { CrashBoundary } from "../../shared/CrashBoundary";
+import { WidgetCrash } from "../components/WidgetCrash";
 import type { ClusterModule } from "../../shared/bindings";
 import type { ModuleMode } from "../../shared/bindings";
 import { formatPercent, formatTemperature, formatTime } from "../../shared/format";
@@ -24,9 +26,15 @@ export function ClusterModuleView({ mod, mode, shared, onToggleExpand }: ModuleC
   const Module = WIDGET_REGISTRY[mod.kind as FreeWidgetKind]?.ClusterModule;
   if (!Module) return null;
   return (
-    <Suspense fallback={null}>
-      <Module mod={mod} mode={mode} shared={shared} onToggleExpand={onToggleExpand} />
-    </Suspense>
+    <CrashBoundary
+      context={`klynge-modul ${mod.kind}`}
+      resetKey={mod.kind}
+      fallback={(info) => <WidgetCrash info={info} compact />}
+    >
+      <Suspense fallback={null}>
+        <Module mod={mod} mode={mode} shared={shared} onToggleExpand={onToggleExpand} />
+      </Suspense>
+    </CrashBoundary>
   );
 }
 

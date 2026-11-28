@@ -101,7 +101,7 @@ mod imp {
 
     use crate::providers::audio::loopback::ProcessLoopback;
     use crate::providers::audio::session::{aumid_matches_session, AudioSessions, SessionEntry};
-    use crate::providers::audio::spectrum::{peak_to_level, MeterBandShaper, SpectrumAnalyzer};
+    use crate::providers::audio::spectrum::{MeterBandShaper, SpectrumAnalyzer};
     use crate::providers::scheduler::ProviderKind;
 
     /// Den valgte session: enten spektrum via proces-loopback eller
@@ -234,8 +234,7 @@ mod imp {
                         }
                         bands = analyzer.tick();
                     } else {
-                        let level = peak_to_level(cap.entry.peak());
-                        bands = shaper.tick(level);
+                        bands = shaper.tick(cap.entry.peak());
                         let wait = next_tick.saturating_duration_since(Instant::now());
                         if stop.wait(wait) {
                             break;

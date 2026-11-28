@@ -30,6 +30,7 @@ struct TraySyncKey {
     edit_mode: bool,
     visible: bool,
     paused: bool,
+    update_ready: bool,
 }
 
 static LAST_KEY: OnceLock<Mutex<Option<TraySyncKey>>> = OnceLock::new();
@@ -159,6 +160,39 @@ pub fn handle_menu_event(app: &AppHandle, menu_id: &str) {
                 }
             });
         }
+        "tray:update:check" => {
+            let handle = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let lang = handle.state::<AppState>().config.read_with(|c| c.general.language);
+                match crate::update::check_and_stage(&handle).await {
+                    Ok(status) => notify_update_outcome(&handle, lang, &status),
+                    Err(err) => {
+                        log::warn!(target: "tray", "Opdateringstjek fra tray fejlede: {err:?}");
+                        let body = match lang {
+                            Language::Da => format!("Kunne ikke søge efter opdatering: {}", err),
+                            Language::En => format!("Could not check for update: {}", err),
+                        };
+                        notify(&handle, &body);
+                    }
+                }
+                crate::tray::sync(&handle);
+            });
+        }
+        "tray:update:install" => {
+            let handle = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let lang = handle.state::<AppState>().config.read_with(|c| c.general.language);
+                if let Err(err) = crate::update::install(&handle).await {
+                    log::warn!(target: "tray", "Install af opdatering fra tray fejlede: {err:?}");
+                    let body = match lang {
+                        Language::Da => format!("Opdateringen kunne ikke installeres: {}", err),
+                        Language::En => format!("The update could not be installed: {}", err),
+                    };
+                    notify(&handle, &body);
+                }
+                crate::tray::sync(&handle);
+            });
+        }
         "tray:quit" => {
             commands::app::quit_app(app);
         }
@@ -196,6 +230,55 @@ fn ensure_widgets_visible(app: &AppHandle) {
     }
 }
 
+/// Om trackeren har en verificeret installer klar — styrer om tray-punktet
+/// siger "Søg efter opdatering" eller "Installer opdatering og genstart".
+pub(crate) fn update_ready_for_tray(app: &AppHandle) -> bool {
+    app.try_state::<crate::update::UpdateTracker>()
+        .map(|tracker| update_ready_from_state(tracker.staged.lock().is_some(), tracker.last.lock().as_ref().map(|s| s.state)))
+        .unwrap_or(false)
+}
+
+fn update_ready_from_state(
+    staged: bool,
+    last_state: Option<crate::update::UpdateCheckState>,
+) -> bool {
+    staged || last_state == Some(crate::update::UpdateCheckState::Ready)
+}
+
+fn notify(app: &AppHandle, body: &str) {
+    use tauri_plugin_notification::NotificationExt;
+    if let Err(err) = app.notification().builder().title("Open Dock").body(body).show() {
+        log::warn!(target: "tray", "Kunne ikke vise notifikation: {err}");
+    }
+}
+
+/// Notifikation efter et manuelt opdateringstjek fra tray. Ready notificerer
+/// update.rs selv (notify_ready), så den ikke skal med her.
+fn notify_update_outcome(app: &AppHandle, lang: Language, status: &crate::update::UpdateStatus) {
+    let body = match status.state {
+        crate::update::UpdateCheckState::Ready => return,
+        crate::update::UpdateCheckState::UpToDate => match lang {
+            Language::Da => "Du har den nyeste version.".to_string(),
+            Language::En => "You have the latest version.".to_string(),
+        },
+        crate::update::UpdateCheckState::Dev => match lang {
+            Language::Da => "Opdateringer virker kun i den installerede app.".to_string(),
+            Language::En => "Updates only work in the installed app.".to_string(),
+        },
+        crate::update::UpdateCheckState::Available | crate::update::UpdateCheckState::Downloading => {
+            match lang {
+                Language::Da => "Opdateringen hentes — du får besked når den er klar.".to_string(),
+                Language::En => "The update is downloading — you will be notified when it is ready.".to_string(),
+            }
+        }
+        crate::update::UpdateCheckState::Failed => match lang {
+            Language::Da => "Opdateringen kunne ikke hentes. Prøv igen senere.".to_string(),
+            Language::En => "The update could not be downloaded. Try again later.".to_string(),
+        },
+    };
+    notify(app, &body);
+}
+
 fn parse_add_kind(raw: &str) -> Option<WidgetKind> {
     match raw {
         "clock" => Some(WidgetKind::Clock),
@@ -215,11 +298,13 @@ fn last_key_lock() -> &'static Mutex<Option<TraySyncKey>> {
 fn current_key(app: &AppHandle) -> TraySyncKey {
     let state = app.state::<AppState>();
     let cfg = state.config.get();
+    let update_ready = update_ready_for_tray(app);
     TraySyncKey {
         language: cfg.general.language,
         edit_mode: state.edit_mode.load(Ordering::Acquire),
         visible: state.widgets_visible.load(Ordering::Acquire),
         paused: state.paused.load(Ordering::Acquire),
+        update_ready,
     }
 }
 
@@ -246,6 +331,8 @@ struct TrayCopy {
     note: &'static str,
     discord: &'static str,
     all_in_one: &'static str,
+    update_check: &'static str,
+    update_install: &'static str,
     quit: &'static str,
 }
 
@@ -265,6 +352,8 @@ fn copy_for(lang: Language) -> TrayCopy {
             note: "Note",
             discord: "Discord",
             all_in_one: "Alt i én",
+            update_check: "Søg efter opdatering",
+            update_install: "Installer opdatering og genstart",
             quit: "Afslut Open Dock",
         },
         Language::En => TrayCopy {
@@ -281,6 +370,8 @@ fn copy_for(lang: Language) -> TrayCopy {
             note: "Note",
             discord: "Discord",
             all_in_one: "All in one",
+            update_check: "Check for update",
+            update_install: "Install update and restart",
             quit: "Quit Open Dock",
         },
     }
@@ -341,6 +432,14 @@ fn build_menu(app: &AppHandle, key: &TraySyncKey) -> Result<Menu<Wry>, AppError>
 
     let sep1 = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
+    // Native flugtvej der virker selv hvis alle webviews er brudt: søg efter
+    // opdatering, eller installér når en er klar.
+    let (update_id, update_text) = if key.update_ready {
+        ("tray:update:install", copy.update_install)
+    } else {
+        ("tray:update:check", copy.update_check)
+    };
+    let update_item = MenuItemBuilder::with_id(update_id, update_text).build(app)?;
     let quit_item = MenuItemBuilder::with_id("tray:quit", copy.quit).build(app)?;
 
     let menu = MenuBuilder::new(app)
@@ -351,6 +450,7 @@ fn build_menu(app: &AppHandle, key: &TraySyncKey) -> Result<Menu<Wry>, AppError>
         .item(&sep1)
         .item(&add_submenu)
         .item(&sep2)
+        .item(&update_item)
         .item(&quit_item)
         .build()?;
 
@@ -419,6 +519,16 @@ fn render_tray_icons() -> (Vec<u8>, Vec<u8>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn update_item_variant_follows_staged_state() {
+        use crate::update::UpdateCheckState;
+        assert!(update_ready_from_state(true, None));
+        assert!(update_ready_from_state(false, Some(UpdateCheckState::Ready)));
+        assert!(!update_ready_from_state(false, Some(UpdateCheckState::UpToDate)));
+        assert!(!update_ready_from_state(false, Some(UpdateCheckState::Downloading)));
+        assert!(!update_ready_from_state(false, None));
+    }
 
     #[test]
     fn renders_open_dock_tray_icons() {

@@ -6,6 +6,7 @@ import { t, setLocale, type Locale } from "../shared/i18n";
 import { ipc, on } from "../shared/ipc";
 import { reportFailure } from "../shared/logging";
 import { installErrorReporting } from "../shared/runtime";
+import { CrashBoundary } from "../shared/CrashBoundary";
 import { useTauriEvent } from "../shared/hooks/useTauriEvent";
 import { fireIpc } from "../shared/logging";
 import "../shared/theme.css";
@@ -142,6 +143,8 @@ function OverlayBar() {
 const root = document.getElementById("root");
 if (root) {
   ReactDOM.createRoot(root).render(
-    mode === "bar" ? <OverlayBar /> : <GridOverlay monitor={monitorName} />,
+    <CrashBoundary context="overlay-root" fallback={() => null}>
+      {mode === "bar" ? <OverlayBar /> : <GridOverlay monitor={monitorName} />}
+    </CrashBoundary>,
   );
 }
