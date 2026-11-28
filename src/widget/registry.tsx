@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import type { ClusterModuleRenderProps } from "./cluster/clusterModuleShared";
 import type { Location } from "../shared/bindings";
 import type { ThemeId } from "../shared/bindings";
@@ -167,13 +167,13 @@ export interface WidgetMeta {
   defaultSettings: Record<string, unknown>;
   settingsSchema: readonly WidgetSettingField[];
   render: (ctx: WidgetRenderContext) => ReactNode;
-  renderCluster: (props: ClusterModuleRenderProps) => ReactNode;
+  ClusterModule: ComponentType<ClusterModuleRenderProps>;
 }
 
 export const WIDGET_REGISTRY: Record<FreeWidgetKind, WidgetMeta> = {
   clock: {
     kind: "clock",
-    renderCluster: LazyClockClusterModule,
+    ClusterModule: LazyClockClusterModule,
     nameKey: "widgets.clock.name",
     descriptionKey: "widgets.clock.desc",
     allowedSizes: ["pill", "s", "m"],
@@ -229,7 +229,7 @@ export const WIDGET_REGISTRY: Record<FreeWidgetKind, WidgetMeta> = {
   },
   nowPlaying: {
     kind: "nowPlaying",
-    renderCluster: LazyNowPlayingClusterModule,
+    ClusterModule: LazyNowPlayingClusterModule,
     nameKey: "widgets.nowPlaying.name",
     descriptionKey: "widgets.nowPlaying.desc",
     allowedSizes: ["pill", "s", "m", "l"],
@@ -289,7 +289,7 @@ export const WIDGET_REGISTRY: Record<FreeWidgetKind, WidgetMeta> = {
   },
   system: {
     kind: "system",
-    renderCluster: LazySystemClusterModule,
+    ClusterModule: LazySystemClusterModule,
     nameKey: "widgets.system.name",
     descriptionKey: "widgets.system.desc",
     allowedSizes: ["pill", "s", "m", "l"],
@@ -354,7 +354,7 @@ export const WIDGET_REGISTRY: Record<FreeWidgetKind, WidgetMeta> = {
   },
   weather: {
     kind: "weather",
-    renderCluster: LazyWeatherClusterModule,
+    ClusterModule: LazyWeatherClusterModule,
     nameKey: "widgets.weather.name",
     descriptionKey: "widgets.weather.desc",
     allowedSizes: ["s", "m", "l"],
@@ -409,7 +409,7 @@ export const WIDGET_REGISTRY: Record<FreeWidgetKind, WidgetMeta> = {
   },
   note: {
     kind: "note",
-    renderCluster: LazyNoteClusterModule,
+    ClusterModule: LazyNoteClusterModule,
     nameKey: "widgets.note.name",
     descriptionKey: "widgets.note.desc",
     allowedSizes: ["s", "m", "l"],
@@ -470,7 +470,7 @@ export const WIDGET_REGISTRY: Record<FreeWidgetKind, WidgetMeta> = {
   },
   timer: {
     kind: "timer",
-    renderCluster: LazyTimerClusterModule,
+    ClusterModule: LazyTimerClusterModule,
     nameKey: "widgets.timer.name",
     descriptionKey: "widgets.timer.desc",
     allowedSizes: ["pill", "s", "m", "l"],
@@ -525,7 +525,7 @@ export const WIDGET_REGISTRY: Record<FreeWidgetKind, WidgetMeta> = {
   },
   discord: {
     kind: "discord",
-    renderCluster: LazyDiscordClusterModule,
+    ClusterModule: LazyDiscordClusterModule,
     nameKey: "widgets.discord.name",
     descriptionKey: "widgets.discord.desc",
     allowedSizes: ["pill", "s", "m"],
@@ -538,7 +538,7 @@ export const WIDGET_REGISTRY: Record<FreeWidgetKind, WidgetMeta> = {
   },
   agents: {
     kind: "agents",
-    renderCluster: LazyAgentsClusterModule,
+    ClusterModule: LazyAgentsClusterModule,
     nameKey: "widgets.agents.name",
     descriptionKey: "widgets.agents.desc",
     allowedSizes: ["s", "m", "l"],

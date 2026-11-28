@@ -21,13 +21,13 @@ interface ModuleCardProps extends Omit<ClusterModuleRenderProps, "mode"> {
 
 export function ClusterModuleView({ mod, mode, shared, onToggleExpand }: ModuleCardProps) {
   if (mode === "hidden") return null;
-  const rendered = WIDGET_REGISTRY[mod.kind as FreeWidgetKind]?.renderCluster({
-    mod,
-    mode,
-    shared,
-    onToggleExpand,
-  });
-  return <Suspense fallback={null}>{rendered ?? null}</Suspense>;
+  const Module = WIDGET_REGISTRY[mod.kind as FreeWidgetKind]?.ClusterModule;
+  if (!Module) return null;
+  return (
+    <Suspense fallback={null}>
+      <Module mod={mod} mode={mode} shared={shared} onToggleExpand={onToggleExpand} />
+    </Suspense>
+  );
 }
 
 function ClockChipTime() {
