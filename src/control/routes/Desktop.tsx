@@ -13,14 +13,15 @@ import {
   Timer as TimerIcon,
   X,
 } from "@phosphor-icons/react";
-import type { WidgetInstance } from "../../shared/bindings/WidgetInstance";
-import type { WidgetKind } from "../../shared/bindings/WidgetKind";
+import type { WidgetInstance } from "../../shared/bindings";
+import type { WidgetKind } from "../../shared/bindings";
 import { t } from "../../shared/i18n";
 import { ipc } from "../../shared/ipc";
 import { Button } from "../components/Button";
 import { Inspector } from "../components/Inspector";
 import { formatWidgetTitle, useControlStore } from "../store";
 import { Themes } from "./Themes";
+import { runIpc } from "../runIpc";
 
 const KIND_ICONS: Record<WidgetKind, typeof Clock> = {
   clock: Clock,
@@ -75,16 +76,16 @@ function formatWidgetSummary(
 
 export function Desktop() {
   useControlStore((s) => s.locale);
-  const config = useControlStore((s) => s.config);
+  const widgets = useControlStore((s) => s.config?.widgets);
   const monitors = useControlStore((s) => s.monitors);
   const selectedId = useControlStore((s) => s.selectedWidgetId);
   const setSelectedWidgetId = useControlStore((s) => s.setSelectedWidgetId);
   const setRoute = useControlStore((s) => s.setRoute);
   const editMode = useControlStore((s) => s.editMode);
 
-  if (!config) return null;
+  if (!widgets) return null;
 
-  const count = config.widgets.length;
+  const count = widgets.length;
   const countLabel =
     count === 1 ? t("desktop.widgetCountOne") : t("desktop.widgetCount", { n: count });
 
@@ -99,7 +100,7 @@ export function Desktop() {
         <div className="cc-desktop-toolbar-actions">
           <Button
             variant={editMode ? "primary" : "secondary"}
-            onClick={() => void ipc.editSet(!editMode)}
+            onClick={() => runIpc(ipc.editSet(!editMode), "edit_set")}
           >
             <NotePencil size={14} aria-hidden="true" />
             <span>
@@ -132,7 +133,7 @@ export function Desktop() {
           </div>
         ) : (
           <div className="cc-desk-grid">
-            {config.widgets.map((w) => {
+            {widgets.map((w) => {
               const Icon = KIND_ICONS[w.kind];
               const isSelected = selectedId === w.id;
               const summary = formatWidgetSummary(w, monitors);
@@ -178,7 +179,7 @@ export function Desktop() {
                       className="cc-iconbtn is-danger"
                       aria-label={t("desktop.remove")}
                       title={t("desktop.remove")}
-                      onClick={() => void ipc.widgetRemove(w.id)}
+                      onClick={() => runIpc(ipc.widgetRemove(w.id), `widget_remove (${w.id})`)}
                     >
                       <X size={14} aria-hidden="true" />
                     </button>

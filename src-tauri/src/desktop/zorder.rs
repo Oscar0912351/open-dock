@@ -14,9 +14,9 @@ use windows::Win32::{
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::{
             BeginDeferWindowPos, DeferWindowPos, EndDeferWindowPos, GetWindowLongPtrW,
-            SetForegroundWindow, SetWindowPos, WINDOWPOS, GWL_EXSTYLE, HWND_BOTTOM,
-            HWND_NOTOPMOST, HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-            SWP_NOZORDER, SWP_SHOWWINDOW, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_SHOWWINDOW,
+            SetForegroundWindow, SetWindowPos, GWL_EXSTYLE, HWND_BOTTOM, HWND_NOTOPMOST,
+            HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+            SWP_SHOWWINDOW, WINDOWPOS, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_SHOWWINDOW,
             WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING, WS_EX_TOPMOST,
         },
     },
@@ -71,7 +71,14 @@ pub unsafe fn attach(
 ) -> windows::core::Result<()> {
     let state = Arc::new(HwndState::new(id, label, layer));
     let callback_state = Arc::into_raw(state.clone());
-    if let Err(error) = SetWindowSubclass(hwnd, Some(widget_proc), SUBCLASS_ID, callback_state as usize).ok() {
+    if let Err(error) = SetWindowSubclass(
+        hwnd,
+        Some(widget_proc),
+        SUBCLASS_ID,
+        callback_state as usize,
+    )
+    .ok()
+    {
         drop(Arc::from_raw(callback_state));
         return Err(error);
     }
@@ -159,26 +166,10 @@ pub fn set_window_rect(hwnd: HWND, x: i32, y: i32, w: i32, h: i32) -> windows::c
         let batched = unsafe {
             (|| -> windows::core::Result<()> {
                 let hdwp = BeginDeferWindowPos(2)?;
-                let hdwp = DeferWindowPos(
-                    hdwp,
-                    hwnd,
-                    None,
-                    x,
-                    y,
-                    w,
-                    h,
-                    SWP_NOACTIVATE | SWP_NOZORDER,
-                )?;
-                let hdwp = DeferWindowPos(
-                    hdwp,
-                    backdrop_hwnd,
-                    Some(hwnd),
-                    x,
-                    y,
-                    w,
-                    h,
-                    SWP_NOACTIVATE,
-                )?;
+                let hdwp =
+                    DeferWindowPos(hdwp, hwnd, None, x, y, w, h, SWP_NOACTIVATE | SWP_NOZORDER)?;
+                let hdwp =
+                    DeferWindowPos(hdwp, backdrop_hwnd, Some(hwnd), x, y, w, h, SWP_NOACTIVATE)?;
                 EndDeferWindowPos(hdwp)
             })()
         };
@@ -186,17 +177,7 @@ pub fn set_window_rect(hwnd: HWND, x: i32, y: i32, w: i32, h: i32) -> windows::c
             return Ok(());
         }
     }
-    unsafe {
-        SetWindowPos(
-            hwnd,
-            None,
-            x,
-            y,
-            w,
-            h,
-            SWP_NOACTIVATE | SWP_NOZORDER,
-        )
-    }
+    unsafe { SetWindowPos(hwnd, None, x, y, w, h, SWP_NOACTIVATE | SWP_NOZORDER) }
 }
 
 pub fn reapply_all() {
@@ -207,7 +188,11 @@ pub fn reapply_all() {
         }
     }
     if let Some(app) = super::app_handle() {
-        if app.state::<crate::state::AppState>().edit_mode.load(Ordering::Acquire) {
+        if app
+            .state::<crate::state::AppState>()
+            .edit_mode
+            .load(Ordering::Acquire)
+        {
             crate::windows::overlay::send_grids_to_bottom(app);
         }
     }
@@ -329,10 +314,7 @@ pub fn layer_for_label(label: &str) -> Option<Layer> {
 }
 
 pub fn label_for_hwnd(hwnd: isize) -> Option<String> {
-    REGISTRY
-        .lock()
-        .get(&hwnd)
-        .map(|state| state.label.clone())
+    REGISTRY.lock().get(&hwnd).map(|state| state.label.clone())
 }
 
 fn state_for(hwnd: HWND) -> Option<Arc<HwndState>> {
@@ -357,7 +339,8 @@ fn place(hwnd: HWND, layer: Layer) -> windows::core::Result<()> {
         .as_ref()
         .map(|s| s.fullscreen_hidden.load(Ordering::Acquire))
         .unwrap_or(false);
-    let always_on_top = overlay || layer == Layer::Top || (layer == Layer::Desktop && show_desktop());
+    let always_on_top =
+        overlay || layer == Layer::Top || (layer == Layer::Desktop && show_desktop());
     let insert_after = if overlay {
         Some(HWND_TOPMOST)
     } else {
@@ -406,7 +389,11 @@ fn place(hwnd: HWND, layer: Layer) -> windows::core::Result<()> {
     super::backdrop::sync_from_widget(hwnd);
     if layer == Layer::Desktop {
         if let Some(app) = super::app_handle() {
-            if app.state::<crate::state::AppState>().edit_mode.load(Ordering::Acquire) {
+            if app
+                .state::<crate::state::AppState>()
+                .edit_mode
+                .load(Ordering::Acquire)
+            {
                 crate::windows::overlay::send_grids_to_bottom(app);
             }
         }

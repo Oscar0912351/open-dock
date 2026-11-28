@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 use windows::{
     core::w,
     Win32::{
@@ -13,9 +13,8 @@ use windows::{
 
 use crate::error::AppError;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct WindowsQualityStatus {
     pub lossless_enabled: bool,
     pub jpeg_import_quality: Option<u32>,
@@ -102,15 +101,8 @@ pub fn set_windows_lossless_quality(enabled: bool) -> Result<WindowsQualityStatu
     if enabled {
         let quality: u32 = 100;
         let bytes = quality.to_le_bytes();
-        let write_status = unsafe {
-            RegSetValueExW(
-                hkey,
-                w!("JPEGImportQuality"),
-                None,
-                REG_DWORD,
-                Some(&bytes),
-            )
-        };
+        let write_status =
+            unsafe { RegSetValueExW(hkey, w!("JPEGImportQuality"), None, REG_DWORD, Some(&bytes)) };
         if write_status != ERROR_SUCCESS {
             return Err(AppError::Other(format!(
                 "Kunne ikke skrive JPEGImportQuality til registreringsdatabasen (fejl {})",

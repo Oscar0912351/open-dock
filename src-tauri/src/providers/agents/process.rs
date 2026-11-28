@@ -11,9 +11,9 @@ use windows::Win32::{
     Foundation::{HWND, LPARAM},
     System::Threading::{AttachThreadInput, GetCurrentThreadId},
     UI::WindowsAndMessaging::{
-        EnumWindows, GetForegroundWindow, GetWindowLongPtrW, GetWindowTextLengthW,
-        GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow,
-        ShowWindow, GWL_EXSTYLE, SW_RESTORE, WS_EX_TOOLWINDOW,
+        EnumWindows, GetForegroundWindow, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW,
+        GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow,
+        GWL_EXSTYLE, SW_RESTORE, WS_EX_TOOLWINDOW,
     },
 };
 use windows_core::BOOL;
@@ -72,7 +72,6 @@ impl ProcessIndex {
     /// og henter kun `sysinfo`-detaljer hvis `aider.exe` faktisk kører.
     #[cfg(windows)]
     pub fn scan_tracked() -> Self {
-        use windows::Win32::Foundation::CloseHandle;
         use windows::Win32::System::Diagnostics::ToolHelp::{
             CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
             TH32CS_SNAPPROCESS,
@@ -83,11 +82,12 @@ impl ProcessIndex {
         let mut aider_pids: Vec<sysinfo::Pid> = Vec::new();
 
         if let Ok(snapshot) = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) } {
+            let snapshot = crate::util::WinHandle(snapshot);
             let mut entry = PROCESSENTRY32W {
                 dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
                 ..Default::default()
             };
-            if unsafe { Process32FirstW(snapshot, &mut entry) }.is_ok() {
+            if unsafe { Process32FirstW(snapshot.0, &mut entry) }.is_ok() {
                 loop {
                     let end = entry
                         .szExeFile
@@ -105,13 +105,10 @@ impl ProcessIndex {
                             pids_by_exe.entry(norm).or_default().push(pid_u32);
                         }
                     }
-                    if unsafe { Process32NextW(snapshot, &mut entry) }.is_err() {
+                    if unsafe { Process32NextW(snapshot.0, &mut entry) }.is_err() {
                         break;
                     }
                 }
-            }
-            unsafe {
-                let _ = CloseHandle(snapshot);
             }
         }
 
@@ -163,7 +160,11 @@ impl ProcessIndex {
     }
 
     pub fn scan(sys: &mut System) -> Self {
-        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing(),
+        );
 
         let mut exe_names = HashSet::new();
         let mut pids_by_exe: HashMap<String, Vec<u32>> = HashMap::new();
@@ -333,7 +334,14 @@ fn target_exes_for_agent(agent: &str) -> (&'static [&'static str], &str) {
             },
         ),
         "cline" | "kilo" => (
-            &["code", "code - insiders", "vscodium", "cursor", "windsurf", "antigravity"],
+            &[
+                "code",
+                "code - insiders",
+                "vscodium",
+                "cursor",
+                "windsurf",
+                "antigravity",
+            ],
             agent,
         ),
         "qoder" => (&["qoder"], "qoder"),

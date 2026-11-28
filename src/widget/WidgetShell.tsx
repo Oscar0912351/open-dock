@@ -11,13 +11,13 @@ import {
 } from "react";
 import { t, useLocale } from "../shared/i18n";
 import widgetGeometry from "../shared/widgetGeometry.json";
-import type { GlassEngine } from "../shared/bindings/GlassEngine";
-import type { MotionPreset } from "../shared/bindings/MotionPreset";
-import type { RadiusPreset } from "../shared/bindings/RadiusPreset";
-import type { ResizeBehavior } from "../shared/bindings/ResizeBehavior";
-import type { ThemeId } from "../shared/bindings/ThemeId";
-import type { VerticalAnchor } from "../shared/bindings/VerticalAnchor";
-import type { WidgetSize } from "../shared/bindings/WidgetSize";
+import type { GlassEngine } from "../shared/bindings";
+import type { MotionPreset } from "../shared/bindings";
+import type { RadiusPreset } from "../shared/bindings";
+import type { ResizeBehavior } from "../shared/bindings";
+import type { ThemeId } from "../shared/bindings";
+import type { VerticalAnchor } from "../shared/bindings";
+import type { WidgetSize } from "../shared/bindings";
 import { GlassPlate } from "./GlassPlate";
 import "./WidgetShell.css";
 
@@ -81,6 +81,7 @@ interface WidgetShellProps {
   ariaLabel?: string;
   ambientColor?: [number, number, number] | null;
   hiddenIdle?: boolean;
+  overlayPeek?: boolean;
   isEditing?: boolean;
   isSelected?: boolean;
   isDragging?: boolean;
@@ -116,6 +117,7 @@ export function WidgetShell({
   ariaLabel,
   ambientColor = null,
   hiddenIdle = false,
+  overlayPeek = false,
   isEditing = false,
   isSelected = false,
   isDragging = false,
@@ -197,6 +199,7 @@ export function WidgetShell({
     `motion-${motion}`,
     paused ? "is-paused" : "",
     hiddenIdle ? "is-hidden-idle" : "",
+    overlayPeek ? "is-overlay-peek" : "",
     isEditing ? "is-editing" : "",
     isEditing && isSelected ? "is-selected" : "",
     isEditing && isDragging ? "is-dragging" : "",

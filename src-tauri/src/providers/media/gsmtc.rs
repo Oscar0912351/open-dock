@@ -2,7 +2,6 @@ use std::{
     collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, RecvTimeoutError, Sender},
         Arc,
     },
@@ -24,6 +23,7 @@ use windows::{
     Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED},
 };
 
+use super::super::worker::StopToken;
 use crate::util::unix_now_ms;
 
 const GRACE_PERIOD: Duration = Duration::from_secs(2);
@@ -34,8 +34,8 @@ const STARTUP_WINDOW: Duration = Duration::from_secs(5);
 const PERSIST_HEARTBEAT: Duration = Duration::from_secs(20);
 
 use super::{
-    aumid::resolve_source_name,
     artwork::resolve_artwork,
+    aumid::resolve_source_name,
     compute_timeline_ms, mark_timeline_missing,
     persist::{self, PersistedTimer},
     snapshots_differ, sync_fallback_duration, update_fallback_timer,
@@ -140,7 +140,11 @@ impl BgSessionHook {
     }
 }
 
-fn attach_bg_hooks(manager: &GsmtcManager, active: &Session, tx: &Sender<Cmd>) -> Vec<BgSessionHook> {
+fn attach_bg_hooks(
+    manager: &GsmtcManager,
+    active: &Session,
+    tx: &Sender<Cmd>,
+) -> Vec<BgSessionHook> {
     let mut out = Vec::new();
     let Ok(sessions) = manager.GetSessions() else {
         return out;
@@ -164,9 +168,7 @@ pub(super) fn run_media_thread(
     rx: mpsc::Receiver<Cmd>,
     art_dir: PathBuf,
     mut preferred_source: Option<String>,
-    stopped: Arc<AtomicBool>,
-    my_gen: u64,
-    generation: Arc<AtomicU64>,
+    stop: StopToken,
 ) {
     let ro_ok = unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_ok();
 
@@ -205,7 +207,8 @@ pub(super) fn run_media_thread(
     let mut last_track_by_source: HashMap<String, (String, Option<String>)> = HashMap::new();
     let started_at = Instant::now();
     let mut dropped_unverified = false;
-    let mut last_persisted: BTreeMap<String, PersistedTimer> = persist::persistable(&fallback_timers);
+    let mut last_persisted: BTreeMap<String, PersistedTimer> =
+        persist::persistable(&fallback_timers);
     let mut last_persist_at = Instant::now();
     let duration_lookup = Arc::new(Mutex::new(DurationLookupState::default()));
     let mut last_emitted: Option<MediaSnapshot> = None;
@@ -222,7 +225,7 @@ pub(super) fn run_media_thread(
     let _ = tx.send(Cmd::Rescan);
 
     loop {
-        if stopped.load(Ordering::Acquire) || generation.load(Ordering::Acquire) != my_gen {
+        if stop.is_stopped() {
             break;
         }
         let base_timeout = if lost_since.is_some() {
@@ -356,9 +359,11 @@ pub(super) fn run_media_thread(
             for old_bg in bg_hooks.drain(..) {
                 old_bg.detach();
             }
-            if let Some(session) =
-                select_session(&manager, preferred_source.as_deref(), &mut source_name_cache)
-            {
+            if let Some(session) = select_session(
+                &manager,
+                preferred_source.as_deref(),
+                &mut source_name_cache,
+            ) {
                 bg_hooks = attach_bg_hooks(&manager, &session, &tx);
                 active_hooks = Some(SessionHooks::attach(session, &tx));
                 lost_since = None;
@@ -420,8 +425,8 @@ pub(super) fn run_media_thread(
                             next_art_hydrate_at = None;
                         }
                     } else if art_hydrate_track.as_deref() == Some(full_track_key.as_str()) {
-                        let art_resolved = snapshot.art_url.is_some()
-                            && snapshot.art_url != art_hydrate_stale_url;
+                        let art_resolved =
+                            snapshot.art_url.is_some() && snapshot.art_url != art_hydrate_stale_url;
                         if art_resolved {
                             art_hydrate_track = None;
                             art_hydrate_stale_url = None;
@@ -462,7 +467,12 @@ pub(super) fn run_media_thread(
                     }
 
                     if force_emit || snapshots_differ(last_emitted.as_ref(), &snapshot) {
-                        emit_snapshot(&app, &snapshot, &stopped, &generation, my_gen);
+                        let raw_aumid = hooks
+                            .session
+                            .SourceAppUserModelId()
+                            .ok()
+                            .map(|s| s.to_string_lossy());
+                        emit_snapshot(&app, &snapshot, &stop, raw_aumid.as_deref());
                         last_emitted = Some(snapshot);
                     }
                 } else {
@@ -518,7 +528,7 @@ pub(super) fn run_media_thread(
                     .map(|s| s.status != PlaybackStatus::None)
                     .unwrap_or(true)
                 {
-                    emit_snapshot(&app, &empty, &stopped, &generation, my_gen);
+                    emit_snapshot(&app, &empty, &stop, None);
                     last_emitted = Some(empty);
                 }
             }
@@ -550,23 +560,30 @@ pub(super) fn run_media_thread(
 fn emit_snapshot(
     app: &AppHandle,
     snapshot: &MediaSnapshot,
-    stopped: &AtomicBool,
-    generation: &AtomicU64,
-    my_gen: u64,
+    stop: &StopToken,
+    raw_aumid: Option<&str>,
 ) {
-    if stopped.load(Ordering::Acquire) || generation.load(Ordering::Acquire) != my_gen {
+    if stop.is_stopped() {
         return;
     }
     if let Some(scheduler) = app.try_state::<crate::providers::scheduler::Scheduler>() {
         scheduler.media().update_latest(snapshot.clone());
-        if stopped.load(Ordering::Acquire) || generation.load(Ordering::Acquire) != my_gen {
+        // Equalizer-niveauer: kun mens den valgte session reelt afspiller.
+        let target = if snapshot.status == PlaybackStatus::Playing {
+            raw_aumid
+                .filter(|id| !id.trim().is_empty())
+                .map(str::to_string)
+        } else {
+            None
+        };
+        scheduler.media().levels().set_target(app, target, stop);
+        if stop.is_stopped() {
             return;
         }
         scheduler.emit_to_subscribers(
             crate::providers::scheduler::ProviderKind::Media,
             None,
-            "provider://media",
-            snapshot,
+            &crate::events::ProviderMedia(snapshot.clone()),
         );
     }
 }
@@ -610,8 +627,14 @@ fn collect_sessions(
             .and_then(|op| op.join().ok())
             .map(|props| {
                 (
-                    props.Title().map(|t| t.to_string_lossy()).unwrap_or_default(),
-                    props.Artist().map(|a| a.to_string_lossy()).unwrap_or_default(),
+                    props
+                        .Title()
+                        .map(|t| t.to_string_lossy())
+                        .unwrap_or_default(),
+                    props
+                        .Artist()
+                        .map(|a| a.to_string_lossy())
+                        .unwrap_or_default(),
                 )
             })
             .unwrap_or_default();
@@ -619,7 +642,16 @@ fn collect_sessions(
             fallback_timers.remove(&label);
             continue;
         }
-        update_fallback_timer(fallback_timers, &label, &title, &artist, status, now_ms, None, fresh_is_start);
+        update_fallback_timer(
+            fallback_timers,
+            &label,
+            &title,
+            &artist,
+            status,
+            now_ms,
+            None,
+            fresh_is_start,
+        );
         out.push(MediaSessionInfo {
             source: label,
             title,
@@ -704,9 +736,18 @@ fn read_session_snapshot(
         .unwrap_or_default();
     let source = resolve_source_name(&source_raw, source_name_cache);
 
-    let title = props.Title().map(|s| s.to_string_lossy()).unwrap_or_default();
-    let artist = props.Artist().map(|s| s.to_string_lossy()).unwrap_or_default();
-    let album = props.AlbumTitle().map(|s| s.to_string_lossy()).unwrap_or_default();
+    let title = props
+        .Title()
+        .map(|s| s.to_string_lossy())
+        .unwrap_or_default();
+    let artist = props
+        .Artist()
+        .map(|s| s.to_string_lossy())
+        .unwrap_or_default();
+    let album = props
+        .AlbumTitle()
+        .map(|s| s.to_string_lossy())
+        .unwrap_or_default();
 
     let status = match info.PlaybackStatus().unwrap_or(WinPlaybackStatus::Closed) {
         WinPlaybackStatus::Playing => PlaybackStatus::Playing,
@@ -794,8 +835,7 @@ fn read_session_snapshot(
         raw_position_ms
     };
 
-    let (art_url, art_color) =
-        resolve_artwork(&props, &title, &artist, art_dir, color_cache);
+    let (art_url, art_color) = resolve_artwork(&props, &title, &artist, art_dir, color_cache);
 
     let can_play_pause = controls
         .as_ref()
@@ -815,10 +855,7 @@ fn read_session_snapshot(
             .and_then(|c| c.IsPlaybackPositionEnabled().ok())
             .unwrap_or(false);
 
-    let shuffle = info
-        .IsShuffleActive()
-        .ok()
-        .and_then(|r| r.Value().ok());
+    let shuffle = info.IsShuffleActive().ok().and_then(|r| r.Value().ok());
     let repeat = info
         .AutoRepeatMode()
         .ok()

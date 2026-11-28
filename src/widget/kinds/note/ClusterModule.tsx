@@ -1,11 +1,12 @@
 import type { ClusterModuleRenderProps } from "../../cluster/clusterModuleShared";
 import { CheckSquare, Square } from "@phosphor-icons/react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import type { ClusterModule } from "../../../shared/bindings/ClusterModule";
+import type { ClusterModule } from "../../../shared/bindings";
 import { t, useLocale } from "../../../shared/i18n";
 import { ipc } from "../../../shared/ipc";
 import { fireIpc, reportFailure } from "../../../shared/logging";
-import { parseChecklist, resolveNoteSettings, serializeChecklist, type ChecklistRow } from "./Note";
+import { parseChecklist, serializeChecklist, type ChecklistRow } from "./Note";
+import { resolveNoteSettings } from "./settings";
 import { shouldIgnoreExpand, viewTransitionStyle, HintBadge } from "../../cluster/clusterModuleShared";
 
 export const PREVIEW_CLUSTER_NOTE = "- [x] Havregryn og kaffe\n- [ ] Mælk og æbler\n- [ ] Rugbrød";

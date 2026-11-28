@@ -7,11 +7,13 @@ use crate::providers::{
 };
 
 #[tauri::command]
+#[specta::specta]
 pub fn discord_rpc_status(scheduler: State<'_, Scheduler>) -> DiscordRpcStatus {
     scheduler.discord().rpc_status()
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn discord_rpc_connect(
     window: tauri::Window,
     app: AppHandle,
@@ -28,6 +30,7 @@ pub async fn discord_rpc_connect(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn discord_rpc_connect_central(
     window: tauri::Window,
     app: AppHandle,
@@ -38,6 +41,7 @@ pub async fn discord_rpc_connect_central(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn discord_rpc_disconnect(
     window: tauri::Window,
     app: AppHandle,
@@ -48,6 +52,7 @@ pub fn discord_rpc_disconnect(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn discord_voice_action(
     scheduler: State<'_, Scheduler>,
     action: DiscordVoiceAction,

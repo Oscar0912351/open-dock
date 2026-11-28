@@ -1,12 +1,14 @@
 import { create } from "zustand";
-import type { AppPaused } from "../shared/bindings/AppPaused";
-import type { Config } from "../shared/bindings/Config";
-import type { MonitorInfo } from "../shared/bindings/MonitorInfo";
-import type { WidgetInstance } from "../shared/bindings/WidgetInstance";
-import type { WidgetPlacement } from "../shared/bindings/WidgetPlacement";
+import type { AppPaused } from "../shared/bindings";
+import type { Config } from "../shared/bindings";
+import type { MonitorInfo } from "../shared/bindings";
+import type { WidgetInstance } from "../shared/bindings";
+import type { WidgetPlacement } from "../shared/bindings";
 import { setLocale, t, type Locale } from "../shared/i18n";
 import { ipc, on, subscribeAll } from "../shared/ipc";
 import { reportFailure } from "../shared/logging";
+import { replaceEqualDeep } from "../shared/structuralShare";
+import { runIpc } from "./runIpc";
 
 export type ControlRoute = "gallery" | "desktop" | "wallpapers" | "settings";
 
@@ -146,9 +148,7 @@ export function showUndoRemoveToast(instance: WidgetInstance) {
     undo: true,
     durationMs: 5000,
     onAction: () => {
-      void ipc.widgetRestore(instance).catch((err) => {
-        reportFailure("widget_restore", err);
-      });
+      runIpc(ipc.widgetRestore(instance), "widget_restore");
     },
   });
 }
@@ -164,7 +164,7 @@ export function initControlStore(): () => void {
         prev.selectedWidgetId !== null &&
         cfg.widgets.some((w) => w.id === prev.selectedWidgetId);
       return {
-        config: cfg,
+        config: replaceEqualDeep(prev.config, cfg),
         locale: cfg.general.language,
         selectedWidgetId: stillExists ? prev.selectedWidgetId : null,
       };
@@ -214,9 +214,6 @@ export function initControlStore(): () => void {
     })],
     ["control listen (config restored)", on.configRestored((msg) => {
       if (active) useControlStore.getState().pushToast({ message: msg, durationMs: 5000 });
-    })],
-    ["control listen (tray notice)", on.trayNotice((msg) => {
-      if (active) useControlStore.getState().pushToast({ message: msg, durationMs: 4000 });
     })],
     ["control listen (monitors)", on.monitors((monitors) => {
       if (active) useControlStore.setState({ monitors });

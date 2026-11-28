@@ -1,30 +1,104 @@
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import type { ClusterModuleRenderProps } from "./cluster/clusterModuleShared";
-import { AgentsClusterModule } from "./kinds/agents/ClusterModule";
-import { ClockClusterModule } from "./kinds/clock/ClusterModule";
-import { DiscordClusterModule } from "./kinds/discord/ClusterModule";
-import { NoteClusterModule } from "./kinds/note/ClusterModule";
-import { NowPlayingClusterModule } from "./kinds/nowPlaying/ClusterModule";
-import { SystemClusterModule } from "./kinds/system/ClusterModule";
-import { TimerClusterModule } from "./kinds/timer/ClusterModule";
-import { WeatherClusterModule } from "./kinds/weather/ClusterModule";
-import type { Location } from "../shared/bindings/Location";
-import type { ThemeId } from "../shared/bindings/ThemeId";
-import type { WidgetKind } from "../shared/bindings/WidgetKind";
-import type { WidgetSize } from "../shared/bindings/WidgetSize";
-import { Agents, defaultAgentsSettings, resolveAgentsSettings } from "./kinds/agents/Agents";
-import { defaultClockSettings, type ClockSize } from "./kinds/clock/Clock";
-import { LiveClock } from "./kinds/clock/LiveClock";
-import { Discord } from "./kinds/discord/Discord";
-import { Note, defaultNoteSettings, resolveNoteSettings } from "./kinds/note/Note";
-import { Timer, defaultTimerSettings, resolveTimerSettings } from "./kinds/timer/Timer";
+import type { Location } from "../shared/bindings";
+import type { ThemeId } from "../shared/bindings";
+import type { WidgetKind } from "../shared/bindings";
+import type { WidgetSize } from "../shared/bindings";
+import { defaultAgentsSettings, resolveAgentsSettings } from "./kinds/agents/settings";
+import { defaultClockSettings, type ClockSize } from "./kinds/clock/settings";
+import { defaultNoteSettings, resolveNoteSettings } from "./kinds/note/settings";
+import { defaultTimerSettings, resolveTimerSettings } from "./kinds/timer/settings";
 import {
-  NowPlaying,
   defaultNowPlayingSettings,
   resolveNowPlayingSettings,
-} from "./kinds/nowPlaying/NowPlaying";
-import { System, defaultSystemSettings, resolveSystemSettings } from "./kinds/system/System";
-import { Weather, defaultWeatherSettings, resolveWeatherSettings } from "./kinds/weather/Weather";
+} from "./kinds/nowPlaying/settings";
+import { defaultSystemSettings, resolveSystemSettings } from "./kinds/system/settings";
+import { defaultWeatherSettings, resolveWeatherSettings } from "./kinds/weather/settings";
+
+/** Kind-komponenterne indlæses pr. kind som separate chunks — et widget-vindue
+    parser kun koden for sin egen kind. Loaderne deles med preloadKind, så
+    boot-flowet kan vente på koden før widgetten vises. */
+const kindLoaders = {
+  clock: {
+    widget: () => import("./kinds/clock/LiveClock"),
+    cluster: () => import("./kinds/clock/ClusterModule"),
+  },
+  nowPlaying: {
+    widget: () => import("./kinds/nowPlaying/NowPlaying"),
+    cluster: () => import("./kinds/nowPlaying/ClusterModule"),
+  },
+  system: {
+    widget: () => import("./kinds/system/System"),
+    cluster: () => import("./kinds/system/ClusterModule"),
+  },
+  weather: {
+    widget: () => import("./kinds/weather/Weather"),
+    cluster: () => import("./kinds/weather/ClusterModule"),
+  },
+  note: {
+    widget: () => import("./kinds/note/Note"),
+    cluster: () => import("./kinds/note/ClusterModule"),
+  },
+  timer: {
+    widget: () => import("./kinds/timer/Timer"),
+    cluster: () => import("./kinds/timer/ClusterModule"),
+  },
+  discord: {
+    widget: () => import("./kinds/discord/Discord"),
+    cluster: () => import("./kinds/discord/ClusterModule"),
+  },
+  agents: {
+    widget: () => import("./kinds/agents/Agents"),
+    cluster: () => import("./kinds/agents/ClusterModule"),
+  },
+} as const;
+
+const LazyLiveClock = lazy(() =>
+  kindLoaders.clock.widget().then((m) => ({ default: m.LiveClock })),
+);
+const LazyClockClusterModule = lazy(() =>
+  kindLoaders.clock.cluster().then((m) => ({ default: m.ClockClusterModule })),
+);
+const LazyNowPlaying = lazy(() =>
+  kindLoaders.nowPlaying.widget().then((m) => ({ default: m.NowPlaying })),
+);
+const LazyNowPlayingClusterModule = lazy(() =>
+  kindLoaders.nowPlaying.cluster().then((m) => ({ default: m.NowPlayingClusterModule })),
+);
+const LazySystem = lazy(() =>
+  kindLoaders.system.widget().then((m) => ({ default: m.System })),
+);
+const LazySystemClusterModule = lazy(() =>
+  kindLoaders.system.cluster().then((m) => ({ default: m.SystemClusterModule })),
+);
+const LazyWeather = lazy(() =>
+  kindLoaders.weather.widget().then((m) => ({ default: m.Weather })),
+);
+const LazyWeatherClusterModule = lazy(() =>
+  kindLoaders.weather.cluster().then((m) => ({ default: m.WeatherClusterModule })),
+);
+const LazyNote = lazy(() => kindLoaders.note.widget().then((m) => ({ default: m.Note })));
+const LazyNoteClusterModule = lazy(() =>
+  kindLoaders.note.cluster().then((m) => ({ default: m.NoteClusterModule })),
+);
+const LazyTimer = lazy(() =>
+  kindLoaders.timer.widget().then((m) => ({ default: m.Timer })),
+);
+const LazyTimerClusterModule = lazy(() =>
+  kindLoaders.timer.cluster().then((m) => ({ default: m.TimerClusterModule })),
+);
+const LazyDiscord = lazy(() =>
+  kindLoaders.discord.widget().then((m) => ({ default: m.Discord })),
+);
+const LazyDiscordClusterModule = lazy(() =>
+  kindLoaders.discord.cluster().then((m) => ({ default: m.DiscordClusterModule })),
+);
+const LazyAgents = lazy(() =>
+  kindLoaders.agents.widget().then((m) => ({ default: m.Agents })),
+);
+const LazyAgentsClusterModule = lazy(() =>
+  kindLoaders.agents.cluster().then((m) => ({ default: m.AgentsClusterModule })),
+);
 
 export type WidgetSettingField =
   | {
@@ -99,14 +173,14 @@ export interface WidgetMeta {
 export const WIDGET_REGISTRY: Record<FreeWidgetKind, WidgetMeta> = {
   clock: {
     kind: "clock",
-    renderCluster: ClockClusterModule,
+    renderCluster: LazyClockClusterModule,
     nameKey: "widgets.clock.name",
     descriptionKey: "widgets.clock.desc",
     allowedSizes: ["pill", "s", "m"],
     defaultSize: "m",
     defaultSettings: { ...defaultClockSettings },
     render: ({ settings, size, theme }) => (
-      <LiveClock settings={settings} size={size as ClockSize} theme={theme} />
+      <LazyLiveClock settings={settings} size={size as ClockSize} theme={theme} />
     ),
     settingsSchema: [
       {
@@ -155,7 +229,7 @@ export const WIDGET_REGISTRY: Record<FreeWidgetKind, WidgetMeta> = {
   },
   nowPlaying: {
     kind: "nowPlaying",
-    renderCluster: NowPlayingClusterModule,
+    renderCluster: LazyNowPlayingClusterModule,
     nameKey: "widgets.nowPlaying.name",
     descriptionKey: "widgets.nowPlaying.desc",
     allowedSizes: ["pill", "s", "m", "l"],
@@ -170,7 +244,7 @@ export const WIDGET_REGISTRY: Record<FreeWidgetKind, WidgetMeta> = {
       onHiddenIdleChange,
       onAriaChange,
     }) => (
-      <NowPlaying
+      <LazyNowPlaying
         size={size}
         theme={theme}
         settings={resolveNowPlayingSettings(settings)}
@@ -215,14 +289,14 @@ export const WIDGET_REGISTRY: Record<FreeWidgetKind, WidgetMeta> = {
   },
   system: {
     kind: "system",
-    renderCluster: SystemClusterModule,
+    renderCluster: LazySystemClusterModule,
     nameKey: "widgets.system.name",
     descriptionKey: "widgets.system.desc",
     allowedSizes: ["pill", "s", "m", "l"],
     defaultSize: "m",
     defaultSettings: { ...defaultSystemSettings },
     render: ({ size, theme, settings, onAriaChange }) => (
-      <System
+      <LazySystem
         size={size}
         theme={theme}
         settings={resolveSystemSettings(settings)}
@@ -280,14 +354,14 @@ export const WIDGET_REGISTRY: Record<FreeWidgetKind, WidgetMeta> = {
   },
   weather: {
     kind: "weather",
-    renderCluster: WeatherClusterModule,
+    renderCluster: LazyWeatherClusterModule,
     nameKey: "widgets.weather.name",
     descriptionKey: "widgets.weather.desc",
     allowedSizes: ["s", "m", "l"],
     defaultSize: "m",
     defaultSettings: { ...defaultWeatherSettings },
     render: ({ size, theme, settings, locations, onAriaChange }) => (
-      <Weather
+      <LazyWeather
         size={size}
         theme={theme}
         settings={resolveWeatherSettings(settings)}
@@ -335,14 +409,14 @@ export const WIDGET_REGISTRY: Record<FreeWidgetKind, WidgetMeta> = {
   },
   note: {
     kind: "note",
-    renderCluster: NoteClusterModule,
+    renderCluster: LazyNoteClusterModule,
     nameKey: "widgets.note.name",
     descriptionKey: "widgets.note.desc",
     allowedSizes: ["s", "m", "l"],
     defaultSize: "m",
     defaultSettings: { ...defaultNoteSettings },
     render: ({ id, settings, editMode, preview, onAriaChange }) => (
-      <Note
+      <LazyNote
         id={id}
         settings={resolveNoteSettings(settings)}
         editMode={editMode}
@@ -396,14 +470,14 @@ export const WIDGET_REGISTRY: Record<FreeWidgetKind, WidgetMeta> = {
   },
   timer: {
     kind: "timer",
-    renderCluster: TimerClusterModule,
+    renderCluster: LazyTimerClusterModule,
     nameKey: "widgets.timer.name",
     descriptionKey: "widgets.timer.desc",
     allowedSizes: ["pill", "s", "m", "l"],
     defaultSize: "m",
     defaultSettings: { ...defaultTimerSettings },
     render: ({ id, settings, size, editMode, preview, onAriaChange, onPinVisibleChange }) => (
-      <Timer
+      <LazyTimer
         id={id}
         settings={resolveTimerSettings(settings)}
         size={size}
@@ -451,27 +525,27 @@ export const WIDGET_REGISTRY: Record<FreeWidgetKind, WidgetMeta> = {
   },
   discord: {
     kind: "discord",
-    renderCluster: DiscordClusterModule,
+    renderCluster: LazyDiscordClusterModule,
     nameKey: "widgets.discord.name",
     descriptionKey: "widgets.discord.desc",
     allowedSizes: ["pill", "s", "m"],
     defaultSize: "m",
     defaultSettings: {},
     render: ({ size, theme, preview, onAriaChange }) => (
-      <Discord size={size} theme={theme} preview={preview} onAriaChange={onAriaChange} />
+      <LazyDiscord size={size} theme={theme} preview={preview} onAriaChange={onAriaChange} />
     ),
     settingsSchema: [],
   },
   agents: {
     kind: "agents",
-    renderCluster: AgentsClusterModule,
+    renderCluster: LazyAgentsClusterModule,
     nameKey: "widgets.agents.name",
     descriptionKey: "widgets.agents.desc",
     allowedSizes: ["s", "m", "l"],
     defaultSize: "m",
     defaultSettings: { recentWindowMin: String(defaultAgentsSettings.recentWindowMin) },
     render: ({ size, theme, settings, preview, onAriaChange }) => (
-      <Agents
+      <LazyAgents
         size={size}
         theme={theme}
         settings={resolveAgentsSettings(settings)}
@@ -563,5 +637,18 @@ export function clampSizeToAllowed(
     kontrolcentrets preview, så de to aldrig kan drifte fra hinanden. */
 export function renderWidget(kind: FreeWidgetKind, ctx: WidgetRenderContext): ReactNode {
   const meta = WIDGET_REGISTRY[kind];
-  return meta.render({ ...ctx, size: clampSizeToAllowed(ctx.size, meta.allowedSizes) });
+  return (
+    <Suspense fallback={null}>
+      {meta.render({ ...ctx, size: clampSizeToAllowed(ctx.size, meta.allowedSizes) })}
+    </Suspense>
+  );
+}
+
+/** Indlæs en kinds kode (både fritstående widget- og klynge-modul) uden at
+    rendre — bruges i boot-flowet så widgetten ikke vises som en tom ramme. */
+export async function preloadKind(
+  kind: FreeWidgetKind,
+  variant: "widget" | "cluster",
+): Promise<void> {
+  await kindLoaders[kind][variant]();
 }

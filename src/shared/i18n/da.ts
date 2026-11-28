@@ -100,6 +100,7 @@ export const da = {
     updated: "Opdateret {time}",
     addPlace: "Tilføj sted…",
     searchPh: "Søg efter en by",
+    addFailed: "Byen kunne ikke tilføjes. Prøv igen.",
   },
   note: {
     placeholder: "Skriv en note…",
@@ -243,7 +244,10 @@ export const da = {
     maximize: "Maksimér",
     close: "Luk",
   },
-  error: { widgetBoot: "Widgetten kunne ikke starte. Prøv at genstarte Open Dock." },
+  error: {
+    widgetBoot: "Widgetten kunne ikke starte. Prøv at genstarte Open Dock.",
+    actionFailed: "Handlingen kunne ikke gennemføres",
+  },
   cluster: {
     title: "Widgetgruppe",
     more: "Mere",

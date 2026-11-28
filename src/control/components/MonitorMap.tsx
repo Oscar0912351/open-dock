@@ -1,13 +1,14 @@
 import { Clock, CloudSun, Cpu, MusicNote, Note, Robot, SquaresFour, Headset, Timer as TimerIcon } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import type { MonitorInfo } from "../../shared/bindings/MonitorInfo";
-import type { WidgetInstance } from "../../shared/bindings/WidgetInstance";
-import type { WidgetKind } from "../../shared/bindings/WidgetKind";
-import type { WidgetPlacement } from "../../shared/bindings/WidgetPlacement";
-import type { WidgetSize } from "../../shared/bindings/WidgetSize";
+import type { MonitorInfo } from "../../shared/bindings";
+import type { WidgetInstance } from "../../shared/bindings";
+import type { WidgetKind } from "../../shared/bindings";
+import type { WidgetPlacement } from "../../shared/bindings";
+import type { WidgetSize } from "../../shared/bindings";
 import { t } from "../../shared/i18n";
 import { ipc, toAssetUrl } from "../../shared/ipc";
 import { computeClusterTargetHeight, DEFAULT_CLUSTER_SIGNALS, resolveModuleModes } from "../../widget/cluster/resolveLayout";
+import { runIpc } from "../runIpc";
 
 const BASE_DIMS: Record<WidgetSize, { w: number; h: number }> = {
   pill: { w: 204, h: 48 },
@@ -242,7 +243,7 @@ export function MonitorMap({
     const scale = dropMon.scale > 0 ? dropMon.scale : 1;
     const logX = (nextPhysX - dropMon.workArea.x) / scale;
     const logY = (nextPhysY - dropMon.workArea.y) / scale;
-    void ipc.widgetMove(active.id, dropMon.name, logX, logY);
+    runIpc(ipc.widgetMove(active.id, dropMon.name, logX, logY), `widget_move (${active.id})`);
   };
 
   return (

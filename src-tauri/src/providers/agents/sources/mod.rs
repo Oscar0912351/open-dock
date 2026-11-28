@@ -5,11 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{
-    process::ProcessIndex,
-    sqlite::db_fingerprint,
-    AgentSession, AgentStatus,
-};
+use super::{process::ProcessIndex, sqlite::db_fingerprint, AgentSession, AgentStatus};
 
 mod adapters;
 mod common;

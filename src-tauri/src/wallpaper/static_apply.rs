@@ -8,9 +8,9 @@ use image::{imageops::FilterType, ImageReader};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager};
 use windows::{
-    core::{PCWSTR, PWSTR},
+    core::PCWSTR,
     Win32::{
-        System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL},
+        System::Com::{CoCreateInstance, CLSCTX_ALL},
         UI::Shell::{
             DesktopWallpaper, IDesktopWallpaper, DESKTOP_WALLPAPER_POSITION, DWPOS_CENTER,
             DWPOS_FILL, DWPOS_FIT, DWPOS_SPAN, DWPOS_STRETCH,
@@ -25,19 +25,7 @@ use crate::{
     state::AppState,
 };
 
-
-
-struct CoTaskStr(PWSTR);
-
-impl Drop for CoTaskStr {
-    fn drop(&mut self) {
-        if !self.0 .0.is_null() {
-            unsafe {
-                CoTaskMemFree(Some(self.0 .0 as *const _));
-            }
-        }
-    }
-}
+use crate::util::CoTaskStr;
 
 pub fn apply_static_wallpaper(
     app: &AppHandle,
@@ -100,7 +88,7 @@ pub fn apply_static_wallpaper(
         image_path.to_path_buf()
     };
 
-    let _com = crate::util::ComAptGuard::init();
+    let _com = crate::util::ComGuard::init(windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
     let dw: IDesktopWallpaper = unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL)? };
 
     let _ = unsafe { dw.Enable(true) };
@@ -180,12 +168,8 @@ fn prepare_lossless_png(
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
 
-    let target_w = target_rect
-        .map(|r| r.width.max(1) as u32)
-        .unwrap_or(3840);
-    let target_h = target_rect
-        .map(|r| r.height.max(1) as u32)
-        .unwrap_or(2160);
+    let target_w = target_rect.map(|r| r.width.max(1) as u32).unwrap_or(3840);
+    let target_h = target_rect.map(|r| r.height.max(1) as u32).unwrap_or(2160);
 
     let mtime = fs::metadata(source_path)
         .and_then(|m| m.modified())
@@ -235,8 +219,11 @@ fn prepare_lossless_png(
                 let crop_h = ((target_h as f64 / scale).round() as u32).clamp(1, sh);
                 let cx = (sw - crop_w) / 2;
                 let cy = (sh - crop_h) / 2;
-                img.crop_imm(cx, cy, crop_w, crop_h)
-                    .resize_exact(target_w, target_h, FilterType::Lanczos3)
+                img.crop_imm(cx, cy, crop_w, crop_h).resize_exact(
+                    target_w,
+                    target_h,
+                    FilterType::Lanczos3,
+                )
             } else {
                 img
             }
@@ -247,11 +234,11 @@ fn prepare_lossless_png(
         _ => img,
     };
 
-    let tmp_path = out_path.with_extension("png.tmp");
+    let mut bytes = std::io::Cursor::new(Vec::new());
     processed
-        .save_with_format(&tmp_path, image::ImageFormat::Png)
+        .write_to(&mut bytes, image::ImageFormat::Png)
         .map_err(|e| AppError::Other(format!("Kunne ikke gemme tabsfri PNG-baggrund: {e}")))?;
-    fs::rename(&tmp_path, &out_path).map_err(AppError::ConfigWrite)?;
+    crate::util::write_atomic(&out_path, &bytes.into_inner())?;
     prune_old_applied(&applied_dir, &out_path);
 
     Ok(out_path)

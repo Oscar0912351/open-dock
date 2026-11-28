@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { WidgetBoot } from "../../shared/bindings/WidgetBoot";
+import type { WidgetBoot } from "../../shared/bindings";
 import { ipc } from "../../shared/ipc";
 import { fireIpc } from "../../shared/logging";
 
@@ -69,8 +69,12 @@ export function useHoverReveal({ id, boot, hiddenIdle }: UseHoverRevealOptions) 
   const peekHidden = Boolean(
     revealOnHover && !hoverInside && !pinnedVisible && !isEditing && !bootGrace,
   );
+  // Spil-overlay: widgetten er allerede klik-igennem over et spil, og musen
+  // skal ikke støde på en synlig bjælke — så den fader ud mens markøren er
+  // over den og kommer tilbage (efter 600 ms grace) når markøren går væk.
+  const overlayPeek = Boolean(boot?.gameOverlayActive && !revealOnHover && hoverInside && !isEditing);
   const effectiveHiddenIdle =
-    ((kind === "nowPlaying" || kind === "cluster") && hiddenIdle) || peekHidden;
+    ((kind === "nowPlaying" || kind === "cluster") && hiddenIdle) || peekHidden || overlayPeek;
   const idleHiddenActive = effectiveHiddenIdle && !isEditing;
 
   const prevIdleHiddenRef = useRef(false);
@@ -89,6 +93,7 @@ export function useHoverReveal({ id, boot, hiddenIdle }: UseHoverRevealOptions) 
     hoverHideTimerRef,
     revealOnHover,
     peekHidden,
+    overlayPeek,
     effectiveHiddenIdle,
     idleHiddenActive,
     setHoverInsideImmediate,

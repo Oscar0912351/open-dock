@@ -7,7 +7,7 @@ use std::{
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use ts_rs::TS;
+use specta::Type;
 
 use crate::util::unix_now_ms;
 
@@ -37,9 +37,8 @@ const EXIT_START_FAILED: i32 = 16;
 const EXIT_REMOVE_FAILED: i32 = 17;
 const EXIT_DRIVER_FAILED: i32 = 18;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum CpuSensorServiceState {
     Running,
     Stopped,
@@ -47,9 +46,8 @@ pub enum CpuSensorServiceState {
     Unsupported,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct CpuSensorStatus {
     pub state: CpuSensorServiceState,
     pub driver_installed: bool,
@@ -72,13 +70,13 @@ struct SensorState {
     last_status: Option<String>,
 }
 
-
 fn unavailable(status: &str) -> Value {
     json!({ "status": status, "celsius": null })
 }
 
 fn has_helper_files(dir: &Path) -> bool {
-    dir.join("OpenDock.CpuSensors.exe").is_file() && dir.join("LibreHardwareMonitorLib.dll").is_file()
+    dir.join("OpenDock.CpuSensors.exe").is_file()
+        && dir.join("LibreHardwareMonitorLib.dll").is_file()
 }
 
 pub fn helper_directory(resource_dir: Option<&Path>) -> Result<PathBuf, String> {
@@ -93,7 +91,11 @@ pub fn helper_directory(resource_dir: Option<&Path>) -> Result<PathBuf, String> 
             candidates.push(parent.join("resources").join("cpu-sensor"));
         }
     }
-    candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources").join("cpu-sensor"));
+    candidates.push(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("resources")
+            .join("cpu-sensor"),
+    );
 
     candidates
         .into_iter()
@@ -148,11 +150,12 @@ pub fn parse_reply(raw: &[u8], expected_sequence: u64, now: i64) -> Result<Value
     Ok(reply)
 }
 
-pub fn parse_sc_query_state(exit_code: Option<i32>, stdout: &str, stderr: &str) -> CpuSensorServiceState {
-    if exit_code == Some(1060)
-        || stdout.contains("1060")
-        || stderr.contains("1060")
-    {
+pub fn parse_sc_query_state(
+    exit_code: Option<i32>,
+    stdout: &str,
+    stderr: &str,
+) -> CpuSensorServiceState {
+    if exit_code == Some(1060) || stdout.contains("1060") || stderr.contains("1060") {
         return CpuSensorServiceState::NotInstalled;
     }
     for line in stdout.lines() {
@@ -280,7 +283,9 @@ fn exit_code_message(code: i32) -> &'static str {
     match code {
         EXIT_NOT_ELEVATED => "Ændring af sensoren kræver administratoradgang",
         EXIT_HELPER_MISSING => "Sensorfilerne mangler. Prøv at geninstallere Open Dock",
-        EXIT_INTEGRITY_FAILED => "Sensorfilerne kunne ikke verificeres. Prøv at geninstallere Open Dock",
+        EXIT_INTEGRITY_FAILED => {
+            "Sensorfilerne kunne ikke verificeres. Prøv at geninstallere Open Dock"
+        }
         EXIT_STOP_FAILED => "Sensoren kunne ikke stoppes",
         EXIT_COPY_FAILED => "Sensorfilerne kunne ikke kopieres",
         EXIT_REGISTER_FAILED => "Windows kunne ikke registrere sensoren",
@@ -459,7 +464,10 @@ fn pawnio_installer() -> Result<(String, String), String> {
     if name.contains(['/', '\\']) || !name.ends_with(".exe") {
         return Err("invalid PawnIO installer path".into());
     }
-    let hash = manifest["pawnio"]["sha256"].as_str().unwrap_or("").to_string();
+    let hash = manifest["pawnio"]["sha256"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
     Ok((name.to_string(), hash))
 }
 
@@ -578,12 +586,7 @@ mod pipe_client {
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod service_mgmt {
     use super::*;
-    use std::{
-        fs,
-        os::windows::process::CommandExt,
-        process::Command,
-        thread,
-    };
+    use std::{fs, os::windows::process::CommandExt, process::Command, thread};
 
     const CREATE_NO_WINDOW: u32 = 0x08000000;
 
@@ -701,8 +704,7 @@ mod service_mgmt {
         };
         let elevated = crate::elevation::process_is_elevated();
         let elevated_fallback = elevated && state != CpuSensorServiceState::Running;
-        let active =
-            driver_installed && (state == CpuSensorServiceState::Running || elevated);
+        let active = driver_installed && (state == CpuSensorServiceState::Running || elevated);
 
         CpuSensorStatus {
             state,
@@ -823,8 +825,8 @@ mod service_mgmt {
         ]);
 
         let start_res = run_sc(&["start", SERVICE_NAME]);
-        let started_ok = start_res
-            .is_some_and(|(code, _, _)| code == Some(0) || code == Some(1056));
+        let started_ok =
+            start_res.is_some_and(|(code, _, _)| code == Some(0) || code == Some(1056));
         if !started_ok {
             return EXIT_START_FAILED;
         }
@@ -885,8 +887,9 @@ mod service_mgmt {
 
         if query_named_service(SERVICE_NAME) != CpuSensorServiceState::NotInstalled {
             let _ = stop_and_wait();
-            let deleted = run_sc(&["delete", SERVICE_NAME])
-                .is_some_and(|(code, _, _)| code == Some(0) || code == Some(1060) || code == Some(1072));
+            let deleted = run_sc(&["delete", SERVICE_NAME]).is_some_and(|(code, _, _)| {
+                code == Some(0) || code == Some(1060) || code == Some(1072)
+            });
             if !deleted {
                 return EXIT_REMOVE_FAILED;
             }
@@ -927,7 +930,7 @@ mod worker {
         thread,
     };
     use windows::Win32::{
-        Foundation::{CloseHandle, HANDLE},
+        Foundation::HANDLE,
         System::JobObjects::{
             AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
             SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
@@ -935,22 +938,12 @@ mod worker {
         },
     };
 
-    struct Job(HANDLE);
-    unsafe impl Send for Job {}
-    impl Drop for Job {
-        fn drop(&mut self) {
-            if !self.0.is_invalid() {
-                let _ = unsafe { CloseHandle(self.0) };
-            }
-        }
-    }
-
     pub(super) struct Worker {
         child: Child,
         input: Option<ChildStdin>,
         replies: Receiver<Result<Vec<u8>, String>>,
         sequence: u64,
-        _job: Job,
+        _job: crate::util::WinHandle,
         _assets: Vec<File>,
     }
 
@@ -989,7 +982,9 @@ mod worker {
                 assets.push(checked_file(&directory.join(name), hash)?);
             }
 
-            let job = Job(unsafe { CreateJobObjectW(None, None) }.map_err(|e| e.to_string())?);
+            let job = crate::util::WinHandle(
+                unsafe { CreateJobObjectW(None, None) }.map_err(|e| e.to_string())?,
+            );
             let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
             limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
             unsafe {
@@ -1104,8 +1099,10 @@ mod worker {
 
         #[test]
         fn altered_sensor_assets_are_rejected() {
-            let path = std::env::temp_dir()
-                .join(format!("open-dock-sensor-integrity-{}.dll", std::process::id()));
+            let path = std::env::temp_dir().join(format!(
+                "open-dock-sensor-integrity-{}.dll",
+                std::process::id()
+            ));
             std::fs::write(&path, b"changed library").unwrap();
             let result = checked_file(&path, &format!("{:x}", Sha256::digest(b"original library")));
             std::fs::remove_file(&path).unwrap();
@@ -1142,10 +1139,13 @@ mod tests {
 
     #[test]
     fn resolves_manifest_helper_directory() {
-        let dir = helper_directory(None).expect("manifest helper directory should exist after build.rs");
+        let dir =
+            helper_directory(None).expect("manifest helper directory should exist after build.rs");
         assert_eq!(
             dir,
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources").join("cpu-sensor")
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("resources")
+                .join("cpu-sensor")
         );
     }
 
@@ -1170,7 +1170,12 @@ mod tests {
     #[test]
     fn valid_package_and_unavailable_states_are_distinct() {
         assert_eq!(parse(reply()).unwrap()["celsius"], 55.25);
-        for status in ["driver-required", "admin-required", "sensor-unavailable", "sensor-error"] {
+        for status in [
+            "driver-required",
+            "admin-required",
+            "sensor-unavailable",
+            "sensor-error",
+        ] {
             let mut value = reply();
             value["status"] = json!(status);
             value["celsius"] = Value::Null;

@@ -1,7 +1,7 @@
-import type { ClusterModule } from "../../shared/bindings/ClusterModule";
-import type { ModuleMode } from "../../shared/bindings/ModuleMode";
-import type { ResizeBehavior } from "../../shared/bindings/ResizeBehavior";
-import type { WidgetKind } from "../../shared/bindings/WidgetKind";
+import type { ClusterModule } from "../../shared/bindings";
+import type { ModuleMode } from "../../shared/bindings";
+import type { ResizeBehavior } from "../../shared/bindings";
+import type { WidgetKind } from "../../shared/bindings";
 
 export interface ClusterSignals {
   mediaActive: boolean;

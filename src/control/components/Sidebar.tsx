@@ -10,6 +10,7 @@ import {
 import { t } from "../../shared/i18n";
 import { ipc } from "../../shared/ipc";
 import { useControlStore, type ControlRoute } from "../store";
+import { runIpc } from "../runIpc";
 
 const NAV_ITEMS: ReadonlyArray<{
   route: ControlRoute;
@@ -26,12 +27,10 @@ export function Sidebar() {
   useControlStore((s) => s.locale);
   const route = useControlStore((s) => s.route);
   const setRoute = useControlStore((s) => s.setRoute);
-  const config = useControlStore((s) => s.config);
+  const widgetCount = useControlStore((s) => s.config?.widgets.length ?? 0);
   const visible = useControlStore((s) => s.visible);
   const paused = useControlStore((s) => s.paused);
   const editMode = useControlStore((s) => s.editMode);
-
-  const widgetCount = config?.widgets.length ?? 0;
 
   let statusText: string;
   let statusWarn = false;
@@ -83,7 +82,7 @@ export function Sidebar() {
             className={`cc-status-action-btn${!visible ? " is-active" : ""}`}
             title={visible ? t("status.hideAll") : t("status.showAll")}
             aria-label={visible ? t("status.hideAll") : t("status.showAll")}
-            onClick={() => void ipc.appSetVisible(!visible)}
+            onClick={() => runIpc(ipc.appSetVisible(!visible), "app_set_visible")}
           >
             {visible ? (
               <Eye size={14} aria-hidden="true" />
@@ -97,7 +96,7 @@ export function Sidebar() {
             className={`cc-status-action-btn${editMode ? " is-active" : ""}`}
             title={t("status.editLayout")}
             aria-label={t("status.editLayout")}
-            onClick={() => void ipc.editSet(!editMode)}
+            onClick={() => runIpc(ipc.editSet(!editMode), "edit_set")}
           >
             <NotePencil size={14} aria-hidden="true" />
             <span>{t("status.editShort")}</span>

@@ -1,5 +1,5 @@
 import { Eyedropper } from "@phosphor-icons/react";
-import type { ThemeId } from "../../shared/bindings/ThemeId";
+import type { ThemeId } from "../../shared/bindings";
 import { t } from "../../shared/i18n";
 
 export interface AccentPreset {

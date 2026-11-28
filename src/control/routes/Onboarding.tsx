@@ -1,7 +1,7 @@
 import { Check, Plus } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { GeoResult } from "../../shared/bindings/GeoResult";
-import type { ThemeId } from "../../shared/bindings/ThemeId";
+import type { GeoResult } from "../../shared/bindings";
+import type { ThemeId } from "../../shared/bindings";
 import { t } from "../../shared/i18n";
 import { DockLogo } from "../../shared/icons/DockLogo";
 import { ipc, toAssetUrl } from "../../shared/ipc";
@@ -12,6 +12,7 @@ import { Input } from "../components/Input";
 import { WidgetPreview } from "../components/WidgetPreview";
 import { useControlStore } from "../store";
 import { buildPresetClusters } from "./Gallery";
+import { runIpc } from "../runIpc";
 
 type StarterId = "allInOne" | "miniTrio" | "musicCalm" | "gamer";
 
@@ -32,7 +33,9 @@ function sleep(ms: number): Promise<void> {
 }
 
 export function Onboarding() {
-  const config = useControlStore((s) => s.config);
+  const appearance = useControlStore((s) => s.config?.appearance);
+  const locations = useControlStore((s) => s.config?.weather.locations);
+  const widgets = useControlStore((s) => s.config?.widgets);
   const monitors = useControlStore((s) => s.monitors);
   const setRoute = useControlStore((s) => s.setRoute);
   const pushToast = useControlStore((s) => s.pushToast);
@@ -114,36 +117,36 @@ export function Onboarding() {
   );
 
   const persistSelectedTheme = useCallback(async () => {
-    if (!config) return;
+    if (!appearance) return;
     const clearWhite =
-      selectedTheme === "laerk" && config.appearance.accent?.toUpperCase() === "#FFFFFF";
-    if (config.appearance.themeId !== selectedTheme || clearWhite) {
+      selectedTheme === "laerk" && appearance.accent?.toUpperCase() === "#FFFFFF";
+    if (appearance.themeId !== selectedTheme || clearWhite) {
       await ipc.appearancePatch(
         clearWhite ? { themeId: selectedTheme, accent: null } : { themeId: selectedTheme },
       );
     }
-  }, [config, selectedTheme]);
+  }, [appearance, selectedTheme]);
 
   const allInOneBoxes = useMemo(() => buildPresetClusters("allInOne"), []);
   const miniTrioBoxes = useMemo(() => buildPresetClusters("miniTrio"), []);
 
-  if (!config) return null;
+  if (!appearance || !locations || !widgets) return null;
 
   const plateUrl = toAssetUrl(primaryMonitor?.platePath ?? "");
   const previewAppearance = {
-    ...config.appearance,
+    ...appearance,
     themeId: selectedTheme,
     accent:
-      selectedTheme === "laerk" && config.appearance.accent?.toUpperCase() === "#FFFFFF"
+      selectedTheme === "laerk" && appearance.accent?.toUpperCase() === "#FFFFFF"
         ? null
-        : config.appearance.accent,
+        : appearance.accent,
   };
 
   const handleSelectTheme = (themeId: ThemeId) => {
     setPickedTheme(themeId);
     const clearWhite =
-      themeId === "laerk" && config.appearance.accent?.toUpperCase() === "#FFFFFF";
-    void ipc.appearancePatch(clearWhite ? { themeId, accent: null } : { themeId });
+      themeId === "laerk" && appearance.accent?.toUpperCase() === "#FFFFFF";
+    runIpc(ipc.appearancePatch(clearWhite ? { themeId, accent: null } : { themeId }), "appearance_patch");
   };
 
   const handleAdvanceFromStep2 = () => {
@@ -176,7 +179,7 @@ export function Onboarding() {
       }
 
       const includesWeather = selectedStarter !== "gamer";
-      if (includesWeather && config.weather.locations.length === 0) {
+      if (includesWeather && locations.length === 0) {
         setBusy(false);
         setWhereDrawerOpen(true);
         return;
@@ -226,7 +229,7 @@ export function Onboarding() {
           type="button"
           className="cc-link-btn cc-onboard-skip"
           disabled={busy}
-          onClick={() => void finishOnboarding(config.widgets.length > 0)}
+          onClick={() => void finishOnboarding(widgets.length > 0)}
         >
           {t("onboarding.skip")}
         </button>
@@ -281,16 +284,16 @@ export function Onboarding() {
                           size="pill"
                           themeOverride={card.id}
                           appearance={{
-                            ...config.appearance,
+                            ...appearance,
                             themeId: card.id,
                             accent:
                               card.id === "laerk" &&
-                              config.appearance.accent?.toUpperCase() === "#FFFFFF"
+                              appearance.accent?.toUpperCase() === "#FFFFFF"
                                 ? null
-                                : config.appearance.accent,
+                                : appearance.accent,
                           }}
                           monitors={monitors}
-                          locations={config.weather.locations}
+                          locations={locations}
                           maxWidth={148}
                           maxHeight={36}
                         />
@@ -300,16 +303,16 @@ export function Onboarding() {
                           size="s"
                           themeOverride={card.id}
                           appearance={{
-                            ...config.appearance,
+                            ...appearance,
                             themeId: card.id,
                             accent:
                               card.id === "laerk" &&
-                              config.appearance.accent?.toUpperCase() === "#FFFFFF"
+                              appearance.accent?.toUpperCase() === "#FFFFFF"
                                 ? null
-                                : config.appearance.accent,
+                                : appearance.accent,
                           }}
                           monitors={monitors}
-                          locations={config.weather.locations}
+                          locations={locations}
                           maxWidth={82}
                           maxHeight={82}
                         />
@@ -370,7 +373,7 @@ export function Onboarding() {
                         cluster={allInOneBoxes[0]}
                         appearance={previewAppearance}
                         monitors={monitors}
-                        locations={config.weather.locations}
+                        locations={locations}
                         maxWidth={138}
                         maxHeight={108}
                       />
@@ -409,7 +412,7 @@ export function Onboarding() {
                         cluster={box}
                         appearance={previewAppearance}
                         monitors={monitors}
-                        locations={config.weather.locations}
+                        locations={locations}
                         maxWidth={132}
                         maxHeight={34}
                       />
@@ -448,7 +451,7 @@ export function Onboarding() {
                       size="pill"
                       appearance={previewAppearance}
                       monitors={monitors}
-                      locations={config.weather.locations}
+                      locations={locations}
                       maxWidth={138}
                       maxHeight={32}
                     />
@@ -459,7 +462,7 @@ export function Onboarding() {
                         size="s"
                         appearance={previewAppearance}
                         monitors={monitors}
-                        locations={config.weather.locations}
+                        locations={locations}
                         maxWidth={68}
                         maxHeight={68}
                       />
@@ -469,7 +472,7 @@ export function Onboarding() {
                         size="s"
                         appearance={previewAppearance}
                         monitors={monitors}
-                        locations={config.weather.locations}
+                        locations={locations}
                         maxWidth={68}
                         maxHeight={68}
                       />
@@ -508,7 +511,7 @@ export function Onboarding() {
                       size="pill"
                       appearance={previewAppearance}
                       monitors={monitors}
-                      locations={config.weather.locations}
+                      locations={locations}
                       maxWidth={142}
                       maxHeight={32}
                     />
@@ -518,7 +521,7 @@ export function Onboarding() {
                       size="pill"
                       appearance={previewAppearance}
                       monitors={monitors}
-                      locations={config.weather.locations}
+                      locations={locations}
                       maxWidth={142}
                       maxHeight={32}
                     />
@@ -528,7 +531,7 @@ export function Onboarding() {
                       size="pill"
                       appearance={previewAppearance}
                       monitors={monitors}
-                      locations={config.weather.locations}
+                      locations={locations}
                       maxWidth={142}
                       maxHeight={32}
                     />

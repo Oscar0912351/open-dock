@@ -1,11 +1,12 @@
 import type { ClusterModuleRenderProps } from "../../cluster/clusterModuleShared";
 import { Robot } from "@phosphor-icons/react";
 import { memo, type MouseEvent } from "react";
-import type { AgentsSnapshot } from "../../../shared/bindings/AgentsSnapshot";
-import type { ClusterModule } from "../../../shared/bindings/ClusterModule";
+import type { AgentsSnapshot } from "../../../shared/bindings";
+import type { ClusterModule } from "../../../shared/bindings";
 import { t, useLocale } from "../../../shared/i18n";
 import { AgentIcon } from "./AgentIcon";
-import { AgentRow, AgentStatusDot, agentStatusLine, filterAgentSessions, formatAgentSummary, overallAgentStatus, resolveAgentsSettings, statusToneClass, todoRatio } from "./Agents";
+import { AgentRow, AgentStatusDot, agentStatusLine, formatAgentSummary, overallAgentStatus, statusToneClass, todoRatio } from "./Agents";
+import { filterAgentSessions, resolveAgentsSettings } from "./settings";
 import { shouldIgnoreExpand, viewTransitionStyle, HintBadge } from "../../cluster/clusterModuleShared";
 
 const AgentsClusterMod = memo(function AgentsClusterMod({

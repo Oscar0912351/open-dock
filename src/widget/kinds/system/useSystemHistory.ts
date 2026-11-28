@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { SystemSample } from "../../../shared/bindings/SystemSample";
+import type { SystemSample } from "../../../shared/bindings";
 import { ipc } from "../../../shared/ipc";
 import { reportFailure } from "../../../shared/logging";
 

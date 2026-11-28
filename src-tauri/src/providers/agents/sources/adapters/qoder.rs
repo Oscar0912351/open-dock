@@ -1,5 +1,5 @@
-use std::path::Path;
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 use serde_json::Value;
 
@@ -129,9 +129,8 @@ fn read_qoder_live_turns(path: Option<&Path>, now: i64) -> HashMap<String, Qoder
     if let Ok(mut stmt) = conn.prepare(
         "SELECT session_id, MAX(created_at) FROM pending_turn_projections GROUP BY session_id",
     ) {
-        if let Ok(iter) = stmt.query_map([], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
-        }) {
+        if let Ok(iter) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+        {
             for (sid, created_at) in iter.flatten() {
                 if sid.is_empty() {
                     continue;
@@ -161,9 +160,7 @@ fn qoder_buffer_tool_name(item_json: &str) -> Option<String> {
     let content = val.pointer("/message/content")?.as_array()?;
     content.iter().rev().find_map(|c| {
         if c.get("type").and_then(Value::as_str) == Some("tool_use") {
-            c.get("name")
-                .and_then(Value::as_str)
-                .map(str::to_string)
+            c.get("name").and_then(Value::as_str).map(str::to_string)
         } else {
             None
         }
@@ -211,10 +208,14 @@ fn qoder_message_status(
             _ if fresh => {
                 // Ikke-terminal besked = tur undervejs.
                 match qoder_payload_tool_name(payload).as_deref() {
-                    Some("AskUserQuestion") => {
-                        (AgentStatus::Waiting, Some("Stiller et spørgsmål".to_string()))
-                    }
-                    Some(name) => (AgentStatus::Working, Some(super::claude_code::map_claude_tool_name(name))),
+                    Some("AskUserQuestion") => (
+                        AgentStatus::Waiting,
+                        Some("Stiller et spørgsmål".to_string()),
+                    ),
+                    Some(name) => (
+                        AgentStatus::Working,
+                        Some(super::claude_code::map_claude_tool_name(name)),
+                    ),
                     None => (AgentStatus::Working, Some("Arbejder…".to_string())),
                 }
             }
@@ -336,8 +337,14 @@ fn scan_qoder_impl(
 
         if !classified_live {
             if let Some((role, msg_status, payload, created_at)) = msg {
-                (status, detail) =
-                    qoder_message_status(&role, &msg_status, &payload, created_at, qoder_running, now);
+                (status, detail) = qoder_message_status(
+                    &role,
+                    &msg_status,
+                    &payload,
+                    created_at,
+                    qoder_running,
+                    now,
+                );
             }
         }
 

@@ -1,6 +1,7 @@
 use crate::error::AppError;
 
 #[tauri::command]
+#[specta::specta]
 pub async fn agent_focus(
     agent: String,
     pid: Option<u32>,

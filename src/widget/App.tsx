@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { WidgetBoot } from "../shared/bindings/WidgetBoot";
-import { usePaused } from "../shared/hooks/usePaused";
+import type { WidgetBoot } from "../shared/bindings";
 import { t, useLocale } from "../shared/i18n";
 import { WeatherSprite } from "../shared/icons/WeatherSprite";
 import { ipc } from "../shared/ipc";
@@ -27,7 +26,6 @@ export function WidgetApp({ id }: WidgetAppProps) {
   const [hiddenIdle, setHiddenIdle] = useState(false);
   const [ariaLabel, setAriaLabel] = useState<string | undefined>(undefined);
   const [clusterFrame, setClusterFrame] = useState<ClusterFrameInfo | null>(null);
-  const { paused, setPaused } = usePaused();
 
   const rootRef = useRef<HTMLDivElement>(null);
   const plateRef = useRef<HTMLDivElement>(null);
@@ -37,6 +35,7 @@ export function WidgetApp({ id }: WidgetAppProps) {
   const {
     hoverInside,
     idleHiddenActive,
+    overlayPeek,
     setPinnedVisible,
     setHoverInsideImmediate,
     handleHoverEvent,
@@ -46,6 +45,7 @@ export function WidgetApp({ id }: WidgetAppProps) {
     error,
     monitor,
     locations,
+    paused,
     selectedWidgetId,
     draggingWidgetId,
     placementState,
@@ -56,7 +56,6 @@ export function WidgetApp({ id }: WidgetAppProps) {
     setBoot,
     plateRef,
     scrimRef,
-    setPaused,
     setHoverInsideImmediate,
     handleHoverEvent,
   });
@@ -145,11 +144,15 @@ export function WidgetApp({ id }: WidgetAppProps) {
           typeof window.matchMedia === "function" &&
           window.matchMedia("(prefers-reduced-motion: reduce)").matches);
       fireIpc(
-        ipc.widgetSetBackdropVisible(id, backdropVisible, reducedMotion ? 0 : backdropVisible ? 180 : 420),
+        ipc.widgetSetBackdropVisible(
+          id,
+          backdropVisible,
+          reducedMotion ? 0 : backdropVisible ? 180 : overlayPeek ? 180 : 420,
+        ),
         `widget_set_backdrop_visible (${id})`,
       );
     }
-  }, [id, liveBackdrop, backdropVisible, appearance?.motion]);
+  }, [id, liveBackdrop, backdropVisible, appearance?.motion, overlayPeek]);
 
   return (
     <>
@@ -174,28 +177,29 @@ export function WidgetApp({ id }: WidgetAppProps) {
         ariaLabel={ariaLabel}
         ambientColor={effectiveAmbient}
         hiddenIdle={idleHiddenActive}
+        overlayPeek={overlayPeek}
         isEditing={isEditing}
         isSelected={isSelected}
         isDragging={isDragging}
         canCycleSize={canCycleSize}
         onBeginDrag={() => {
-          if (id) void ipc.editBeginDrag(id);
+          if (id) fireIpc(ipc.editBeginDrag(id), `edit_begin_drag (${id})`);
         }}
         onLongPressDrag={() => {
-          if (id) void ipc.editLongPressDrag(id);
+          if (id) fireIpc(ipc.editLongPressDrag(id), `edit_long_press_drag (${id})`);
         }}
         onRemoveWidget={() => {
-          if (id) void ipc.widgetRemove(id);
+          if (id) fireIpc(ipc.widgetRemove(id), `widget_remove (${id})`);
         }}
         onCycleSize={() => {
-          if (id) void ipc.editCycleSize(id);
+          if (id) fireIpc(ipc.editCycleSize(id), `edit_cycle_size (${id})`);
         }}
         glass={glassInfo}
         clusterFrame={activeClusterFrame}
         onContextMenu={(event) => {
           event.preventDefault();
           if (id) {
-            void ipc.widgetContextMenu(id);
+            fireIpc(ipc.widgetContextMenu(id), `widget_context_menu (${id})`);
           }
         }}
       >

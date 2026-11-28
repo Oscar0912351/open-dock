@@ -18,7 +18,7 @@ pub fn migrate(value: serde_json::Value) -> Result<Config, String> {
     backfill_reveal_on_hover(&mut value);
     map_legacy_layers(&mut value);
     let mut config = match version {
-        1 | 2 | 3 | 4 => serde_json::from_value::<Config>(value).map_err(|error| error.to_string())?,
+        1..=4 => serde_json::from_value::<Config>(value).map_err(|error| error.to_string())?,
         other => return Err(format!("Ukendt config-version: {other}")),
     };
 
@@ -135,9 +135,8 @@ fn backfill_reveal_on_hover(value: &mut serde_json::Value) {
     };
     for widget in widgets.iter_mut() {
         if widget.get("revealOnHover").is_none() {
-            widget["revealOnHover"] = serde_json::json!(
-                widget.get("kind").and_then(|k| k.as_str()) == Some("timer")
-            );
+            widget["revealOnHover"] =
+                serde_json::json!(widget.get("kind").and_then(|k| k.as_str()) == Some("timer"));
         }
     }
 }
@@ -145,10 +144,7 @@ fn backfill_reveal_on_hover(value: &mut serde_json::Value) {
 /// `normal`-laget er fjernet i v3 – widgets kan nu kun ligge på skrivebordet
 /// eller altid øverst. Gamle `normal`-widgets mappes til skrivebordslaget.
 fn map_legacy_layers(value: &mut serde_json::Value) {
-    let Some(widgets) = value
-        .get_mut("widgets")
-        .and_then(|w| w.as_array_mut())
-    else {
+    let Some(widgets) = value.get_mut("widgets").and_then(|w| w.as_array_mut()) else {
         return;
     };
     for widget in widgets.iter_mut() {

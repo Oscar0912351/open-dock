@@ -13,8 +13,8 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use serde::Serialize;
-use ts_rs::TS;
+use serde::{Deserialize, Serialize};
+use specta::Type;
 use windows::{
     core::{h, w, Interface},
     Foundation::TimeSpan,
@@ -55,9 +55,8 @@ use window::{
 pub use capture::{notify_color_change, notify_display_change};
 pub use squircle::{build_squircle_points, compute_blur_and_saturation, compute_corner_geometry};
 
-#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct WidgetLiveLuma {
     pub seq: u32,
     pub luma: Option<f32>,
@@ -1083,7 +1082,12 @@ mod tests {
 
         // Pill + Extra forces round corner-shape without 1.5x squircle expansion
         let (r_pill, sq_pill) = compute_corner_geometry(
-            &sample_spec(ThemeId::Aurora, RadiusPreset::Extra, WidgetSize::Pill, false),
+            &sample_spec(
+                ThemeId::Aurora,
+                RadiusPreset::Extra,
+                WidgetSize::Pill,
+                false,
+            ),
             204.0,
             48.0,
             true,

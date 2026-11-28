@@ -6,9 +6,7 @@ use super::super::common::*;
 use super::super::{AgentPaths, SourceCache};
 use super::AgentAdapter;
 use crate::providers::agents::{
-    process::ProcessIndex,
-    sqlite::open_readonly,
-    AgentSession, AgentStatus,
+    process::ProcessIndex, sqlite::open_readonly, AgentSession, AgentStatus,
 };
 
 pub(super) struct OpenCodeAdapter;
@@ -162,23 +160,30 @@ fn scan_opencode_impl(db_path: &Path, procs: &ProcessIndex, now: i64) -> Vec<Age
         }
     };
 
-    let rows: Vec<(String, String, String, Option<i64>, Option<i64>, Option<String>)> =
-        match stmt.query_map([recent_cutoff], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1).unwrap_or_default(),
-                r.get::<_, String>(2).unwrap_or_default(),
-                r.get::<_, Option<i64>>(3).unwrap_or(None),
-                r.get::<_, Option<i64>>(4).unwrap_or(None),
-                r.get::<_, Option<String>>(5).unwrap_or(None),
-            ))
-        }) {
-            Ok(iter) => iter.flatten().collect(),
-            Err(err) => {
-                log::warn!(target: "provider:agents", "OpenCode query-fejl (session_v2): {err}");
-                return Vec::new();
-            }
-        };
+    type SessionRow = (
+        String,
+        String,
+        String,
+        Option<i64>,
+        Option<i64>,
+        Option<String>,
+    );
+    let rows: Vec<SessionRow> = match stmt.query_map([recent_cutoff], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1).unwrap_or_default(),
+            r.get::<_, String>(2).unwrap_or_default(),
+            r.get::<_, Option<i64>>(3).unwrap_or(None),
+            r.get::<_, Option<i64>>(4).unwrap_or(None),
+            r.get::<_, Option<String>>(5).unwrap_or(None),
+        ))
+    }) {
+        Ok(iter) => iter.flatten().collect(),
+        Err(err) => {
+            log::warn!(target: "provider:agents", "OpenCode query-fejl (session_v2): {err}");
+            return Vec::new();
+        }
+    };
 
     let mut out = Vec::new();
     for (sid, title, directory, time_busy, time_idle, idle_outcome) in rows {

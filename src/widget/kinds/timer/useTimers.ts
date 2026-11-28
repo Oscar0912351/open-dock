@@ -1,19 +1,13 @@
 import { useEffect, useState } from "react";
-import type { TimerListSnapshot } from "../../../shared/bindings/TimerListSnapshot";
+import type { TimerListSnapshot } from "../../../shared/bindings";
 import { ipc, on } from "../../../shared/ipc";
 import { reportFailure } from "../../../shared/logging";
 
-export function useTimerNow(snapshot: TimerListSnapshot | null): number {
-  const [nowMs, setNowMs] = useState(() => Date.now());
+export function useTimerNow(snapshot: TimerListSnapshot | null, snapshotAt: number): number {
+  const [tickNowMs, setTickNowMs] = useState(() => Date.now());
   const ticking =
     snapshot !== null &&
     snapshot.items.some((item) => item.status === "running" || item.status === "finished");
-
-  // Synkronisér klokken med det samme ved tilstandsskift, så fx pause
-  // eller et nyligt ring ikke viser et forældet sekund.
-  useEffect(() => {
-    setNowMs(Date.now());
-  }, [snapshot]);
 
   useEffect(() => {
     if (!ticking) return;
@@ -23,13 +17,13 @@ export function useTimerNow(snapshot: TimerListSnapshot | null): number {
       const delay = 1000 - (Date.now() % 1000) + 30;
       timer = window.setTimeout(() => {
         if (!document.hidden) {
-          setNowMs(Date.now());
+          setTickNowMs(Date.now());
         }
         schedule();
       }, delay);
     };
     const onVis = () => {
-      if (!document.hidden) setNowMs(Date.now());
+      if (!document.hidden) setTickNowMs(Date.now());
     };
     schedule();
     document.addEventListener("visibilitychange", onVis);
@@ -39,11 +33,15 @@ export function useTimerNow(snapshot: TimerListSnapshot | null): number {
     };
   }, [ticking]);
 
-  return nowMs;
+  // Klokken må aldrig ligge før snapshotets ankomsttid — ellers ville et
+  // nyligt commit (fx pause eller ring) vise et forældet sekund.
+  return Math.max(tickNowMs, snapshotAt);
 }
 
 export interface TimerListData {
   snapshot: TimerListSnapshot | null;
+  /** Epoch-ms for hvornår det seneste snapshot ankom (event eller initial hentning). */
+  snapshotAt: number;
   /** Opdateres cirka hvert sekund mens en timer kører eller er færdig — bruges til lokal nedtælling. */
   nowMs: number;
 }
@@ -56,28 +54,37 @@ export interface TimerListData {
  * `enabled=false` (preview) springer al IPC over.
  */
 export function useTimers(id: string | null, enabled = true): TimerListData {
-  const [snapshot, setSnapshot] = useState<TimerListSnapshot | null>(null);
-  const nowMs = useTimerNow(snapshot);
+  const [state, setState] = useState<{ snapshot: TimerListSnapshot | null; at: number }>({
+    snapshot: null,
+    at: 0,
+  });
+  const nowMs = useTimerNow(state.snapshot, state.at);
 
   useEffect(() => {
     if (!id || !enabled) return;
     let active = true;
     let dispose: (() => void) | null = null;
+    let gotEvent = false;
 
-    ipc
-      .timerGet(id)
-      .then((initial) => {
-        if (active) setSnapshot(initial);
-      })
-      .catch((reason: unknown) => reportFailure(`timer_get (${id})`, reason));
-
+    // Lytteren registreres før timerGet, ellers kan et event overskrives af
+    // et ældre get-snapshot.
     on.timerState((next) => {
       if (!active || next.widgetId !== id) return;
-      setSnapshot(next);
+      gotEvent = true;
+      setState({ snapshot: next, at: Date.now() });
     })
       .then((un) => {
-        if (active) dispose = un;
-        else un();
+        if (!active) {
+          un();
+          return;
+        }
+        dispose = un;
+        ipc
+          .timerGet(id)
+          .then((initial) => {
+            if (active && !gotEvent) setState({ snapshot: initial, at: Date.now() });
+          })
+          .catch((reason: unknown) => reportFailure(`timer_get (${id})`, reason));
       })
       .catch((reason: unknown) => reportFailure("timer://state", reason));
 
@@ -87,11 +94,17 @@ export function useTimers(id: string | null, enabled = true): TimerListData {
     };
   }, [id, enabled]);
 
-  return { snapshot, nowMs };
+  return { snapshot: state.snapshot, snapshotAt: state.at, nowMs };
+}
+
+export interface ClusterTimerEntry {
+  snapshot: TimerListSnapshot;
+  /** Epoch-ms for hvornår dette snapshot ankom. */
+  at: number;
 }
 
 export interface ClusterTimerData {
-  snapshots: ReadonlyMap<string, TimerListSnapshot>;
+  snapshots: ReadonlyMap<string, ClusterTimerEntry>;
 }
 
 /**
@@ -101,7 +114,7 @@ export interface ClusterTimerData {
  * ligger i `useTimerNow` i det synlige timer-modul.
  */
 export function useClusterTimers(ids: readonly string[], enabled: boolean): ClusterTimerData {
-  const [snapshots, setSnapshots] = useState<ReadonlyMap<string, TimerListSnapshot>>(new Map());
+  const [snapshots, setSnapshots] = useState<ReadonlyMap<string, ClusterTimerEntry>>(new Map());
   const idsKey = ids.join(",");
 
   useEffect(() => {
@@ -111,32 +124,38 @@ export function useClusterTimers(ids: readonly string[], enabled: boolean): Clus
     const idSet = new Set(idList);
     let active = true;
     let dispose: (() => void) | null = null;
+    const gotEvent = new Set<string>();
 
-    for (const id of idList) {
-      ipc
-        .timerGet(id)
-        .then((initial) => {
-          if (!active) return;
-          setSnapshots((prev) => {
-            const next = new Map(prev);
-            next.set(id, initial);
-            return next;
-          });
-        })
-        .catch((reason: unknown) => reportFailure(`timer_get (${id})`, reason));
-    }
+    const applySnapshot = (entry: { snapshot: TimerListSnapshot; at: number }, key: string) => {
+      setSnapshots((prev) => {
+        const next = new Map(prev);
+        next.set(key, entry);
+        return next;
+      });
+    };
 
+    // Lytteren registreres før timerGet — ellers kan events overskrives af
+    // ældre get-snapshots.
     on.timerState((next) => {
       if (!active || !idSet.has(next.widgetId)) return;
-      setSnapshots((prev) => {
-        const copy = new Map(prev);
-        copy.set(next.widgetId, next);
-        return copy;
-      });
+      gotEvent.add(next.widgetId);
+      applySnapshot({ snapshot: next, at: Date.now() }, next.widgetId);
     })
       .then((un) => {
-        if (active) dispose = un;
-        else un();
+        if (!active) {
+          un();
+          return;
+        }
+        dispose = un;
+        for (const id of idList) {
+          ipc
+            .timerGet(id)
+            .then((initial) => {
+              if (!active || gotEvent.has(id)) return;
+              applySnapshot({ snapshot: initial, at: Date.now() }, id);
+            })
+            .catch((reason: unknown) => reportFailure(`timer_get (${id})`, reason));
+        }
       })
       .catch((reason: unknown) => reportFailure("timer://state", reason));
 

@@ -1,5 +1,5 @@
-use std::path::Path;
 use std::fs;
+use std::path::Path;
 
 use super::super::common::*;
 use super::super::{AgentPaths, CachedFileSession, SourceCache};
@@ -87,7 +87,10 @@ fn scan_editor_tasks_cached(
                 let age = now - mtime_ms;
                 let can_be_working = editor_running && age <= SHORT_ACTIVE_MS;
 
-                if let Some(cached) = cache.as_deref().and_then(|c| c.get_file(&ui_path, fp)).cloned()
+                if let Some(cached) = cache
+                    .as_deref()
+                    .and_then(|c| c.get_file(&ui_path, fp))
+                    .cloned()
                 {
                     let mut session = cached.session;
                     if cached.raw_working_status == Some(AgentStatus::Working) && !can_be_working {
@@ -167,9 +170,15 @@ fn classify_cline_tail(tail: &str, can_be_working: bool) -> (AgentStatus, Option
                 return (AgentStatus::Idle, None);
             }
             if slice.contains("followup") {
-                return (AgentStatus::Waiting, Some("Stiller et spørgsmål".to_string()));
+                return (
+                    AgentStatus::Waiting,
+                    Some("Stiller et spørgsmål".to_string()),
+                );
             }
-            return (AgentStatus::Waiting, Some("Afventer godkendelse".to_string()));
+            return (
+                AgentStatus::Waiting,
+                Some("Afventer godkendelse".to_string()),
+            );
         }
         if slice.contains("\"say\"") && can_be_working {
             return (AgentStatus::Working, Some("Arbejder…".to_string()));

@@ -5,6 +5,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
+use tauri_specta::Event as _;
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use ed25519_dalek::{Signature, VerifyingKey};
@@ -12,8 +13,8 @@ use parking_lot::Mutex;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Emitter, Manager};
-use ts_rs::TS;
+use specta::Type;
+use tauri::{AppHandle, Manager};
 
 use crate::{
     config::schema::{ControlTheme, Language},
@@ -58,9 +59,8 @@ impl Default for UpdateTracker {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct ReleaseManifest {
     pub version: String,
     pub build_id: i64,
@@ -76,9 +76,8 @@ pub struct ReleaseManifest {
     pub notes: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum UpdateCheckState {
     /// Lokalt build uden build-id (dev/kilde-build) — opdateringstjek er slået fra.
     Dev,
@@ -93,9 +92,8 @@ pub enum UpdateCheckState {
     Failed,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct UpdateStatus {
     pub state: UpdateCheckState,
     pub current_build_id: Option<i64>,
@@ -104,9 +102,8 @@ pub struct UpdateStatus {
     pub checked_at: i64,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct UpdateProgress {
     pub downloaded: u64,
     pub total: u64,
@@ -132,7 +129,9 @@ async fn fetch_manifest(client: &Client) -> Result<ReleaseManifest, AppError> {
         ));
     }
     if !status.is_success() {
-        return Err(AppError::Other(format!("Manifestet svarede med HTTP {status}")));
+        return Err(AppError::Other(format!(
+            "Manifestet svarede med HTTP {status}"
+        )));
     }
     response.json().await.map_err(AppError::Network)
 }
@@ -244,7 +243,10 @@ fn verify_installer_bytes(bytes: &[u8], manifest: &ReleaseManifest) -> Result<()
 /// og returnerer stien. Bytesene holdes i memory under download og skrives FØRST
 /// til disk efter fuld verificering — der eksisterer aldrig en uverificeret
 /// installer på disken under det endelige filnavn.
-async fn download_installer(app: &AppHandle, manifest: &ReleaseManifest) -> Result<PathBuf, AppError> {
+async fn download_installer(
+    app: &AppHandle,
+    manifest: &ReleaseManifest,
+) -> Result<PathBuf, AppError> {
     if manifest.url.is_empty() || manifest.sha256.is_empty() || manifest.signature.is_empty() {
         return Err(AppError::Other(
             "Manifestet mangler url, sha256 eller signatur".into(),
@@ -299,7 +301,11 @@ async fn download_installer(app: &AppHandle, manifest: &ReleaseManifest) -> Resu
         downloaded += chunk.len() as u64;
         if downloaded - last_emit > 256 * 1024 || downloaded == total {
             last_emit = downloaded;
-            let _ = app.emit("update://progress", UpdateProgress { downloaded, total });
+            if let Err(err) =
+                crate::events::UpdateProgressEvent(UpdateProgress { downloaded, total }).emit(app)
+            {
+                log::warn!("Kunne ikke sende update://progress: {err}");
+            }
         }
     }
 
@@ -314,7 +320,7 @@ fn set_status(app: &AppHandle, status: &UpdateStatus) {
     if let Some(tracker) = app.try_state::<UpdateTracker>() {
         *tracker.last.lock() = Some(status.clone());
     }
-    if let Err(err) = app.emit("update://status", status) {
+    if let Err(err) = crate::events::UpdateStatusEvent(status.clone()).emit(app) {
         log::warn!(target: "update", "Kunne ikke sende update://status: {err}");
     }
 }
@@ -447,14 +453,10 @@ pub async fn install(app: &AppHandle) -> Result<(), AppError> {
     let tracker = app.try_state::<UpdateTracker>();
     if let Some(t) = &tracker {
         if t.working.swap(true, Ordering::SeqCst) {
-            return Err(AppError::Other(
-                "Vent, til opdateringen er hentet".into(),
-            ));
+            return Err(AppError::Other("Vent, til opdateringen er hentet".into()));
         }
     }
-    let staged = tracker
-        .as_ref()
-        .and_then(|t| t.staged.lock().clone());
+    let staged = tracker.as_ref().and_then(|t| t.staged.lock().clone());
     let cached_manifest = tracker
         .as_ref()
         .and_then(|t| t.last.lock().clone())
@@ -514,9 +516,8 @@ fn spawn_silent_install(installer: &Path, meta: &SplashMeta) -> Result<(), AppEr
     let update_root = crate::paths::data_root().join("update");
     cleanup_stale_update_runs(&update_root);
     let run_dir = update_root.join(uuid::Uuid::new_v4().to_string());
-    fs::create_dir_all(&run_dir).map_err(|err| {
-        AppError::Other(format!("Kunne ikke oprette opdateringsmappe: {err}"))
-    })?;
+    fs::create_dir_all(&run_dir)
+        .map_err(|err| AppError::Other(format!("Kunne ikke oprette opdateringsmappe: {err}")))?;
     let splash_path = run_dir.join("splash.ps1");
     let stage_path = run_dir.join("stage.txt");
     let script_path = run_dir.join("run.ps1");
@@ -722,8 +723,7 @@ mod tests {
     // som scripts/build-release.mjs bruger ved rigtige releases. Hvis Node-
     // signeringen og Rust-verificeringen nogensinde uenige om formatet
     // (eller RFC 8032), fanger denne test det FØR en release.
-    const VECTOR_PUB_HEX: &str =
-        "5e4ba36135b4464aec5a92a805d1b990aec3eb3b0f0ba06360399a5b8db2c0bd";
+    const VECTOR_PUB_HEX: &str = "5e4ba36135b4464aec5a92a805d1b990aec3eb3b0f0ba06360399a5b8db2c0bd";
     const VECTOR_SIG_B64: &str =
         "zffcu5K4dZE4GA+KWCDAKJ7t9jekAR+gxcUSsG1suBjhpB8PVtiqgePtPJQpbRFeNUrSrfuryNYaIqO/aI84CA==";
     const VECTOR_BUILD_ID: i64 = 1732483200;
@@ -739,7 +739,9 @@ mod tests {
     fn verify_with_key(bytes: &[u8], sig_b64: &str, pub_hex: &str) -> bool {
         let key_bytes = hex_decode_32(pub_hex).expect("testvektor-nøgle skal være gyldig hex");
         let key = VerifyingKey::from_bytes(&key_bytes).expect("testvektor skal være ed25519-nøgle");
-        let sig_bytes = B64.decode(sig_b64).expect("testvektor-signatur skal være base64");
+        let sig_bytes = B64
+            .decode(sig_b64)
+            .expect("testvektor-signatur skal være base64");
         let sig = Signature::from_slice(&sig_bytes).expect("testvektor skal være 64 bytes");
         key.verify_strict(bytes, &sig).is_ok()
     }

@@ -1,5 +1,5 @@
-use std::path::Path;
 use std::collections::HashMap;
+use std::path::Path;
 
 use serde_json::Value;
 
@@ -58,9 +58,9 @@ fn scan_codex_cached(
                 if let Ok(mut stmt) =
                     conn.prepare("SELECT thread_id, observed_at_ms FROM active_chat_turns")
                 {
-                    if let Ok(iter) = stmt.query_map([], |r| {
-                        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
-                    }) {
+                    if let Ok(iter) =
+                        stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+                    {
                         for (tid, obs_ms) in iter.flatten() {
                             active_threads
                                 .entry(tid)
@@ -97,7 +97,10 @@ fn scan_codex_cached(
                                 last_active_ms = last_active_ms.max(normalize_epoch_ms(obs));
                             }
                             let is_active_turn = active_obs
-                                .map(|obs| now - normalize_epoch_ms(obs) <= WORKING_TIMEOUT_MS && codex_running)
+                                .map(|obs| {
+                                    now - normalize_epoch_ms(obs) <= WORKING_TIMEOUT_MS
+                                        && codex_running
+                                })
                                 .unwrap_or(false);
                             if !is_active_turn
                                 && (last_active_ms <= 0 || now - last_active_ms > MAX_RECENT_MS)
@@ -157,7 +160,11 @@ fn scan_codex_cached(
         let allow_working = age <= WORKING_TIMEOUT_MS && (codex_running || age <= SHORT_ACTIVE_MS);
 
         let (thread_id, project, head_title, tail_status, tail_detail, tail_todo) =
-            if let Some(cached) = cache.as_deref().and_then(|c| c.get_file(&path, fp)).cloned() {
+            if let Some(cached) = cache
+                .as_deref()
+                .and_then(|c| c.get_file(&path, fp))
+                .cloned()
+            {
                 let (st, det) = match cached.raw_working_status {
                     Some(AgentStatus::Working) if !allow_working => (Some(AgentStatus::Idle), None),
                     other => (other, cached.raw_working_detail),
@@ -296,7 +303,11 @@ fn parse_codex_head(head: &str) -> (Option<String>, Option<String>, Option<Strin
 fn parse_codex_tail(
     path: &Path,
     allow_working: bool,
-) -> (Option<AgentStatus>, Option<String>, Option<AgentTodoProgress>) {
+) -> (
+    Option<AgentStatus>,
+    Option<String>,
+    Option<AgentTodoProgress>,
+) {
     let Some(lines) = read_tail_lines(path, TODO_TAIL_BYTES) else {
         return (None, None, None);
     };
@@ -316,7 +327,12 @@ fn parse_codex_tail(
             .and_then(Value::as_str)
             .unwrap_or("");
 
-        if todo.is_none() && matches!((top_ty, sub_ty), ("response_item", "function_call") | ("function_call", _)) {
+        if todo.is_none()
+            && matches!(
+                (top_ty, sub_ty),
+                ("response_item", "function_call") | ("function_call", _)
+            )
+        {
             if let Some(found) = extract_codex_plan(&val) {
                 todo = Some(found);
             }
@@ -328,7 +344,8 @@ fn parse_codex_tail(
                     Some((AgentStatus::Ready, Some("Klar til svar".to_string())))
                 }
                 ("response_item", "message")
-                    if val.pointer("/payload/role").and_then(Value::as_str) == Some("assistant") =>
+                    if val.pointer("/payload/role").and_then(Value::as_str)
+                        == Some("assistant") =>
                 {
                     Some((AgentStatus::Ready, Some("Klar til svar".to_string())))
                 }

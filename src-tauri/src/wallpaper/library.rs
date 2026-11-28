@@ -4,10 +4,11 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
+use tauri_specta::Event as _;
 
 use image::ImageReader;
 use reqwest::Client;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use tokio::sync::Semaphore;
 
 use crate::{
@@ -153,7 +154,9 @@ pub fn spawn_thumbnail_hydration(app: AppHandle) {
         THUMBS_RUNNING.store(false, Ordering::Release);
         match result {
             Ok(true) => {
-                let _ = app.emit("wallpaper://thumbs-ready", ());
+                if let Err(err) = crate::events::WallpaperThumbsReady.emit(&app) {
+                    log::warn!("Kunne ikke sende wallpaper://thumbs-ready: {err}");
+                }
             }
             Ok(false) => {}
             Err(error) => log::debug!("Thumbnail-hydrering afbrudt: {error:?}"),
@@ -189,7 +192,9 @@ async fn hydrate_missing_thumbnails(app: &AppHandle) -> Result<bool, AppError> {
         .await
         .unwrap_or(false);
         if shader_ok {
-            let _ = app.emit("wallpaper://thumbs-ready", ());
+            if let Err(err) = crate::events::WallpaperThumbsReady.emit(app) {
+                log::warn!("Kunne ikke sende wallpaper://thumbs-ready: {err}");
+            }
         }
     }
 
@@ -212,7 +217,9 @@ async fn hydrate_missing_thumbnails(app: &AppHandle) -> Result<bool, AppError> {
                 let Ok(_permit) = sem.acquire().await else {
                     return false;
                 };
-                download_image_atomic(client, &url, &out, Duration::from_secs(12)).await.is_ok()
+                download_image_atomic(client, &url, &out, Duration::from_secs(12))
+                    .await
+                    .is_ok()
             }));
         }
 
@@ -258,7 +265,10 @@ pub fn ensure_shader_poster(
     Ok(out)
 }
 
-pub async fn import_local_file(app: &AppHandle, source: &Path) -> Result<CustomWallpaper, AppError> {
+pub async fn import_local_file(
+    app: &AppHandle,
+    source: &Path,
+) -> Result<CustomWallpaper, AppError> {
     if !source.is_file() {
         return Err(AppError::Other("Den valgte fil findes ikke".into()));
     }
@@ -376,14 +386,11 @@ async fn download_image_atomic(
     }
     let bytes = resp.bytes().await.map_err(AppError::Network)?;
     if bytes.len() < 1024 {
-        return Err(AppError::Other("Billedfilen er tom eller ufuldstændig. Prøv igen".into()));
+        return Err(AppError::Other(
+            "Billedfilen er tom eller ufuldstændig. Prøv igen".into(),
+        ));
     }
-    if let Some(parent) = out_path.parent() {
-        fs::create_dir_all(parent).map_err(AppError::ConfigWrite)?;
-    }
-    let tmp = out_path.with_extension("download.tmp");
-    fs::write(&tmp, &bytes).map_err(AppError::ConfigWrite)?;
-    fs::rename(&tmp, out_path).map_err(AppError::ConfigWrite)?;
+    crate::util::write_atomic(out_path, &bytes)?;
     Ok(())
 }
 

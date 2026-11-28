@@ -1,15 +1,16 @@
 import type { ClusterModuleRenderProps } from "../../cluster/clusterModuleShared";
 import { MusicNotesSimple, Pause, Play, Repeat, RepeatOnce, Shuffle, SkipBack, SkipForward } from "@phosphor-icons/react";
 import { memo, useState, type CSSProperties, type MouseEvent } from "react";
-import type { ClusterModule } from "../../../shared/bindings/ClusterModule";
-import type { MediaSnapshot } from "../../../shared/bindings/MediaSnapshot";
+import type { ClusterModule } from "../../../shared/bindings";
+import type { MediaSnapshot } from "../../../shared/bindings";
 import { t, useLocale } from "../../../shared/i18n";
 import { ipc, toAssetUrl } from "../../../shared/ipc";
 import { Equalizer } from "./Equalizer";
-import { resolveNowPlayingSettings } from "./NowPlaying";
+import { resolveNowPlayingSettings } from "./settings";
 import { formatTrackTime, Progress } from "./Progress";
 import { useLiveMediaPosition } from "./useLiveMediaPosition";
 import { shouldIgnoreExpand, viewTransitionStyle } from "../../cluster/clusterModuleShared";
+import { fireIpc } from "../../../shared/logging";
 
 const MediaClusterMod = memo(function MediaClusterMod({
   mod,
@@ -98,7 +99,7 @@ const MediaClusterMod = memo(function MediaClusterMod({
                       }
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (!preview) void ipc.mediaSelectSource(session.source);
+                        if (!preview) fireIpc(ipc.mediaSelectSource(session.source), `media_select_source (${session.source})`);
                       }}
                     >
                       {session.source}
@@ -138,7 +139,7 @@ const MediaClusterMod = memo(function MediaClusterMod({
               disabledHint={disabledSeekHint}
               onScrubPreview={setScrubMs}
               onSeek={(ms) => {
-                if (!preview) void ipc.mediaControl({ type: "seek", ms }, sourceArg);
+                if (!preview) fireIpc(ipc.mediaControl({ type: "seek", ms }, sourceArg), "media_control");
               }}
             />
           </div>
@@ -158,7 +159,7 @@ const MediaClusterMod = memo(function MediaClusterMod({
               aria-pressed={media.shuffle}
               onClick={(e) => {
                 e.stopPropagation();
-                if (!preview) void ipc.mediaControl({ type: "shuffle" }, sourceArg);
+                if (!preview) fireIpc(ipc.mediaControl({ type: "shuffle" }, sourceArg), "media_control");
               }}
             >
               <Shuffle size="calc(11 * var(--u))" />
@@ -172,7 +173,7 @@ const MediaClusterMod = memo(function MediaClusterMod({
             aria-label={t("media.prev")}
             onClick={(e) => {
               e.stopPropagation();
-              if (!preview) void ipc.mediaControl({ type: "previous" }, sourceArg);
+              if (!preview) fireIpc(ipc.mediaControl({ type: "previous" }, sourceArg), "media_control");
             }}
           >
             <SkipBack size="calc(10 * var(--u))" weight="fill" />
@@ -185,7 +186,7 @@ const MediaClusterMod = memo(function MediaClusterMod({
             aria-label={playing ? t("media.pause") : t("media.play")}
             onClick={(e) => {
               e.stopPropagation();
-              if (!preview) void ipc.mediaControl({ type: "playPause" }, sourceArg);
+              if (!preview) fireIpc(ipc.mediaControl({ type: "playPause" }, sourceArg), "media_control");
             }}
           >
             {playing ? (
@@ -202,7 +203,7 @@ const MediaClusterMod = memo(function MediaClusterMod({
             aria-label={t("media.next")}
             onClick={(e) => {
               e.stopPropagation();
-              if (!preview) void ipc.mediaControl({ type: "next" }, sourceArg);
+              if (!preview) fireIpc(ipc.mediaControl({ type: "next" }, sourceArg), "media_control");
             }}
           >
             <SkipForward size="calc(10 * var(--u))" weight="fill" />
@@ -216,7 +217,7 @@ const MediaClusterMod = memo(function MediaClusterMod({
               aria-pressed={media.repeat !== "none"}
               onClick={(e) => {
                 e.stopPropagation();
-                if (!preview) void ipc.mediaControl({ type: "repeat" }, sourceArg);
+                if (!preview) fireIpc(ipc.mediaControl({ type: "repeat" }, sourceArg), "media_control");
               }}
             >
               {media.repeat === "track" ? (
@@ -277,7 +278,7 @@ const MediaClusterMod = memo(function MediaClusterMod({
                   if (!preview) {
                     const idx = media.sessions.findIndex((x) => x.source === media.source);
                     const next = media.sessions[(idx + 1) % media.sessions.length];
-                    if (next) void ipc.mediaSelectSource(next.source);
+                    if (next) fireIpc(ipc.mediaSelectSource(next.source), `media_select_source (${next.source})`);
                   }
                 }}
               >
@@ -299,7 +300,7 @@ const MediaClusterMod = memo(function MediaClusterMod({
             aria-label={playing ? t("media.pause") : t("media.play")}
             onClick={(e) => {
               e.stopPropagation();
-              if (!preview) void ipc.mediaControl({ type: "playPause" }, sourceArg);
+              if (!preview) fireIpc(ipc.mediaControl({ type: "playPause" }, sourceArg), "media_control");
             }}
           >
             {playing ? (

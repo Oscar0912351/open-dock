@@ -6,9 +6,9 @@ use std::{
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+use specta::Type;
 use sysinfo::{CpuRefreshKind, MemoryRefreshKind, Networks, RefreshKind, System};
 use tauri::{AppHandle, Manager};
-use ts_rs::TS;
 
 use crate::{state::AppState, util::unix_now_ms};
 
@@ -19,9 +19,8 @@ use super::{
 
 const HISTORY_CAP: usize = 60;
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct CpuSample {
     pub usage: f32,
     pub core_count: u32,
@@ -30,17 +29,15 @@ pub struct CpuSample {
     pub temp_c: Option<f32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct MemSample {
     pub used_bytes: u64,
     pub total_bytes: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct GpuSample {
     pub usage: Option<f32>,
     pub vram_used_bytes: Option<u64>,
@@ -49,26 +46,23 @@ pub struct GpuSample {
     pub name: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct NetSample {
     pub rx_bps: f64,
     pub tx_bps: f64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct DiskSample {
     pub read_bps: f64,
     pub write_bps: f64,
     pub active_pct: Option<f32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct SystemSample {
     pub t: i64,
     pub uptime_s: u64,
@@ -135,10 +129,7 @@ impl SystemProvider {
         let caps_cache = Arc::clone(&self.caps_cache);
         let pending_sampler = Arc::clone(&self.pending_sampler);
         *slot = Worker::spawn("od-system", "provider:system", move |stop| {
-            let hw = pending_sampler
-                .lock()
-                .take()
-                .unwrap_or_else(HardwareSampler::new);
+            let hw = pending_sampler.lock().take().unwrap_or_default();
             run_system_thread(app_handle, history, caps_cache, stop, hw);
         });
     }
@@ -266,21 +257,13 @@ fn run_system_thread(
             }
         }
 
-        let gpu = if hw.caps.gpu || hw.caps.vram || hw_data.name.is_some() {
-            if hw.caps.gpu || hw.caps.vram {
-                Some(GpuSample {
-                    usage: hw_data.usage,
-                    vram_used_bytes: hw_data.vram_used_bytes,
-                    vram_total_bytes: hw_data.vram_total_bytes,
-                    temp_c: hw_data.temp_c,
-                    name: hw_data.name,
-                })
-            } else {
-                None
-            }
-        } else {
-            None
-        };
+        let gpu = (hw.caps.gpu || hw.caps.vram).then_some(GpuSample {
+            usage: hw_data.usage,
+            vram_used_bytes: hw_data.vram_used_bytes,
+            vram_total_bytes: hw_data.vram_total_bytes,
+            temp_c: hw_data.temp_c,
+            name: hw_data.name,
+        });
 
         let sample = SystemSample {
             t: unix_now_ms(),
@@ -288,7 +271,7 @@ fn run_system_thread(
             cpu: CpuSample {
                 usage: cpu_usage,
                 core_count,
-                per_core: hw_data.cpu_per_core.clone(),
+                per_core: hw_data.cpu_per_core,
                 freq_mhz,
                 temp_c: cpu_temp_c,
             },
@@ -308,9 +291,6 @@ fn run_system_thread(
             },
         };
 
-        if stop.is_stopped() {
-            break;
-        }
         {
             let mut guard = history.lock();
             if guard.len() >= HISTORY_CAP {
@@ -326,8 +306,7 @@ fn run_system_thread(
             &app_handle,
             super::scheduler::ProviderKind::System,
             None,
-            "provider://system",
-            &sample,
+            &crate::events::ProviderSystem(sample.clone()),
         );
     }
 }

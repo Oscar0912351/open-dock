@@ -1,5 +1,6 @@
-import type { ThemeId } from "../../../shared/bindings/ThemeId";
-import { Clock, resolveClockSettings, type ClockSize } from "./Clock";
+import type { ThemeId } from "../../../shared/bindings";
+import { Clock } from "./Clock";
+import { resolveClockSettings, type ClockSize } from "./settings";
 import { useClock } from "./useClock";
 
 export function LiveClock({

@@ -3,6 +3,7 @@ use std::{
     sync::{mpsc::SyncSender, Arc},
     time::{Duration, Instant},
 };
+use tauri_specta::Event as _;
 
 use windows::{
     core::{Interface, HRESULT},
@@ -32,10 +33,9 @@ use windows::{
             Direct3D11::{
                 D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11RenderTargetView,
                 ID3D11Resource, ID3D11Texture2D, D3D11_BIND_RENDER_TARGET,
-                D3D11_BIND_SHADER_RESOURCE, D3D11_BOX, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                D3D11_CPU_ACCESS_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ,
-                D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
-                D3D11_USAGE_STAGING,
+                D3D11_BIND_SHADER_RESOURCE, D3D11_BOX, D3D11_CPU_ACCESS_READ,
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ,
+                D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
             },
             Dxgi::{
                 Common::{
@@ -54,8 +54,6 @@ use windows::{
     },
 };
 use windows_numerics::Vector2;
-
-use tauri::Emitter;
 
 use super::capture::{
     bump_generation, fail_pending_replies, influence_rect, is_generation_current, mean_luma_bgra,
@@ -610,11 +608,15 @@ impl MonitorGpuPipeline {
                 self.d3d_device
                     .CreateTexture2D(&desc, None, Some(&mut created))
             } {
-                log::debug!("CaptureD2d luma staging-tekstur kunne ikke oprettes ({width}x{height}): {err}");
+                log::debug!(
+                    "CaptureD2d luma staging-tekstur kunne ikke oprettes ({width}x{height}): {err}"
+                );
                 return None;
             }
             let Some(tex) = created else {
-                log::debug!("CaptureD2d luma staging-tekstur manglede efter oprettelse ({width}x{height})");
+                log::debug!(
+                    "CaptureD2d luma staging-tekstur manglede efter oprettelse ({width}x{height})"
+                );
                 return None;
             };
             self.luma_staging = Some((tex, width, height));
@@ -651,13 +653,8 @@ impl MonitorGpuPipeline {
 
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
         if let Err(err) = unsafe {
-            self.d3d_context.Map(
-                &staging_res,
-                0,
-                D3D11_MAP_READ,
-                0,
-                Some(&mut mapped),
-            )
+            self.d3d_context
+                .Map(&staging_res, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
         } {
             log::debug!("CaptureD2d luma staging-map fejlede ({width}x{height}): {err}");
             return None;
@@ -669,7 +666,10 @@ impl MonitorGpuPipeline {
             unsafe {
                 self.d3d_context.Unmap(&staging_res, 0);
             }
-            log::debug!("CaptureD2d luma staging-buffer var ugyldig ({width}x{height}, pitch {})", mapped.RowPitch);
+            log::debug!(
+                "CaptureD2d luma staging-buffer var ugyldig ({width}x{height}, pitch {})",
+                mapped.RowPitch
+            );
             return None;
         }
         let len = (height as usize - 1) * pitch + width as usize * 4;
@@ -830,18 +830,18 @@ fn is_duplication_lost_hr(hr: HRESULT) -> bool {
 fn post_luma_to_widget(widget_hwnd: isize, luma: f32) {
     let seq = store_live_luma(widget_hwnd, luma);
     let Some(label) = crate::desktop::zorder::label_for_hwnd(widget_hwnd) else {
-        log::debug!("CaptureD2d luma kunne ikke sendes; widget-label for {widget_hwnd} findes ikke");
+        log::debug!(
+            "CaptureD2d luma kunne ikke sendes; widget-label for {widget_hwnd} findes ikke"
+        );
         return;
     };
     if let Some(app) = crate::desktop::app_handle() {
-        if let Err(err) = app.emit_to(
-            &label,
-            "widget://live-luma",
-            super::WidgetLiveLuma {
-                seq,
-                luma: Some(luma),
-            },
-        ) {
+        if let Err(err) = crate::events::WidgetLiveLumaEvent(super::WidgetLiveLuma {
+            seq,
+            luma: Some(luma),
+        })
+        .emit_to(app, &label)
+        {
             log::warn!("CaptureD2d luma kunne ikke sendes til {label}: {err}");
         }
     }
@@ -898,13 +898,13 @@ pub(super) fn redraw_wait_ms(
         0
     } else {
         let rem = min_interval - elapsed;
-        let ceil_ms = (rem.as_nanos() + 999_999) / 1_000_000;
+        let ceil_ms = rem.as_nanos().div_ceil(1_000_000);
         ceil_ms.clamp(1, 16) as u32
     }
 }
 
 pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
-    let _com = crate::util::ComMtaGuard::init();
+    let _com = crate::util::ComGuard::init(windows::Win32::System::Com::COINIT_MULTITHREADED);
 
     let mut pipeline = match MonitorGpuPipeline::create(ctrl.mon_key) {
         Ok(p) => p,
@@ -950,7 +950,7 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
                 let any_sc = st.targets.values().any(|t| t.needs_swapchain);
                 if !any_active && !any_sc {
                     drop(duplication.take());
-                    let _res = ctrl.cv.wait_while(&mut st, |s| {
+                    ctrl.cv.wait_while(&mut st, |s| {
                         !s.shutdown
                             && !s.display_dirty
                             && !s.targets.is_empty()
@@ -1379,9 +1379,7 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
                         if t.spec.paused || !t.needs_redraw {
                             return None;
                         }
-                        let Some(sc) = t.swap_chain.as_ref() else {
-                            return None;
-                        };
+                        let sc = t.swap_chain.as_ref()?;
                         let min_interval = target_min_interval(t.rect_changed_at, now);
                         if redraw_wait_ms(t.first_drawn, t.last_redraw_at, min_interval, now) > 0 {
                             return None;
@@ -1453,8 +1451,9 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
                     .filter_map(|(&hwnd, t)| {
                         if t.spec.paused
                             || !t.luma_dirty
-                            || !t.last_luma_at
-                                .map_or(true, |at| at.elapsed() >= LUMA_MIN_INTERVAL)
+                            || !t
+                                .last_luma_at
+                                .is_none_or(|at| at.elapsed() >= LUMA_MIN_INTERVAL)
                         {
                             return None;
                         }
@@ -1484,7 +1483,7 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
                                 }
                                 let changed = t
                                     .last_luma_sent
-                                    .map_or(true, |last| (luma - last).abs() >= LUMA_EMIT_DELTA);
+                                    .is_none_or(|last| (luma - last).abs() >= LUMA_EMIT_DELTA);
                                 if changed {
                                     t.last_luma_sent = Some(luma);
                                     emit_luma = Some(luma);

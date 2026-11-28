@@ -1,13 +1,13 @@
 import type { ClusterModuleRenderProps } from "../../cluster/clusterModuleShared";
 import { memo, useState, type MouseEvent } from "react";
-import type { ClusterModule } from "../../../shared/bindings/ClusterModule";
-import type { SystemCaps } from "../../../shared/bindings/SystemCaps";
-import type { SystemSample } from "../../../shared/bindings/SystemSample";
-import type { ThemeId } from "../../../shared/bindings/ThemeId";
+import type { ClusterModule } from "../../../shared/bindings";
+import type { SystemCaps } from "../../../shared/bindings";
+import type { SystemSample } from "../../../shared/bindings";
+import type { ThemeId } from "../../../shared/bindings";
 import { formatBytes, formatFrequencyGhz, formatSpeed, formatTemperature } from "../../../shared/format";
 import { t, useLocale } from "../../../shared/i18n";
 import { Sparkline } from "./Sparkline";
-import { resolveSystemSettings } from "./System";
+import { resolveSystemSettings } from "./settings";
 import { shouldIgnoreExpand, viewTransitionStyle, HintBadge } from "../../cluster/clusterModuleShared";
 
 const SystemClusterMod = memo(function SystemClusterMod({

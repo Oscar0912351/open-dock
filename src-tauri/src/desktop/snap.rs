@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 use crate::config::schema::{PointF, RectF};
 
@@ -8,17 +8,15 @@ pub const DEFAULT_GAP: f64 = 12.0;
 pub const DEFAULT_THRESHOLD: f64 = 10.0;
 pub const DEFAULT_GRID: f64 = 8.0;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum GuideAxis {
     X,
     Y,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct Guide {
     pub axis: GuideAxis,
     pub pos: f64,
@@ -27,9 +25,8 @@ pub struct Guide {
     pub dashed: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct EditGuides {
     pub monitor: String,
     pub lines: Vec<Guide>,
@@ -243,7 +240,10 @@ pub fn resolve(c: RectF, ctx: &SnapCtx) -> (PointF, Vec<Guide>) {
         c.width,
         ctx.work.x,
         ctx.work.width,
-        ctx.others.iter().enumerate().map(|(i, o)| (i, o.x, o.width)),
+        ctx.others
+            .iter()
+            .enumerate()
+            .map(|(i, o)| (i, o.x, o.width)),
         ctx,
     );
 
@@ -252,7 +252,10 @@ pub fn resolve(c: RectF, ctx: &SnapCtx) -> (PointF, Vec<Guide>) {
         c.height,
         ctx.work.y,
         ctx.work.height,
-        ctx.others.iter().enumerate().map(|(i, o)| (i, o.y, o.height)),
+        ctx.others
+            .iter()
+            .enumerate()
+            .map(|(i, o)| (i, o.y, o.height)),
         ctx,
     );
 
@@ -333,7 +336,8 @@ mod tests {
         assert!(!guides[1].dashed);
 
         // Højre + bund kant inden for threshold af 1920 - 20 = 1900 / 1032 - 20 = 1012
-        let (pt_rb, guides_rb) = resolve(widget_at(1900.0 - 276.0 - 6.0, 1012.0 - 132.0 + 7.0), &ctx);
+        let (pt_rb, guides_rb) =
+            resolve(widget_at(1900.0 - 276.0 - 6.0, 1012.0 - 132.0 + 7.0), &ctx);
         assert_eq!(
             pt_rb,
             PointF {

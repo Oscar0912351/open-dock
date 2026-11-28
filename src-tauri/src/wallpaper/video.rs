@@ -75,7 +75,8 @@ impl IMFMediaEngineNotify_Impl for MediaNotify_Impl {
             self.ready.store(true, Ordering::Release);
             self.first_frame.store(true, Ordering::Release);
         } else if event == MF_MEDIA_ENGINE_EVENT_ERROR.0 as u32 {
-            self.error_code.store((param1 as u32).max(1), Ordering::Release);
+            self.error_code
+                .store((param1 as u32).max(1), Ordering::Release);
         }
         Ok(())
     }
@@ -247,15 +248,17 @@ impl ZeroCopyVideoPlayer {
         let mut reset_token = 0_u32;
         let mut dxgi_mgr: Option<IMFDXGIDeviceManager> = None;
         unsafe { MFCreateDXGIDeviceManager(&mut reset_token, &mut dxgi_mgr)? };
-        let dxgi_mgr = dxgi_mgr
-            .ok_or_else(|| AppError::Other("Kunne ikke oprette DXGI video device manager".into()))?;
+        let dxgi_mgr = dxgi_mgr.ok_or_else(|| {
+            AppError::Other("Kunne ikke oprette DXGI video device manager".into())
+        })?;
         let device_unknown: windows_core::IUnknown = device.cast()?;
         unsafe { dxgi_mgr.ResetDevice(&device_unknown, reset_token)? };
 
         let mut attrs: Option<IMFAttributes> = None;
         unsafe { MFCreateAttributes(&mut attrs, 3)? };
-        let attrs =
-            attrs.ok_or_else(|| AppError::Other("Kunne ikke oprette MediaFoundation-attributter".into()))?;
+        let attrs = attrs.ok_or_else(|| {
+            AppError::Other("Kunne ikke oprette MediaFoundation-attributter".into())
+        })?;
 
         let ready = Arc::new(AtomicBool::new(false));
         let first_frame = Arc::new(AtomicBool::new(false));
@@ -349,7 +352,11 @@ impl ZeroCopyVideoPlayer {
 
     pub fn has_error(&self) -> Option<u32> {
         let code = self.error_code.load(Ordering::Acquire);
-        if code > 0 { Some(code) } else { None }
+        if code > 0 {
+            Some(code)
+        } else {
+            None
+        }
     }
 
     pub fn render_if_ready(
@@ -413,14 +420,12 @@ impl Drop for ZeroCopyVideoPlayer {
     }
 }
 
-
-
 pub fn extract_video_poster(
     video_path: &Path,
     thumb_out: &Path,
     poster_out: Option<&Path>,
 ) -> Result<(u32, u32), AppError> {
-    let _com = crate::util::ComMtaGuard::init();
+    let _com = crate::util::ComGuard::init(windows::Win32::System::Com::COINIT_MULTITHREADED);
     let (device, context) = create_video_offscreen_device()?;
     let player = ZeroCopyVideoPlayer::new(&device, video_path, true, 1.0)?;
 
@@ -435,7 +440,11 @@ pub fn extract_video_poster(
             )));
         }
         if player.ready.load(Ordering::Acquire) && unsafe { player.engine.HasVideo().as_bool() } {
-            let _ = unsafe { player.engine.GetNativeVideoSize(Some(&mut vw), Some(&mut vh)) };
+            let _ = unsafe {
+                player
+                    .engine
+                    .GetNativeVideoSize(Some(&mut vw), Some(&mut vh))
+            };
             if vw > 0 && vh > 0 {
                 if let Ok(pts) = unsafe { player.engine.OnVideoStreamTick() } {
                     if pts >= 0 || player.first_frame.load(Ordering::Acquire) {
@@ -462,7 +471,10 @@ pub fn extract_video_poster(
         MipLevels: 1,
         ArraySize: 1,
         Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
         Usage: D3D11_USAGE_DEFAULT,
         BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
         CPUAccessFlags: 0,
@@ -470,7 +482,8 @@ pub fn extract_video_poster(
     };
     let mut rt_tex: Option<ID3D11Texture2D> = None;
     unsafe { device.CreateTexture2D(&tex_desc, None, Some(&mut rt_tex))? };
-    let rt_tex = rt_tex.ok_or_else(|| AppError::Other("Kunne ikke oprette video-poster-tekstur".into()))?;
+    let rt_tex =
+        rt_tex.ok_or_else(|| AppError::Other("Kunne ikke oprette video-poster-tekstur".into()))?;
 
     let staging_desc = D3D11_TEXTURE2D_DESC {
         Usage: D3D11_USAGE_STAGING,
@@ -480,7 +493,8 @@ pub fn extract_video_poster(
     };
     let mut staging: Option<ID3D11Texture2D> = None;
     unsafe { device.CreateTexture2D(&staging_desc, None, Some(&mut staging))? };
-    let staging = staging.ok_or_else(|| AppError::Other("Kunne ikke oprette staging-tekstur".into()))?;
+    let staging =
+        staging.ok_or_else(|| AppError::Other("Kunne ikke oprette staging-tekstur".into()))?;
 
     let src = MFVideoNormalizedRect {
         left: 0.0,
@@ -577,8 +591,10 @@ fn create_video_offscreen_device() -> Result<(ID3D11Device, ID3D11DeviceContext)
             )?;
         }
     }
-    let device = device.ok_or_else(|| AppError::Other("Kunne ikke oprette D3D11 videoenhed".into()))?;
-    let context = context.ok_or_else(|| AppError::Other("Kunne ikke oprette D3D11 videokontekst".into()))?;
+    let device =
+        device.ok_or_else(|| AppError::Other("Kunne ikke oprette D3D11 videoenhed".into()))?;
+    let context =
+        context.ok_or_else(|| AppError::Other("Kunne ikke oprette D3D11 videokontekst".into()))?;
     Ok((device, context))
 }
 
@@ -607,8 +623,14 @@ mod tests {
 
         // Stretch covers full dest with full src
         let (src_str, dst_str) = compute_video_rects(1280, 720, 1920, 1080, WallpaperFit::Stretch);
-        assert_eq!((src_str.left, src_str.top, src_str.right, src_str.bottom), (0.0, 0.0, 1.0, 1.0));
-        assert_eq!((dst_str.left, dst_str.top, dst_str.right, dst_str.bottom), (0, 0, 1920, 1080));
+        assert_eq!(
+            (src_str.left, src_str.top, src_str.right, src_str.bottom),
+            (0.0, 0.0, 1.0, 1.0)
+        );
+        assert_eq!(
+            (dst_str.left, dst_str.top, dst_str.right, dst_str.bottom),
+            (0, 0, 1920, 1080)
+        );
 
         // Center smaller video preserves 1:1 pixel dims
         let (src_ctr, dst_ctr) = compute_video_rects(800, 600, 1920, 1080, WallpaperFit::Center);

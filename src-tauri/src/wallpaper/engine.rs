@@ -8,6 +8,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use tauri_specta::Event as _;
 
 static OCCLUSION_DIRTY: AtomicBool = AtomicBool::new(true);
 
@@ -16,14 +17,17 @@ pub fn mark_occlusion_dirty() {
 }
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager};
-use ts_rs::TS;
+use specta::Type;
+use tauri::{AppHandle, Manager};
 use windows::{
     core::Interface,
     Win32::{
-        Foundation::{CloseHandle, HANDLE, HMODULE, WAIT_OBJECT_0},
+        Foundation::{HMODULE, WAIT_OBJECT_0},
         Graphics::{
-            Direct3D::{D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST},
+            Direct3D::{
+                D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_11_0,
+                D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+            },
             Direct3D11::{
                 D3D11CreateDevice, ID3D11Buffer, ID3D11Device, ID3D11DeviceContext,
                 ID3D11PixelShader, ID3D11RenderTargetView, ID3D11Resource, ID3D11Texture2D,
@@ -40,8 +44,8 @@ use windows::{
             Dxgi::{
                 Common::{DXGI_ALPHA_MODE_IGNORE, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC},
                 CreateDXGIFactory1, IDXGIAdapter, IDXGIAdapter1, IDXGIDevice, IDXGIFactory2,
-                IDXGISwapChain1, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET,
-                DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_EFFECT_DISCARD,
+                IDXGISwapChain1, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET, DXGI_PRESENT,
+                DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_EFFECT_DISCARD,
                 DXGI_SWAP_EFFECT_FLIP_DISCARD, DXGI_USAGE_RENDER_TARGET_OUTPUT,
             },
         },
@@ -79,9 +83,8 @@ use super::{
     video::ZeroCopyVideoPlayer,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum EngineRunState {
     Idle,
     Running,
@@ -93,9 +96,8 @@ pub enum EngineRunState {
     Error,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct WallpaperEngineStatus {
     pub run_state: EngineRunState,
     pub active_surfaces: u32,
@@ -150,10 +152,8 @@ pub enum EngineCmd {
     Shutdown,
 }
 
-
-
 struct WaitableTimer {
-    handle: HANDLE,
+    handle: crate::util::WinHandle,
 }
 
 impl WaitableTimer {
@@ -176,7 +176,9 @@ impl WaitableTimer {
                 )
             };
         }
-        h.ok().filter(|v| !v.is_invalid()).map(|handle| Self { handle })
+        h.ok().filter(|v| !v.is_invalid()).map(|handle| Self {
+            handle: crate::util::WinHandle(handle),
+        })
     }
 
     fn wait_duration(&self, dur: Duration) {
@@ -184,11 +186,11 @@ impl WaitableTimer {
             return;
         }
         let ticks_100ns = -((dur.as_nanos() / 100).max(1) as i64);
-        if unsafe { SetWaitableTimer(self.handle, &ticks_100ns, 0, None, None, false) }.is_err() {
+        if unsafe { SetWaitableTimer(self.handle.0, &ticks_100ns, 0, None, None, false) }.is_err() {
             thread::sleep(dur);
             return;
         }
-        let handles = [self.handle];
+        let handles = [self.handle.0];
         loop {
             let wait_res = unsafe {
                 MsgWaitForMultipleObjects(
@@ -203,21 +205,11 @@ impl WaitableTimer {
             }
             if wait_res.0 == WAIT_OBJECT_0.0 + 1 {
                 pump_win32_messages();
-                if unsafe { WaitForSingleObject(self.handle, 0) } == WAIT_OBJECT_0 {
+                if unsafe { WaitForSingleObject(self.handle.0, 0) } == WAIT_OBJECT_0 {
                     break;
                 }
             } else {
                 break;
-            }
-        }
-    }
-}
-
-impl Drop for WaitableTimer {
-    fn drop(&mut self) {
-        if !self.handle.is_invalid() {
-            unsafe {
-                let _ = CloseHandle(self.handle);
             }
         }
     }
@@ -239,7 +231,9 @@ enum Presenter {
 impl Presenter {
     fn swap_chain(&self) -> &IDXGISwapChain1 {
         match self {
-            Self::DirectComposition { swap_chain, .. } | Self::DxgiHwnd { swap_chain } => swap_chain,
+            Self::DirectComposition { swap_chain, .. } | Self::DxgiHwnd { swap_chain } => {
+                swap_chain
+            }
         }
     }
 
@@ -257,7 +251,10 @@ impl Presenter {
 
 impl Drop for Presenter {
     fn drop(&mut self) {
-        if let Self::DirectComposition { _dcomp, _target, .. } = self {
+        if let Self::DirectComposition {
+            _dcomp, _target, ..
+        } = self
+        {
             unsafe {
                 let _ = _target.SetRoot(None);
                 let _ = _dcomp.Commit();
@@ -315,7 +312,8 @@ impl ShaderRunner {
         };
         let mut cbuf: Option<ID3D11Buffer> = None;
         unsafe { device.CreateBuffer(&cbuf_desc, Some(&init_data), Some(&mut cbuf))? };
-        let cbuf = cbuf.ok_or_else(|| AppError::Other("Kunne ikke oprette constant buffer".into()))?;
+        let cbuf =
+            cbuf.ok_or_else(|| AppError::Other("Kunne ikke oprette constant buffer".into()))?;
 
         let rt_res: ID3D11Resource = back_buffer.cast()?;
         let mut rtv: Option<ID3D11RenderTargetView> = None;
@@ -386,7 +384,10 @@ struct MonitorSurface {
 }
 
 impl MonitorSurface {
-    fn build(spec: ResolvedSurfaceSpec, resolution_mode: WallpaperResolution) -> Result<Self, AppError> {
+    fn build(
+        spec: ResolvedSurfaceSpec,
+        resolution_mode: WallpaperResolution,
+    ) -> Result<Self, AppError> {
         let mon_w = spec.rect.width.max(1) as u32;
         let mon_h = spec.rect.height.max(1) as u32;
         let (render_w, render_h) = compute_render_size(mon_w, mon_h, resolution_mode);
@@ -426,7 +427,9 @@ impl MonitorSurface {
                 (SurfaceContent::Video(player), false)
             }
             WallpaperKind::Photo => {
-                return Err(AppError::Other("Statisk foto skal ikke startes i live-motor".into()));
+                return Err(AppError::Other(
+                    "Statisk foto skal ikke startes i live-motor".into(),
+                ));
             }
         };
 
@@ -525,7 +528,7 @@ pub fn spawn_engine_thread(app: AppHandle) -> Option<Sender<EngineCmd>> {
 }
 
 fn engine_loop(app: AppHandle, rx: mpsc::Receiver<EngineCmd>) {
-    let _com = crate::util::ComMtaGuard::init();
+    let _com = crate::util::ComGuard::init(windows::Win32::System::Com::COINIT_MULTITHREADED);
     let timer = WaitableTimer::new();
 
     let mut surfaces: Vec<MonitorSurface> = Vec::new();
@@ -624,7 +627,9 @@ fn engine_loop(app: AppHandle, rx: mpsc::Receiver<EngineCmd>) {
                             continue;
                         }
 
-                        if !res_changed && !rebuild_needed && specs_match_topology(&surfaces, &specs)
+                        if !res_changed
+                            && !rebuild_needed
+                            && specs_match_topology(&surfaces, &specs)
                         {
                             for (surface, next_spec) in surfaces.iter_mut().zip(specs.iter()) {
                                 surface.update_assignment_in_place(&next_spec.assignment);
@@ -722,7 +727,13 @@ fn engine_loop(app: AppHandle, rx: mpsc::Receiver<EngineCmd>) {
                 render_height: 0,
                 last_error: last_error.clone(),
             };
-            publish_status_if_needed(&app, &status, &mut last_published, &mut last_status_emit, force_status);
+            publish_status_if_needed(
+                &app,
+                &status,
+                &mut last_published,
+                &mut last_status_emit,
+                force_status,
+            );
             continue;
         }
 
@@ -790,7 +801,13 @@ fn engine_loop(app: AppHandle, rx: mpsc::Receiver<EngineCmd>) {
                 render_height: 0,
                 last_error: last_error.clone(),
             };
-            publish_status_if_needed(&app, &status, &mut last_published, &mut last_status_emit, true);
+            publish_status_if_needed(
+                &app,
+                &status,
+                &mut last_published,
+                &mut last_status_emit,
+                true,
+            );
             continue;
         }
 
@@ -975,7 +992,9 @@ fn build_running_status(
         active_surfaces: surfaces.len() as u32,
         actual_fps: (actual_fps * 10.0).round() / 10.0,
         frame_time_ms: (frame_time_ms * 100.0).round() / 100.0,
-        backend: first.map(|s| s.presenter.label().to_string()).unwrap_or_default(),
+        backend: first
+            .map(|s| s.presenter.label().to_string())
+            .unwrap_or_default(),
         adapter_name: first.map(|s| s.adapter_name.clone()).unwrap_or_default(),
         render_width: first.map(|s| s.render_w).unwrap_or(0),
         render_height: first.map(|s| s.render_h).unwrap_or(0),
@@ -1011,7 +1030,11 @@ fn publish_status_if_needed(
         *state.wallpaper_status.write() = status.clone();
     }
     if app.get_webview_window("control").is_some() {
-        let _ = app.emit_to("control", "wallpaper://status", status);
+        if let Err(err) =
+            crate::events::WallpaperStatusEvent(status.clone()).emit_to(app, "control")
+        {
+            log::warn!("Kunne ikke sende wallpaper://status: {err}");
+        }
     }
 }
 
@@ -1078,7 +1101,8 @@ fn create_device_for_monitor(
     }
 
     let device = device.ok_or_else(|| AppError::Other("Kunne ikke oprette D3D11-enhed".into()))?;
-    let context = context.ok_or_else(|| AppError::Other("Kunne ikke oprette D3D11-kontekst".into()))?;
+    let context =
+        context.ok_or_else(|| AppError::Other("Kunne ikke oprette D3D11-kontekst".into()))?;
     Ok((device, context, adapter_name))
 }
 
@@ -1098,7 +1122,9 @@ fn find_adapter_for_rect(target: RectI) -> Option<(IDXGIAdapter1, String)> {
             .iter()
             .position(|&c| c == 0)
             .unwrap_or(desc.Description.len());
-        let name = String::from_utf16_lossy(&desc.Description[..end]).trim().to_string();
+        let name = String::from_utf16_lossy(&desc.Description[..end])
+            .trim()
+            .to_string();
 
         let mut o_idx = 0_u32;
         while let Ok(output) = unsafe { adapter.EnumOutputs(o_idx) } {
@@ -1138,7 +1164,10 @@ fn create_presenter(
         Height: render_h.max(1),
         Format: DXGI_FORMAT_B8G8R8A8_UNORM,
         Stereo: false.into(),
-        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
         BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
         BufferCount: 2,
         Scaling: DXGI_SCALING_STRETCH,
@@ -1151,10 +1180,11 @@ fn create_presenter(
         if let Ok(swap_chain) =
             unsafe { factory.CreateSwapChainForComposition(device, &comp_desc, None) }
         {
-            if let (Ok(target), Ok(visual)) = (
-                unsafe { dcomp.CreateTargetForHwnd(hwnd, true) },
-                unsafe { dcomp.CreateVisual() },
-            ) {
+            if let (Ok(target), Ok(visual)) =
+                (unsafe { dcomp.CreateTargetForHwnd(hwnd, true) }, unsafe {
+                    dcomp.CreateVisual()
+                })
+            {
                 let mut scale_opt = None;
                 if render_w != mon_w || render_h != mon_h {
                     if let Ok(scale) = unsafe { dcomp.CreateScaleTransform() } {
@@ -1190,7 +1220,8 @@ fn create_presenter(
     }
 
     // Fallback to HWND swap chain (Flip Discard, then Discard)
-    if let Ok(sc) = unsafe { factory.CreateSwapChainForHwnd(device, hwnd, &comp_desc, None, None) } {
+    if let Ok(sc) = unsafe { factory.CreateSwapChainForHwnd(device, hwnd, &comp_desc, None, None) }
+    {
         return Ok(Presenter::DxgiHwnd { swap_chain: sc });
     }
     let fallback_desc = DXGI_SWAP_CHAIN_DESC1 {

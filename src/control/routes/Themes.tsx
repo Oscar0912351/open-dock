@@ -1,9 +1,9 @@
 import { Check, Info } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import type { GlassEngine } from "../../shared/bindings/GlassEngine";
-import type { MotionPreset } from "../../shared/bindings/MotionPreset";
-import type { RadiusPreset } from "../../shared/bindings/RadiusPreset";
-import type { ThemeId } from "../../shared/bindings/ThemeId";
+import type { GlassEngine } from "../../shared/bindings";
+import type { MotionPreset } from "../../shared/bindings";
+import type { RadiusPreset } from "../../shared/bindings";
+import type { ThemeId } from "../../shared/bindings";
 import { t } from "../../shared/i18n";
 import { ipc, toAssetUrl } from "../../shared/ipc";
 import { Card, SettingRow } from "../components/Card";
@@ -19,6 +19,7 @@ import { Segmented } from "../components/Segmented";
 import { Switch } from "../components/Switch";
 import { WidgetPreview } from "../components/WidgetPreview";
 import { useControlStore } from "../store";
+import { runIpc } from "../runIpc";
 
 const THEME_CARDS: ReadonlyArray<{ id: ThemeId; descKey: string }> = [
   { id: "aurora", descKey: "theme.auroraDesc" },
@@ -140,18 +141,19 @@ function GlassChipPreview({
 
 export function Themes({ embedded = false }: { embedded?: boolean } = {}) {
   useControlStore((s) => s.locale);
-  const config = useControlStore((s) => s.config);
+  const appearanceCfg = useControlStore((s) => s.config?.appearance);
+  const locations = useControlStore((s) => s.config?.weather.locations);
   const monitors = useControlStore((s) => s.monitors);
   const isWindows11 = useControlStore((s) => s.isWindows11);
 
-  const baseGlass = config?.appearance.glassStrength ?? 1;
+  const baseGlass = appearanceCfg?.glassStrength ?? 1;
   const [glassOverride, setGlassOverride] = useState<{ base: number; pct: number } | null>(null);
   const glassPct =
     glassOverride && glassOverride.base === baseGlass
       ? glassOverride.pct
       : glassToPct(baseGlass);
 
-  const baseAccent = config?.appearance.accent ?? null;
+  const baseAccent = appearanceCfg?.accent ?? null;
   const [accentOverride, setAccentOverride] = useState<{
     base: string | null;
     value: string | null;
@@ -185,9 +187,9 @@ export function Themes({ embedded = false }: { embedded?: boolean } = {}) {
     };
   }, []);
 
-  if (!config) return null;
+  if (!appearanceCfg || !locations) return null;
 
-  const { appearance } = config;
+  const appearance = appearanceCfg;
   const primaryMonitor = monitors.find((m) => m.isPrimary) ?? monitors[0] ?? null;
   const plateUrl = toAssetUrl(primaryMonitor?.platePath ?? "");
 
@@ -197,7 +199,7 @@ export function Themes({ embedded = false }: { embedded?: boolean } = {}) {
       (themeId === "laerk" && upper === "#FFFFFF") ||
       (themeId !== "laerk" && upper === "#2E2D2A");
     if (clash) setAccentOverride(null);
-    void ipc.appearancePatch(clash ? { themeId, accent: null } : { themeId });
+    runIpc(ipc.appearancePatch(clash ? { themeId, accent: null } : { themeId }), "appearance_patch");
   };
 
   const handleAccent = (next: string | null) => {
@@ -205,7 +207,7 @@ export function Themes({ embedded = false }: { embedded?: boolean } = {}) {
     if (accentTimer.current !== null) window.clearTimeout(accentTimer.current);
     accentTimer.current = window.setTimeout(() => {
       accentTimer.current = null;
-      void ipc.appearancePatch({ accent: next });
+      runIpc(ipc.appearancePatch({ accent: next }), "appearance_patch");
     }, 45);
   };
 
@@ -214,7 +216,7 @@ export function Themes({ embedded = false }: { embedded?: boolean } = {}) {
     if (glassTimer.current !== null) window.clearTimeout(glassTimer.current);
     glassTimer.current = window.setTimeout(() => {
       glassTimer.current = null;
-      void ipc.appearancePatch({ glassStrength: pctToGlass(pct) });
+      runIpc(ipc.appearancePatch({ glassStrength: pctToGlass(pct) }), "appearance_patch");
     }, 55);
   };
 
@@ -301,7 +303,7 @@ export function Themes({ embedded = false }: { embedded?: boolean } = {}) {
               size="pill"
               appearance={activeAppearance}
               monitors={monitors}
-              locations={config.weather.locations}
+              locations={locations}
               maxWidth={204}
               maxHeight={48}
               retriggerKey={appearance.motion}
@@ -312,7 +314,7 @@ export function Themes({ embedded = false }: { embedded?: boolean } = {}) {
               size="pill"
               appearance={activeAppearance}
               monitors={monitors}
-              locations={config.weather.locations}
+              locations={locations}
               maxWidth={204}
               maxHeight={48}
               retriggerKey={appearance.motion}
@@ -326,7 +328,7 @@ export function Themes({ embedded = false }: { embedded?: boolean } = {}) {
               size="s"
               appearance={activeAppearance}
               monitors={monitors}
-              locations={config.weather.locations}
+              locations={locations}
               maxWidth={118}
               maxHeight={118}
               retriggerKey={appearance.motion}
@@ -337,7 +339,7 @@ export function Themes({ embedded = false }: { embedded?: boolean } = {}) {
               size="s"
               appearance={activeAppearance}
               monitors={monitors}
-              locations={config.weather.locations}
+              locations={locations}
               maxWidth={118}
               maxHeight={118}
               retriggerKey={appearance.motion}
@@ -370,7 +372,7 @@ export function Themes({ embedded = false }: { embedded?: boolean } = {}) {
                     themeOverride={card.id}
                     appearance={{ ...activeAppearance, themeId: card.id }}
                     monitors={monitors}
-                    locations={config.weather.locations}
+                    locations={locations}
                     maxWidth={148}
                     maxHeight={36}
                     retriggerKey={appearance.motion}
@@ -382,7 +384,7 @@ export function Themes({ embedded = false }: { embedded?: boolean } = {}) {
                     themeOverride={card.id}
                     appearance={{ ...activeAppearance, themeId: card.id }}
                     monitors={monitors}
-                    locations={config.weather.locations}
+                    locations={locations}
                     maxWidth={82}
                     maxHeight={82}
                     retriggerKey={appearance.motion}
@@ -473,7 +475,7 @@ export function Themes({ embedded = false }: { embedded?: boolean } = {}) {
                     />
                   ),
                 }))}
-                onChange={(radius) => void ipc.appearancePatch({ radius })}
+                onChange={(radius) => runIpc(ipc.appearancePatch({ radius }), "appearance_patch")}
               />
             </SettingRow>
           </Card>
@@ -530,7 +532,7 @@ export function Themes({ embedded = false }: { embedded?: boolean } = {}) {
                     ),
                   },
                 ]}
-                onChange={(glassEngine) => void ipc.appearancePatch({ glassEngine })}
+                onChange={(glassEngine) => runIpc(ipc.appearancePatch({ glassEngine }), "appearance_patch")}
               />
             </SettingRow>
 
@@ -545,7 +547,7 @@ export function Themes({ embedded = false }: { embedded?: boolean } = {}) {
                     { value: "calm", label: t("motion.calm") },
                     { value: "off", label: t("motion.off") },
                   ]}
-                  onChange={(motion) => void ipc.appearancePatch({ motion })}
+                  onChange={(motion) => runIpc(ipc.appearancePatch({ motion }), "appearance_patch")}
                 />
                 {osReducedMotion && (
                   <div className="cc-info-banner">
@@ -566,7 +568,7 @@ export function Themes({ embedded = false }: { embedded?: boolean } = {}) {
                 checked={appearance.autoContrast}
                 ariaLabel={t("themes.autoContrast")}
                 disabled={isTint}
-                onChange={(autoContrast) => void ipc.appearancePatch({ autoContrast })}
+                onChange={(autoContrast) => runIpc(ipc.appearancePatch({ autoContrast }), "appearance_patch")}
               />
             </SettingRow>
           </Card>

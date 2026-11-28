@@ -1,4 +1,4 @@
-import type { TimerItem } from "../../../shared/bindings/TimerItem";
+import type { TimerItem } from "../../../shared/bindings";
 
 /**
  * Sorteringsrækkefølge for timer-rækker: Finished først (ældst færdig

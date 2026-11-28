@@ -1,7 +1,6 @@
 use std::{
     collections::HashSet,
-    fs::{self, File},
-    io::BufWriter,
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -162,7 +161,12 @@ impl LumaGrid {
         }
     }
 
-    pub fn average_for_rect(&self, monitor_logical_w: f64, monitor_logical_h: f64, rect: RectF) -> f32 {
+    pub fn average_for_rect(
+        &self,
+        monitor_logical_w: f64,
+        monitor_logical_h: f64,
+        rect: RectF,
+    ) -> f32 {
         if self.values.is_empty() || monitor_logical_w <= 0.0 || monitor_logical_h <= 0.0 {
             return 0.15;
         }
@@ -238,12 +242,7 @@ pub fn compute_fill_crop(img_w: u32, img_h: u32, target_w: u32, target_h: u32) -
     }
 }
 
-pub fn compute_span_crop(
-    img_w: u32,
-    img_h: u32,
-    virtual_bounds: RectPx,
-    monitor: RectPx,
-) -> CropF {
+pub fn compute_span_crop(img_w: u32, img_h: u32, virtual_bounds: RectPx, monitor: RectPx) -> CropF {
     let iw = img_w.max(1) as f64;
     let ih = img_h.max(1) as f64;
     let vw = virtual_bounds.width.max(1) as f64;
@@ -259,8 +258,12 @@ pub fn compute_span_crop(
     let oy = (monitor.y - virtual_bounds.y) as f64;
     let src_x = (virt_src_x + ox / scale).clamp(0.0, iw - 1.0);
     let src_y = (virt_src_y + oy / scale).clamp(0.0, ih - 1.0);
-    let src_w = (monitor.width.max(1) as f64 / scale).min(iw - src_x).max(1.0);
-    let src_h = (monitor.height.max(1) as f64 / scale).min(ih - src_y).max(1.0);
+    let src_w = (monitor.width.max(1) as f64 / scale)
+        .min(iw - src_x)
+        .max(1.0);
+    let src_h = (monitor.height.max(1) as f64 / scale)
+        .min(ih - src_y)
+        .max(1.0);
 
     CropF {
         x: src_x,
@@ -285,19 +288,39 @@ pub fn plan_plate_op(img_w: u32, img_h: u32, spec: &ComposeSpec) -> Option<Plate
             let crop = compute_fill_crop(iw, ih, mw, mh);
             Some(PlateOp::Blit {
                 src: crop_to_int_rect(crop, iw, ih),
-                dst: IntRect { x: 0, y: 0, width: ow, height: oh },
+                dst: IntRect {
+                    x: 0,
+                    y: 0,
+                    width: ow,
+                    height: oh,
+                },
             })
         }
         WallpaperPosition::Span => {
             let crop = compute_span_crop(iw, ih, spec.virtual_bounds, spec.monitor);
             Some(PlateOp::Blit {
                 src: crop_to_int_rect(crop, iw, ih),
-                dst: IntRect { x: 0, y: 0, width: ow, height: oh },
+                dst: IntRect {
+                    x: 0,
+                    y: 0,
+                    width: ow,
+                    height: oh,
+                },
             })
         }
         WallpaperPosition::Stretch => Some(PlateOp::Blit {
-            src: IntRect { x: 0, y: 0, width: iw, height: ih },
-            dst: IntRect { x: 0, y: 0, width: ow, height: oh },
+            src: IntRect {
+                x: 0,
+                y: 0,
+                width: iw,
+                height: ih,
+            },
+            dst: IntRect {
+                x: 0,
+                y: 0,
+                width: ow,
+                height: oh,
+            },
         }),
         WallpaperPosition::Fit => {
             let scale = (mw as f64 / iw as f64).min(mh as f64 / ih as f64);
@@ -310,7 +333,12 @@ pub fn plan_plate_op(img_w: u32, img_h: u32, spec: &ComposeSpec) -> Option<Plate
             let dst_w = (fit_w * out_sx).round().max(1.0) as u32;
             let dst_h = (fit_h * out_sy).round().max(1.0) as u32;
             Some(PlateOp::Blit {
-                src: IntRect { x: 0, y: 0, width: iw, height: ih },
+                src: IntRect {
+                    x: 0,
+                    y: 0,
+                    width: iw,
+                    height: ih,
+                },
                 dst: IntRect {
                     x: dst_x.clamp(0, ow as i32 - 1),
                     y: dst_y.clamp(0, oh as i32 - 1),
@@ -367,7 +395,12 @@ fn crop_to_int_rect(crop: CropF, max_w: u32, max_h: u32) -> IntRect {
     let y = (crop.y.round() as i32).clamp(0, max_h.saturating_sub(1) as i32);
     let width = (crop.width.round() as u32).clamp(1, max_w - x as u32);
     let height = (crop.height.round() as u32).clamp(1, max_h - y as u32);
-    IntRect { x, y, width, height }
+    IntRect {
+        x,
+        y,
+        width,
+        height,
+    }
 }
 
 pub fn compose_plate_image(source_img: Option<&DynamicImage>, spec: &ComposeSpec) -> RgbImage {
@@ -398,7 +431,12 @@ pub fn compose_plate_image(source_img: Option<&DynamicImage>, spec: &ComposeSpec
                 src.height,
             )
             .to_image();
-            let scaled = resize(&cropped, dst.width.max(1), dst.height.max(1), FilterType::Triangle);
+            let scaled = resize(
+                &cropped,
+                dst.width.max(1),
+                dst.height.max(1),
+                FilterType::Triangle,
+            );
             overlay(&mut canvas, &scaled, dst.x as i64, dst.y as i64);
         }
         PlateOp::Tile {
@@ -482,19 +520,14 @@ pub fn save_glass_jpeg(img: &RgbImage, path: &Path) -> Result<(), AppError> {
 }
 
 fn save_jpeg_with_quality(img: &RgbImage, path: &Path, quality: u8) -> Result<(), AppError> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(AppError::ConfigWrite)?;
-    }
-    let tmp = path.with_extension("jpg.tmp");
+    let mut bytes = Vec::new();
     {
-        let file = File::create(&tmp).map_err(AppError::ConfigWrite)?;
-        let mut writer = BufWriter::new(file);
-        let mut encoder = JpegEncoder::new_with_quality(&mut writer, quality);
+        let mut encoder = JpegEncoder::new_with_quality(&mut bytes, quality);
         encoder
             .encode_image(img)
             .map_err(|e| AppError::Other(format!("Kunne ikke kode plade-JPEG: {e}")))?;
     }
-    fs::rename(&tmp, path).map_err(AppError::ConfigWrite)?;
+    crate::util::write_atomic(path, &bytes)?;
     Ok(())
 }
 
@@ -767,16 +800,29 @@ mod tests {
 
     #[test]
     fn fill_crops_horizontally_or_vertically_centered() {
-        let mon = RectPx { x: 0, y: 0, width: 1920, height: 1080 };
+        let mon = RectPx {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
         // Square 1000x1000 image on 16:9 monitor -> crop vertical middle (1000 x 562.5)
         let op = plan_plate_op(1000, 1000, &spec(WallpaperPosition::Fill, mon, mon)).unwrap();
         match op {
             PlateOp::Blit { src, dst } => {
                 assert_eq!(src.x, 0);
                 assert_eq!(src.width, 1000);
-                assert!((src.y as i32 - 219).abs() <= 1);
+                assert!((src.y - 219).abs() <= 1);
                 assert!((src.height as i32 - 563).abs() <= 1);
-                assert_eq!(dst, IntRect { x: 0, y: 0, width: 960, height: 540 });
+                assert_eq!(
+                    dst,
+                    IntRect {
+                        x: 0,
+                        y: 0,
+                        width: 960,
+                        height: 540
+                    }
+                );
             }
             _ => panic!("Expected Blit for Fill"),
         }
@@ -784,13 +830,34 @@ mod tests {
 
     #[test]
     fn fit_letterboxes_with_centered_destination() {
-        let mon = RectPx { x: 0, y: 0, width: 1920, height: 1080 };
+        let mon = RectPx {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
         // 1000x1000 image on 1920x1080 -> fits height (540 in 960x540 output), x centered at (960-540)/2 = 210
         let op = plan_plate_op(1000, 1000, &spec(WallpaperPosition::Fit, mon, mon)).unwrap();
         match op {
             PlateOp::Blit { src, dst } => {
-                assert_eq!(src, IntRect { x: 0, y: 0, width: 1000, height: 1000 });
-                assert_eq!(dst, IntRect { x: 210, y: 0, width: 540, height: 540 });
+                assert_eq!(
+                    src,
+                    IntRect {
+                        x: 0,
+                        y: 0,
+                        width: 1000,
+                        height: 1000
+                    }
+                );
+                assert_eq!(
+                    dst,
+                    IntRect {
+                        x: 210,
+                        y: 0,
+                        width: 540,
+                        height: 540
+                    }
+                );
             }
             _ => panic!("Expected Blit for Fit"),
         }
@@ -798,27 +865,57 @@ mod tests {
 
     #[test]
     fn stretch_uses_full_source_and_full_output() {
-        let mon = RectPx { x: 0, y: 0, width: 1920, height: 1080 };
+        let mon = RectPx {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
         let op = plan_plate_op(800, 600, &spec(WallpaperPosition::Stretch, mon, mon)).unwrap();
         assert_eq!(
             op,
             PlateOp::Blit {
-                src: IntRect { x: 0, y: 0, width: 800, height: 600 },
-                dst: IntRect { x: 0, y: 0, width: 960, height: 540 },
+                src: IntRect {
+                    x: 0,
+                    y: 0,
+                    width: 800,
+                    height: 600
+                },
+                dst: IntRect {
+                    x: 0,
+                    y: 0,
+                    width: 960,
+                    height: 540
+                },
             }
         );
     }
 
     #[test]
     fn center_keeps_native_size_and_crops_if_larger() {
-        let mon = RectPx { x: 0, y: 0, width: 1920, height: 1080 };
+        let mon = RectPx {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
         // Smaller 400x200 image -> centered at (760, 440) monitor coords -> (380, 220, 200, 100) output
         let small = plan_plate_op(400, 200, &spec(WallpaperPosition::Center, mon, mon)).unwrap();
         assert_eq!(
             small,
             PlateOp::Blit {
-                src: IntRect { x: 0, y: 0, width: 400, height: 200 },
-                dst: IntRect { x: 380, y: 220, width: 200, height: 100 },
+                src: IntRect {
+                    x: 0,
+                    y: 0,
+                    width: 400,
+                    height: 200
+                },
+                dst: IntRect {
+                    x: 380,
+                    y: 220,
+                    width: 200,
+                    height: 100
+                },
             }
         );
 
@@ -827,46 +924,102 @@ mod tests {
         assert_eq!(
             large,
             PlateOp::Blit {
-                src: IntRect { x: 240, y: 160, width: 1920, height: 1080 },
-                dst: IntRect { x: 0, y: 0, width: 960, height: 540 },
+                src: IntRect {
+                    x: 240,
+                    y: 160,
+                    width: 1920,
+                    height: 1080
+                },
+                dst: IntRect {
+                    x: 0,
+                    y: 0,
+                    width: 960,
+                    height: 540
+                },
             }
         );
     }
 
     #[test]
     fn span_splits_virtual_desktop_across_two_monitors() {
-        let virt = RectPx { x: 0, y: 0, width: 3840, height: 1080 };
-        let left = RectPx { x: 0, y: 0, width: 1920, height: 1080 };
-        let right = RectPx { x: 1920, y: 0, width: 1920, height: 1080 };
+        let virt = RectPx {
+            x: 0,
+            y: 0,
+            width: 3840,
+            height: 1080,
+        };
+        let left = RectPx {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
+        let right = RectPx {
+            x: 1920,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
 
-        let op_left = plan_plate_op(3840, 2160, &spec(WallpaperPosition::Span, left, virt)).unwrap();
-        let op_right = plan_plate_op(3840, 2160, &spec(WallpaperPosition::Span, right, virt)).unwrap();
+        let op_left =
+            plan_plate_op(3840, 2160, &spec(WallpaperPosition::Span, left, virt)).unwrap();
+        let op_right =
+            plan_plate_op(3840, 2160, &spec(WallpaperPosition::Span, right, virt)).unwrap();
 
         assert_eq!(
             op_left,
             PlateOp::Blit {
-                src: IntRect { x: 0, y: 540, width: 1920, height: 1080 },
-                dst: IntRect { x: 0, y: 0, width: 960, height: 540 },
+                src: IntRect {
+                    x: 0,
+                    y: 540,
+                    width: 1920,
+                    height: 1080
+                },
+                dst: IntRect {
+                    x: 0,
+                    y: 0,
+                    width: 960,
+                    height: 540
+                },
             }
         );
         assert_eq!(
             op_right,
             PlateOp::Blit {
-                src: IntRect { x: 1920, y: 540, width: 1920, height: 1080 },
-                dst: IntRect { x: 0, y: 0, width: 960, height: 540 },
+                src: IntRect {
+                    x: 1920,
+                    y: 540,
+                    width: 1920,
+                    height: 1080
+                },
+                dst: IntRect {
+                    x: 0,
+                    y: 0,
+                    width: 960,
+                    height: 540
+                },
             }
         );
     }
 
     #[test]
     fn compose_tile_and_solid_and_luma_grid_work() {
-        let mon = RectPx { x: 0, y: 0, width: 1920, height: 1080 };
+        let mon = RectPx {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
         let s = spec(WallpaperPosition::Tile, mon, mon);
 
         // Two-tone 64x64 tile: top half black, bottom half white
         let mut tile = RgbImage::new(64, 64);
         for y in 0..64 {
-            let color = if y < 32 { Rgb([0, 0, 0]) } else { Rgb([255, 255, 255]) };
+            let color = if y < 32 {
+                Rgb([0, 0, 0])
+            } else {
+                Rgb([255, 255, 255])
+            };
             for x in 0..64 {
                 tile.put_pixel(x, y, color);
             }
@@ -886,12 +1039,38 @@ mod tests {
         let mut split = RgbImage::new(960, 540);
         for y in 0..540 {
             for x in 0..960 {
-                split.put_pixel(x, y, if x < 480 { Rgb([0, 0, 0]) } else { Rgb([255, 255, 255]) });
+                split.put_pixel(
+                    x,
+                    y,
+                    if x < 480 {
+                        Rgb([0, 0, 0])
+                    } else {
+                        Rgb([255, 255, 255])
+                    },
+                );
             }
         }
         let grid = LumaGrid::from_rgb_image(&split);
-        let dark_luma = grid.average_for_rect(1920.0, 1080.0, RectF { x: 40.0, y: 40.0, width: 200.0, height: 200.0 });
-        let bright_luma = grid.average_for_rect(1920.0, 1080.0, RectF { x: 1400.0, y: 40.0, width: 200.0, height: 200.0 });
+        let dark_luma = grid.average_for_rect(
+            1920.0,
+            1080.0,
+            RectF {
+                x: 40.0,
+                y: 40.0,
+                width: 200.0,
+                height: 200.0,
+            },
+        );
+        let bright_luma = grid.average_for_rect(
+            1920.0,
+            1080.0,
+            RectF {
+                x: 1400.0,
+                y: 40.0,
+                width: 200.0,
+                height: 200.0,
+            },
+        );
         assert!(dark_luma < 0.05);
         assert!(bright_luma > 0.95);
     }
@@ -920,7 +1099,10 @@ mod tests {
         assert_eq!(glass.dimensions(), (640, 360));
         // Midtgrænsen skal være blødt overblændet mellem venstre og højre side
         let mid = glass.get_pixel(320, 180)[0];
-        assert!(mid > 70 && mid < 190, "Forventede blød midt-overgang, fik {mid}");
+        assert!(
+            mid > 70 && mid < 190,
+            "Forventede blød midt-overgang, fik {mid}"
+        );
         // Langt til venstre skal stadig være mørk, langt til højre lys
         assert!(glass.get_pixel(20, 180)[0] < 40);
         assert!(glass.get_pixel(620, 180)[0] > 210);

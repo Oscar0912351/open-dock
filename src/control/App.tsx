@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
-import type { ControlTheme } from "../shared/bindings/ControlTheme";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ControlTheme } from "../shared/bindings";
 import { DockLogo } from "../shared/icons/DockLogo";
 import { WeatherSprite } from "../shared/icons/WeatherSprite";
 import { windowControls } from "../shared/ipc";
 import { reportFailure } from "../shared/logging";
+import { useTauriEvent } from "../shared/hooks/useTauriEvent";
 import { Sidebar } from "./components/Sidebar";
 import { TitleBar } from "./components/TitleBar";
 import { ToastStack } from "./components/Toast";
@@ -14,15 +15,18 @@ import { Settings } from "./routes/Settings";
 import { Wallpapers } from "./routes/Wallpapers";
 import { initControlStore, useControlStore } from "./store";
 
+const onWindowResized = (cb: (payload: void) => void) => windowControls.onResized(() => cb());
+
 export function App() {
-  const config = useControlStore((s) => s.config);
+  const onboarded = useControlStore((s) => s.config?.onboarded);
+  const controlTheme = useControlStore((s) => s.config?.general.controlTheme);
   const route = useControlStore((s) => s.route);
   const setRoute = useControlStore((s) => s.setRoute);
   const isWindows11 = useControlStore((s) => s.isWindows11);
   const locale = useControlStore((s) => s.locale);
 
-  const showOnboarding = Boolean(config && !config.onboarded);
-  const uiTheme: ControlTheme = config?.general.controlTheme ?? "dark";
+  const showOnboarding = onboarded === false;
+  const uiTheme: ControlTheme = controlTheme ?? "dark";
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
@@ -38,32 +42,27 @@ export function App() {
     document.documentElement.style.colorScheme = uiTheme;
   }, [uiTheme]);
 
-  useEffect(() => {
-    let active = true;
-    const sync = () => {
-      void windowControls
-        .isMaximized()
-        .then((val) => {
-          if (active) setMaximized(val);
-        })
-        .catch((reason: unknown) => reportFailure("window_is_maximized", reason));
-    };
-    sync();
-
-    let dispose: (() => void) | undefined;
-    windowControls
-      .onResized(() => sync())
-      .then((fn) => {
-        if (active) dispose = fn;
-        else fn();
-      })
-      .catch((reason: unknown) => reportFailure("window_on_resized", reason));
-
-    return () => {
-      active = false;
-      dispose?.();
-    };
+  const resizeTimerRef = useRef<number | null>(null);
+  const syncMaximized = useCallback(() => {
+    void windowControls
+      .isMaximized()
+      .then((val) => setMaximized(val))
+      .catch((reason: unknown) => reportFailure("window_is_maximized", reason));
   }, []);
+
+  useEffect(() => {
+    syncMaximized();
+    return () => {
+      if (resizeTimerRef.current !== null) window.clearTimeout(resizeTimerRef.current);
+    };
+  }, [syncMaximized]);
+
+  // Resize-events fyrir i hælene under træk — maksimeret-tilstanden ændrer sig
+  // først når træk-kasketten er stilnet af, så trailing-debounce er nok.
+  useTauriEvent(onWindowResized, () => {
+    if (resizeTimerRef.current !== null) window.clearTimeout(resizeTimerRef.current);
+    resizeTimerRef.current = window.setTimeout(syncMaximized, 150);
+  }, "window_on_resized");
 
   useEffect(() => {
     if (showOnboarding) return;
@@ -130,7 +129,7 @@ export function App() {
       <div className="cc-body">
         <Sidebar />
         <main className="cc-main">
-          {!config ? (
+          {onboarded === undefined ? (
             <div className="cc-boot-placeholder" aria-hidden="true">
               <DockLogo size={36} />
             </div>

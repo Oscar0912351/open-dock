@@ -5,17 +5,17 @@ import {
   SpeakerHigh,
   SpeakerSlash,
 } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
-import type { DiscordParticipant } from "../../../shared/bindings/DiscordParticipant";
-import type { DiscordSnapshot } from "../../../shared/bindings/DiscordSnapshot";
-import type { ThemeId } from "../../../shared/bindings/ThemeId";
-import type { WidgetSize } from "../../../shared/bindings/WidgetSize";
+import { useEffect, useRef, useState } from "react";
+import type { DiscordParticipant } from "../../../shared/bindings";
+import type { ThemeId } from "../../../shared/bindings";
+import type { WidgetSize } from "../../../shared/bindings";
 import { formatCallTimer } from "../../../shared/format";
 import { useProvider } from "../../../shared/hooks/useProvider";
 import { t } from "../../../shared/i18n";
 import { ipc, toAssetUrl } from "../../../shared/ipc";
 import { fireIpc } from "../../../shared/logging";
 import { Skeleton, StateEmpty } from "../../components/States";
+import { subscribeDiscordLevels } from "../../audioLevels";
 import "./discord.css";
 
 interface DiscordProps {
@@ -23,18 +23,6 @@ interface DiscordProps {
   theme?: ThemeId;
   preview?: boolean;
   onAriaChange?: (aria: string) => void;
-}
-
-export const DISCORD_EXPANDED_MAX_INLINE_ROWS = 5;
-
-export function computeDiscordExpandedHeight(data: DiscordSnapshot | null): number {
-  if (!data || !data.inCall) return 76;
-  if (data.participants.length === 0) return 86;
-  const inlineCount = Math.min(DISCORD_EXPANDED_MAX_INLINE_ROWS, data.participants.length);
-  const base = 46;
-  const rows = inlineCount * 26 + Math.max(0, inlineCount - 1) * 3;
-  const controls = data.canControlVoice ? 30 : 0;
-  return Math.max(88, base + rows + controls);
 }
 
 function monogramHue(seed: string): number {
@@ -123,6 +111,40 @@ export function DiscordAvatarStack({
   );
 }
 
+function SpeakBars({ isSelf }: { isSelf: boolean }) {
+  const ref = useRef<HTMLSpanElement>(null);
+
+  // Live tale-niveau fra Discords audio-sessioner (mic for en selv, render for
+  // de andre) — opdateres uden React-state. Uden aktiv måling står søjlerne
+  // statiske som før.
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const unsubscribe = subscribeDiscordLevels((payload) => {
+      if (payload.active) {
+        node.classList.add("is-live");
+        const level = isSelf ? payload.selfLevel : payload.othersLevel;
+        node.style.setProperty("--lv", (0.3 + (0.7 * level) / 100).toFixed(3));
+      } else {
+        node.classList.remove("is-live");
+      }
+    });
+    return () => {
+      unsubscribe();
+      node.classList.remove("is-live");
+      node.style.removeProperty("--lv");
+    };
+  }, [isSelf]);
+
+  return (
+    <span ref={ref} className="dc-speak-bars" aria-label={t("discord.speaking")}>
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+
 export function DiscordParticipantRow({
   participant,
 }: {
@@ -145,11 +167,7 @@ export function DiscordParticipantRow({
             <MicrophoneSlash size="calc(11 * var(--u))" weight="bold" aria-hidden="true" />
           </span>
         ) : participant.speaking ? (
-          <span className="dc-speak-bars" aria-label={t("discord.speaking")}>
-            <i />
-            <i />
-            <i />
-          </span>
+          <SpeakBars isSelf={participant.isSelf} />
         ) : null}
       </div>
     </div>
@@ -176,7 +194,7 @@ export function DiscordVoiceControls({
         onClick={(e) => {
           e.stopPropagation();
           if (preview) return;
-          fireIpc(ipc.discordVoiceAction("toggleMute"), "discord_voice_action (toggleMute)");
+          fireIpc(ipc.discordVoiceAction("toggleMute"), "discord_voice_action toggleMute");
         }}
       >
         {selfMute ? (
@@ -195,7 +213,7 @@ export function DiscordVoiceControls({
         onClick={(e) => {
           e.stopPropagation();
           if (preview) return;
-          fireIpc(ipc.discordVoiceAction("toggleDeafen"), "discord_voice_action (toggleDeafen)");
+          fireIpc(ipc.discordVoiceAction("toggleDeafen"), "discord_voice_action toggleDeafen");
         }}
       >
         {selfDeaf ? (

@@ -6,7 +6,7 @@ pub enum ElevatedRunError {
 
 #[cfg(target_os = "windows")]
 pub fn process_is_elevated() -> bool {
-    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Security::{
         GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
     };
@@ -21,14 +21,14 @@ pub fn process_is_elevated() -> bool {
 
         let mut elevation = TOKEN_ELEVATION::default();
         let mut return_length = 0u32;
+        let token = crate::util::WinHandle(token);
         let result = GetTokenInformation(
-            token,
+            token.0,
             TokenElevation,
             Some(&mut elevation as *mut TOKEN_ELEVATION as *mut core::ffi::c_void),
             std::mem::size_of::<TOKEN_ELEVATION>() as u32,
             &mut return_length,
         );
-        let _ = CloseHandle(token);
         result.is_ok() && elevation.TokenIsElevated != 0
     }
 }
@@ -84,7 +84,7 @@ pub fn run_elevated_self_and_wait(
     timeout_ms: u32,
 ) -> Result<u32, ElevatedRunError> {
     use windows::core::PCWSTR;
-    use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, WAIT_OBJECT_0};
+    use windows::Win32::Foundation::{ERROR_CANCELLED, WAIT_OBJECT_0};
     use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
     use windows::Win32::UI::Shell::{
         ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
@@ -128,14 +128,14 @@ pub fn run_elevated_self_and_wait(
         ));
     }
 
-    let wait = unsafe { WaitForSingleObject(info.hProcess, timeout_ms) };
+    let process = crate::util::WinHandle(info.hProcess);
+    let wait = unsafe { WaitForSingleObject(process.0, timeout_ms) };
     let mut exit_code = 1u32;
     let got_code = if wait == WAIT_OBJECT_0 {
-        unsafe { GetExitCodeProcess(info.hProcess, &mut exit_code) }.is_ok()
+        unsafe { GetExitCodeProcess(process.0, &mut exit_code) }.is_ok()
     } else {
         false
     };
-    let _ = unsafe { CloseHandle(info.hProcess) };
 
     if wait != WAIT_OBJECT_0 {
         return Err(ElevatedRunError::Failed(

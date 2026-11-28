@@ -27,13 +27,8 @@ static CLASS_REGISTERED: OnceLock<Result<(), String>> = OnceLock::new();
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DesktopTopology {
-    RaisedDesktop24H2 {
-        progman: HWND,
-        shell_def_view: HWND,
-    },
-    ClassicWorkerW {
-        worker_w: HWND,
-    },
+    RaisedDesktop24H2 { progman: HWND, shell_def_view: HWND },
+    ClassicWorkerW { worker_w: HWND },
 }
 
 pub struct WallpaperHostWindow {
@@ -182,7 +177,9 @@ pub fn create_and_attach_host_window(monitor_rect: RectI) -> Result<WallpaperHos
 pub fn resolve_desktop_topology() -> Result<DesktopTopology, AppError> {
     let progman = unsafe { FindWindowW(w!("Progman"), None)? };
     if progman.0.is_null() {
-        return Err(AppError::Other("Kunne ikke finde Windows Progman-vinduet".into()));
+        return Err(AppError::Other(
+            "Kunne ikke finde Windows Progman-vinduet".into(),
+        ));
     }
 
     let mut result = 0usize;
@@ -201,8 +198,7 @@ pub fn resolve_desktop_topology() -> Result<DesktopTopology, AppError> {
     let progman_ex = unsafe { GetWindowLongPtrW(progman, GWL_EXSTYLE) as u32 };
     let progman_def_view =
         unsafe { FindWindowExW(Some(progman), None, w!("SHELLDLL_DefView"), None) }.ok();
-    let progman_worker =
-        unsafe { FindWindowExW(Some(progman), None, w!("WorkerW"), None) }.ok();
+    let progman_worker = unsafe { FindWindowExW(Some(progman), None, w!("WorkerW"), None) }.ok();
 
     if let Some(shell_def_view) = progman_def_view.filter(|h| !h.0.is_null()) {
         let is_raised =

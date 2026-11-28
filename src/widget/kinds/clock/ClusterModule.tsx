@@ -1,9 +1,10 @@
 import type { ClusterModuleRenderProps } from "../../cluster/clusterModuleShared";
 import { memo, type MouseEvent } from "react";
-import type { ClusterModule } from "../../../shared/bindings/ClusterModule";
+import type { ClusterModule } from "../../../shared/bindings";
 import { formatDateLong, formatDateShort, formatTime, timeZoneCity } from "../../../shared/format";
 import { t, useLocale } from "../../../shared/i18n";
-import { resolveClockSettings, validTimeZone } from "./Clock";
+import { validTimeZone } from "./Clock";
+import { resolveClockSettings } from "./settings";
 import { useClock } from "./useClock";
 import { RollingNumber } from "./RollingNumber";
 import { shouldIgnoreExpand, viewTransitionStyle, HintBadge } from "../../cluster/clusterModuleShared";

@@ -1,38 +1,17 @@
 import { Globe, MapPin } from "@phosphor-icons/react";
 import { useEffect } from "react";
-import type { Location } from "../../../shared/bindings/Location";
-import type { ThemeId } from "../../../shared/bindings/ThemeId";
-import type { WidgetSize } from "../../../shared/bindings/WidgetSize";
+import type { Location } from "../../../shared/bindings";
+import type { ThemeId } from "../../../shared/bindings";
+import type { WidgetSize } from "../../../shared/bindings";
 import { formatTemperature, formatTime, getDateTimeFormatter } from "../../../shared/format";
 import { useProvider } from "../../../shared/hooks/useProvider";
 import { t } from "../../../shared/i18n";
 import { WeatherIcon } from "../../../shared/icons/WeatherSprite";
 import { resolveWmo } from "../../../shared/wmo";
 import { Skeleton, StaleIndicator, StateEmpty, StateError } from "../../components/States";
+import type { WeatherSettings } from "./settings";
 import { WaveChart } from "./WaveChart";
 import "./weather.css";
-
-export interface WeatherSettings {
-  locationId: string | null;
-  unit: "c" | "f";
-  chart: "hourly" | "daily";
-}
-
-export const defaultWeatherSettings: WeatherSettings = {
-  locationId: null,
-  unit: "c",
-  chart: "hourly",
-};
-
-export function resolveWeatherSettings(raw: Record<string, unknown> | undefined): WeatherSettings {
-  if (!raw) return defaultWeatherSettings;
-  return {
-    locationId:
-      typeof raw.locationId === "string" && raw.locationId.trim() ? raw.locationId.trim() : null,
-    unit: raw.unit === "f" ? "f" : "c",
-    chart: raw.chart === "daily" ? "daily" : "hourly",
-  };
-}
 
 function convertTemp(celsius: number, unit: "c" | "f"): number {
   return unit === "f" ? (celsius * 9) / 5 + 32 : celsius;

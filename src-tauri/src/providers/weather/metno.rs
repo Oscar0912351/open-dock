@@ -283,9 +283,7 @@ fn build_daily(
     let mut daily = Vec::with_capacity(7);
     for (key, agg) in days.into_iter().take(7) {
         let date = dates[&key];
-        let (sunrise, sunset) = solar_events(location.lat, location.lon, date)
-            .map(|(r, s)| (r, s))
-            .unwrap_or((0, 0));
+        let (sunrise, sunset) = solar_events(location.lat, location.lon, date).unwrap_or((0, 0));
         let code = if agg.best_prob > 0.0 {
             agg.best_code
         } else {
@@ -332,13 +330,23 @@ fn symbol_to_wmo(symbol: &str) -> u16 {
         // Slud/isregn mappes til taaeteste WMO-kode i widget-tabellen.
         "lightsleet" | "lightsleetshowers" | "sleet" | "sleetshowers" => 66,
         "heavysleet" | "heavysleetshowers" => 67,
-        "lightrainandthunder" | "rainandthunder" | "lightrainshowersandthunder"
+        "lightrainandthunder"
+        | "rainandthunder"
+        | "lightrainshowersandthunder"
         | "rainshowersandthunder" => 95,
-        "lightsleetandthunder" | "sleetandthunder" | "lightsleetshowersandthunder"
-        | "sleetshowersandthunder" | "lightsnowandthunder" | "snowandthunder"
-        | "lightsnowshowersandthunder" | "snowshowersandthunder" | "heavyrainandthunder"
+        "lightsleetandthunder"
+        | "sleetandthunder"
+        | "lightsleetshowersandthunder"
+        | "sleetshowersandthunder"
+        | "lightsnowandthunder"
+        | "snowandthunder"
+        | "lightsnowshowersandthunder"
+        | "snowshowersandthunder"
+        | "heavyrainandthunder"
         | "heavyrainshowersandthunder" => 96,
-        "heavysleetandthunder" | "heavysleetshowersandthunder" | "heavysnowandthunder"
+        "heavysleetandthunder"
+        | "heavysleetshowersandthunder"
+        | "heavysnowandthunder"
         | "heavysnowshowersandthunder" => 99,
         other => {
             if other.contains("thunder") {
@@ -408,8 +416,7 @@ fn solar_utc_hours(lat: f64, lon: f64, date: Date, sunrise: bool) -> Option<f64>
     let sin_dec = 0.39782 * l_rad.sin();
     let cos_dec = (1.0 - sin_dec * sin_dec).sqrt();
     let lat_rad = lat.to_radians();
-    let cos_h = (ZENITH.to_radians().cos() - sin_dec * lat_rad.sin())
-        / (cos_dec * lat_rad.cos());
+    let cos_h = (ZENITH.to_radians().cos() - sin_dec * lat_rad.sin()) / (cos_dec * lat_rad.cos());
     if !(-1.0..=1.0).contains(&cos_h) {
         return None;
     }
@@ -434,7 +441,9 @@ fn is_day_at(lat: f64, lon: f64, ts_ms: i64, date: Option<Date>) -> bool {
 
 fn solar_declination_hint(date: Date) -> f64 {
     let n = f64::from(date.day_of_year());
-    let l = (0.9856 * n - 3.289 + 282.634_f64).rem_euclid(360.0).to_radians();
+    let l = (0.9856 * n - 3.289 + 282.634_f64)
+        .rem_euclid(360.0)
+        .to_radians();
     0.39782 * l.sin()
 }
 
@@ -565,11 +574,7 @@ mod tests {
         let tz = TimeZone::get("Europe/Copenhagen").unwrap();
         let today = Timestamp::now().to_zoned(tz.clone()).date();
         let tomorrow = today.tomorrow().unwrap();
-        let midnight_ms = tomorrow
-            .to_zoned(tz)
-            .unwrap()
-            .timestamp()
-            .as_millisecond();
+        let midnight_ms = tomorrow.to_zoned(tz).unwrap().timestamp().as_millisecond();
         let t2 = Timestamp::from_millisecond(midnight_ms).unwrap();
         let t1 = Timestamp::from_millisecond(midnight_ms - 3_600_000).unwrap();
         let json = r#"{

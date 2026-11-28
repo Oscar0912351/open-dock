@@ -9,6 +9,7 @@ use crate::{
 /// og downloader automatisk i baggrunden hvis et nyt build findes. Status og
 /// download-fremdrift sendes som update://status- og update://progress-events.
 #[tauri::command]
+#[specta::specta]
 pub async fn update_check(app: AppHandle) -> Result<UpdateStatus, AppError> {
     let result = crate::update::check_and_stage(&app).await;
     if let Err(error) = &result {
@@ -19,6 +20,7 @@ pub async fn update_check(app: AppHandle) -> Result<UpdateStatus, AppError> {
 
 /// Sidst kendte opdateringsstatus uden netværkskald (null indtil første tjek).
 #[tauri::command]
+#[specta::specta]
 pub fn update_status(app: AppHandle) -> Option<UpdateStatus> {
     app.try_state::<UpdateTracker>()
         .and_then(|tracker| tracker.last.lock().clone())
@@ -28,6 +30,7 @@ pub fn update_status(app: AppHandle) -> Option<UpdateStatus> {
 /// silent (/S) og genstarte appen bagefter. Bruger den stagede download hvis
 /// den findes, ellers hentes og verificeres den først.
 #[tauri::command]
+#[specta::specta]
 pub async fn update_install(window: tauri::Window, app: AppHandle) -> Result<(), AppError> {
     crate::commands::ensure_control_window(&window)?;
     let result = crate::update::install(&app).await;

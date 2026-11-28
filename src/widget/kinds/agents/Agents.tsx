@@ -1,10 +1,10 @@
 import { Robot } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState } from "react";
-import type { AgentSession } from "../../../shared/bindings/AgentSession";
-import type { AgentStatus } from "../../../shared/bindings/AgentStatus";
-import type { AgentTodoProgress } from "../../../shared/bindings/AgentTodoProgress";
-import type { ThemeId } from "../../../shared/bindings/ThemeId";
-import type { WidgetSize } from "../../../shared/bindings/WidgetSize";
+import type { AgentSession } from "../../../shared/bindings";
+import type { AgentStatus } from "../../../shared/bindings";
+import type { AgentTodoProgress } from "../../../shared/bindings";
+import type { ThemeId } from "../../../shared/bindings";
+import type { WidgetSize } from "../../../shared/bindings";
 import { formatDuration } from "../../../shared/format";
 import { useProvider } from "../../../shared/hooks/useProvider";
 import { t } from "../../../shared/i18n";
@@ -12,29 +12,8 @@ import { ipc } from "../../../shared/ipc";
 import { fireIpc } from "../../../shared/logging";
 import { Skeleton, StateEmpty } from "../../components/States";
 import { AgentIcon } from "./AgentIcon";
+import { filterAgentSessions, resolveAgentsSettings, type AgentsSettings } from "./settings";
 import "./agents.css";
-
-export interface AgentsSettings {
-  recentWindowMin: 0 | 15 | 60;
-}
-
-export const defaultAgentsSettings: AgentsSettings = {
-  recentWindowMin: 15,
-};
-
-export function resolveAgentsSettings(raw?: Record<string, unknown>): AgentsSettings {
-  if (!raw) return defaultAgentsSettings;
-  const rawWin = raw.recentWindowMin;
-  const num =
-    typeof rawWin === "number"
-      ? rawWin
-      : typeof rawWin === "string"
-        ? Number(rawWin)
-        : NaN;
-  const recentWindowMin: 0 | 15 | 60 =
-    num === 0 ? 0 : num === 60 ? 60 : 15;
-  return { recentWindowMin };
-}
 
 interface AgentsProps {
   size: WidgetSize;
@@ -46,21 +25,6 @@ interface AgentsProps {
 
 /** Opdaterer "Klar · X min" / "Pause · X min" roligt mens sessioner er synlige. */
 const TICK_MS = 10_000;
-
-export function filterAgentSessions(
-  sessions: readonly AgentSession[],
-  recentWindowMin: 0 | 15 | 60,
-  nowMs: number,
-): AgentSession[] {
-  const windowMs = recentWindowMin * 60_000;
-  return sessions.filter((session) => {
-    if (session.status === "working" || session.status === "waiting") {
-      return true;
-    }
-    if (windowMs <= 0) return false;
-    return Math.max(0, nowMs - session.lastActiveMs) <= windowMs;
-  });
-}
 
 export function formatAgentSummary(sessions: readonly AgentSession[]): string {
   let working = 0;
@@ -119,19 +83,6 @@ export function statusTooltip(status: AgentStatus): string {
 
 export function todoRatio(todo: AgentTodoProgress): number {
   return Math.min(1, Math.max(0, todo.done / Math.max(1, todo.total)));
-}
-
-export const AGENTS_EXPANDED_MAX_INLINE_ROWS = 6;
-
-export function computeAgentsExpandedHeight(sessions: readonly AgentSession[]): number {
-  if (sessions.length === 0) return 76;
-  const inline = sessions.slice(0, AGENTS_EXPANDED_MAX_INLINE_ROWS);
-  let rowsH = 0;
-  for (const s of inline) {
-    rowsH += s.todo ? 38 : 33;
-  }
-  const gaps = Math.max(0, inline.length - 1) * 2;
-  return Math.max(76, 40 + rowsH + gaps);
 }
 
 export function agentStatusLine(session: AgentSession, nowMs: number): string {

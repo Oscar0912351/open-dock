@@ -11,42 +11,19 @@ import {
   type ReactNode,
   type WheelEvent,
 } from "react";
-import type { RecentTimer } from "../../../shared/bindings/RecentTimer";
-import type { TimerItem } from "../../../shared/bindings/TimerItem";
+import type { RecentTimer } from "../../../shared/bindings";
+import type { TimerItem } from "../../../shared/bindings";
 import { t } from "../../../shared/i18n";
 import { ipc } from "../../../shared/ipc";
 import { errorMessage, fireIpc } from "../../../shared/logging";
 import { Ring } from "../system/Ring";
 import { formatCountdown, formatDurationShort, formatOvertime } from "./formatDuration";
 import { cleanTimerLabel, parseTimerInput } from "./parseTimerInput";
+import type { TimerSettings } from "./settings";
 import { sortTimers } from "./sortTimers";
 import { useTimers } from "./useTimers";
 import "./timer.css";
 import "../system/system.css";
-
-export interface TimerSettings {
-  sound: "chime" | "marimba" | "crystal";
-  volume: number;
-  notify: boolean;
-}
-
-export const defaultTimerSettings: TimerSettings = {
-  sound: "chime",
-  volume: 80,
-  notify: true,
-};
-
-export function resolveTimerSettings(raw: Record<string, unknown> | undefined): TimerSettings {
-  if (!raw) return defaultTimerSettings;
-  return {
-    sound:
-      raw.sound === "marimba" || raw.sound === "crystal" || raw.sound === "chime"
-        ? raw.sound
-        : "chime",
-    volume: typeof raw.volume === "number" ? Math.min(100, Math.max(0, raw.volume)) : 80,
-    notify: raw.notify === undefined ? true : Boolean(raw.notify),
-  };
-}
 
 interface TimerProps {
   id: string;
@@ -93,24 +70,6 @@ export function releaseTimerFocus() {
 /** Dynamisk højde (u) for et udvidet timer-modul i en klynge: input øverst,
     op til 3 rækker (færdige er højere) plus "+n flere"-linje. Bruges af
     ClusterShells heightOverrides så indholdet aldrig klippes. */
-export function computeTimerExpandedHeight(
-  items: readonly TimerItem[],
-  isEditing: boolean,
-): number {
-  const pad = 16;
-  const input = 22 + (isEditing ? 14 : 0);
-  const gap = 6;
-  if (items.length === 0) {
-    return Math.max(84, pad + input + gap + 22);
-  }
-  const sorted = sortTimers(items);
-  const shown = sorted.slice(0, 3);
-  let bodyH = shown.reduce((sum, item) => sum + (item.status === "finished" ? 40 : 26), 0);
-  bodyH += (shown.length - 1) * gap;
-  if (items.length > 3) bodyH += gap + 12;
-  return Math.max(84, pad + input + gap + bodyH);
-}
-
 function recentChipLabel(recent: RecentTimer): string {
   return `${recent.label} · ${formatDurationShort(recent.durationMs)}`;
 }
@@ -187,6 +146,9 @@ export function TimerInput({
 }: TimerInputProps) {
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Opdateres i inputtets change-handler, så hint-memoen kan regne på et
+  // fast tidspunkt i stedet for at læse klokken under render.
+  const [hintNow, setHintNow] = useState(() => Date.now());
   const inputRef = useRef<HTMLInputElement>(null);
   const didAutoFocus = useRef(false);
 
@@ -252,9 +214,9 @@ export function TimerInput({
     const shown = error ?? externalError;
     if (shown) return shown;
     if (!value.trim()) return null;
-    const parsed = parseTimerInput(value, new Date());
+    const parsed = parseTimerInput(value, new Date(hintNow));
     if (!parsed) return t("timer.needTime");
-    const end = formatEndTime(Date.now() + parsed.durationMs);
+    const end = formatEndTime(hintNow + parsed.durationMs);
     return parsed.label
       ? t("timer.preview", {
           label: parsed.label,
@@ -265,7 +227,7 @@ export function TimerInput({
           duration: formatDurationShort(parsed.durationMs),
           time: end,
         });
-  }, [value, error, externalError]);
+  }, [value, error, externalError, hintNow]);
 
   return (
     <span className={`tm-inputwrap${className ? ` ${className}` : ""}`}>
@@ -291,6 +253,7 @@ export function TimerInput({
         }}
         onBlur={leaveEditing}
         onChange={(event) => {
+          setHintNow(Date.now());
           onValueChange(event.target.value);
           setError(null);
         }}
@@ -331,11 +294,14 @@ interface TimerRowProps {
   timerId: string;
   item: TimerItem;
   nowMs: number;
+  /** Epoch-ms for hvornår det seneste snapshot ankom — drain-animationens
+      udgangspunkt i stedet for at læse klokken under render. */
+  snapshotAt: number;
   size?: "s" | "m" | "l" | "c";
   interactive?: boolean;
 }
 
-export function TimerRow({ timerId, item, nowMs, size = "m", interactive = true }: TimerRowProps) {
+export function TimerRow({ timerId, item, nowMs, snapshotAt, size = "m", interactive = true }: TimerRowProps) {
   const finished = item.status === "finished";
   const paused = item.status === "paused";
   const rest = timerRestMs(item, nowMs);
@@ -348,7 +314,7 @@ export function TimerRow({ timerId, item, nowMs, size = "m", interactive = true 
   // ikke ved hvert sekund-tick. `key` på <i> remounter den ved ændring.
   const drain = useMemo(() => {
     if (item.status !== "running" || item.endsAt === null) return null;
-    const remaining = Math.max(1, item.endsAt - Date.now());
+    const remaining = Math.max(1, item.endsAt - snapshotAt);
     return {
       pct: Math.min(1, Math.max(0, remaining / Math.max(1, item.totalMs))),
       durationMs: remaining,
@@ -499,7 +465,7 @@ export function Timer({
   onPinVisibleChange,
 }: TimerProps) {
   const isPreview = preview || id.startsWith("preview-");
-  const { snapshot, nowMs } = useTimers(isPreview ? null : id, !isPreview);
+  const { snapshot, snapshotAt, nowMs } = useTimers(isPreview ? null : id, !isPreview);
   const items = useMemo(() => snapshot?.items ?? [], [snapshot]);
   const recents = useMemo(() => snapshot?.recents ?? [], [snapshot]);
   const sorted = useMemo(() => sortTimers(items), [items]);
@@ -516,7 +482,7 @@ export function Timer({
   const nextItem = sorted[0];
   const nextDrain = useMemo(() => {
     if (!nextItem || nextItem.status !== "running" || nextItem.endsAt === null) return null;
-    const remaining = Math.max(1, nextItem.endsAt - Date.now());
+    const remaining = Math.max(1, nextItem.endsAt - snapshotAt);
     return {
       pct: Math.min(100, Math.max(0, (remaining / Math.max(1, nextItem.totalMs)) * 100)),
       durationMs: remaining,
@@ -691,6 +657,7 @@ export function Timer({
             timerId={id}
             item={item}
             nowMs={nowMs}
+            snapshotAt={snapshotAt}
             size={rowSize}
             interactive={interactive}
           />

@@ -9,6 +9,7 @@ use crate::{
 };
 
 #[tauri::command]
+#[specta::specta]
 pub async fn weather_search(app: AppHandle, query: String) -> Result<Vec<GeoResult>, AppError> {
     let result = app.state::<Scheduler>().weather().search(&query).await;
     if let Err(error) = &result {
@@ -18,16 +19,23 @@ pub async fn weather_search(app: AppHandle, query: String) -> Result<Vec<GeoResu
 }
 
 #[tauri::command]
-pub fn weather_location_add(app: AppHandle, result: GeoResult) -> Result<Config, AppError> {
+#[specta::specta]
+pub fn weather_location_add(app: AppHandle, result: GeoResult) -> Result<Location, AppError> {
     let res = app.state::<AppState>().config.mutate(|cfg| {
-        if let Some(existing) = cfg.weather.locations.iter().find(|loc| {
-            loc.name.eq_ignore_ascii_case(&result.name)
-                && (loc.lat - result.latitude).abs() < 0.01
-                && (loc.lon - result.longitude).abs() < 0.01
-        }) {
+        let existing = cfg
+            .weather
+            .locations
+            .iter()
+            .find(|loc| {
+                loc.name.eq_ignore_ascii_case(&result.name)
+                    && (loc.lat - result.latitude).abs() < 0.01
+                    && (loc.lon - result.longitude).abs() < 0.01
+            })
+            .cloned();
+        if let Some(existing) = existing {
             let existing_id = existing.id.to_string();
             assign_weather_location_if_empty(cfg, &existing_id);
-            return Ok(cfg.clone());
+            return Ok(existing);
         }
 
         let loc = Location {
@@ -40,9 +48,9 @@ pub fn weather_location_add(app: AppHandle, result: GeoResult) -> Result<Config,
             tz: result.timezone,
         };
         let loc_id = loc.id.to_string();
-        cfg.weather.locations.push(loc);
+        cfg.weather.locations.push(loc.clone());
         assign_weather_location_if_empty(cfg, &loc_id);
-        Ok(cfg.clone())
+        Ok(loc)
     });
 
     if let Err(error) = &res {
@@ -72,7 +80,8 @@ fn assign_weather_location_if_empty(cfg: &mut Config, location_id: &str) {
 }
 
 #[tauri::command]
-pub fn weather_location_remove(app: AppHandle, id: Uuid) -> Result<Config, AppError> {
+#[specta::specta]
+pub fn weather_location_remove(app: AppHandle, id: Uuid) -> Result<(), AppError> {
     let id_str = id.to_string();
     let res = app.state::<AppState>().config.mutate(|cfg| {
         cfg.weather.locations.retain(|loc| loc.id != id);
@@ -104,7 +113,7 @@ pub fn weather_location_remove(app: AppHandle, id: Uuid) -> Result<Config, AppEr
                 }
             }
         }
-        Ok(cfg.clone())
+        Ok(())
     });
 
     app.state::<Scheduler>().weather().stop_location(&id_str);
@@ -116,6 +125,7 @@ pub fn weather_location_remove(app: AppHandle, id: Uuid) -> Result<Config, AppEr
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn weather_refresh(app: AppHandle, location_id: String) -> Result<(), AppError> {
     app.state::<Scheduler>()
         .weather()

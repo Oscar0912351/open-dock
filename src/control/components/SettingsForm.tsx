@@ -1,9 +1,9 @@
 import { ArrowDown, ArrowUp, CheckSquare, DotsSixVertical, Plus, Square, Trash, X } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { GeoResult } from "../../shared/bindings/GeoResult";
-import type { Location } from "../../shared/bindings/Location";
-import type { SystemCaps } from "../../shared/bindings/SystemCaps";
-import type { WidgetSize } from "../../shared/bindings/WidgetSize";
+import type { GeoResult } from "../../shared/bindings";
+import type { Location } from "../../shared/bindings";
+import type { SystemCaps } from "../../shared/bindings";
+import type { WidgetSize } from "../../shared/bindings";
 import { translate, useLocale, useT, type Locale } from "../../shared/i18n";
 import { ipc } from "../../shared/ipc";
 import { reportFailure } from "../../shared/logging";
@@ -15,6 +15,7 @@ import { Segmented } from "./Segmented";
 import { Select, type SelectOption } from "./Select";
 import { Slider } from "./Slider";
 import { Switch } from "./Switch";
+import { runIpc } from "../runIpc";
 
 interface SettingsFormProps {
   kind: FreeWidgetKind;
@@ -642,19 +643,11 @@ function WeatherSearchDrawer({
 
   const handleAddGeo = async (geo: GeoResult) => {
     try {
-      const updatedCfg = await ipc.weatherLocationAdd(geo);
-      const matched = updatedCfg.weather.locations.find(
-        (loc) =>
-          loc.name.toLowerCase() === geo.name.toLowerCase() &&
-          Math.abs(loc.lat - geo.latitude) < 0.02 &&
-          Math.abs(loc.lon - geo.longitude) < 0.02,
-      );
-      if (matched) {
-        onSelectLocation(matched.id);
-      } else {
-        handleClose();
-      }
-    } catch {
+      const added = await ipc.weatherLocationAdd(geo);
+      onSelectLocation(added.id);
+    } catch (reason: unknown) {
+      reportFailure("weather_location_add", reason);
+      useControlStore.getState().pushToast({ message: tr("weather.addFailed") });
       handleClose();
     }
   };
@@ -723,7 +716,7 @@ function WeatherSearchDrawer({
                   type="button"
                   className="cc-iconbtn is-danger"
                   aria-label={tr("form.removePlace")}
-                  onClick={() => void ipc.weatherLocationRemove(loc.id)}
+                  onClick={() => runIpc(ipc.weatherLocationRemove(loc.id), `weather_location_remove (${loc.id})`)}
                 >
                   <Trash size={14} aria-hidden="true" />
                 </button>

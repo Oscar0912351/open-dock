@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import type { AgentsSnapshot } from "../bindings/AgentsSnapshot";
-import type { DiscordSnapshot } from "../bindings/DiscordSnapshot";
-import type { MediaSnapshot } from "../bindings/MediaSnapshot";
-import type { ProviderKind } from "../bindings/ProviderKind";
-import type { SystemSample } from "../bindings/SystemSample";
-import type { WeatherSnapshot } from "../bindings/WeatherSnapshot";
+import type { AgentsSnapshot } from "../bindings";
+import type { DiscordSnapshot } from "../bindings";
+import type { MediaSnapshot } from "../bindings";
+import type { ProviderKind } from "../bindings";
+import type { SystemSample } from "../bindings";
+import type { WeatherSnapshot } from "../bindings";
 import { ipc, on } from "../ipc";
 import { fireIpc, reportFailure } from "../logging";
 
@@ -117,11 +117,16 @@ export function useProvider<K extends ProviderKind>(
       }
     }, LOADING_REVEAL_MS);
 
+    // True når et event-payload er modtaget — subscribe-snapshotet må ikke
+    // overskrive nyere event-data.
+    let gotEvent = false;
+
     void (async () => {
       let dispose: (() => void) | null = null;
       try {
         dispose = await openEventListener(kind, normalizedKey, (payload, failed = false) => {
           if (!active) return;
+          gotEvent = true;
           setState({
             subId,
             data: payload as ProviderDataMap[K],
@@ -141,11 +146,11 @@ export function useProvider<K extends ProviderKind>(
         return;
       }
       unlisten = dispose;
-    })();
 
-    void ipc
-      .providerSubscribe(kind, normalizedKey)
-      .then((snapshot) => {
+      // Først når lytteren er registreret subscribe'es der — ellers kunne
+      // et event ankomme mellem subscribe og lytterregistrering og gå tabt.
+      try {
+        const snapshot = await ipc.providerSubscribe(kind, normalizedKey);
         subscribed = true;
         if (!active) {
           // Cleanup nåede før svaret — par subscribe/unsubscribe med det samme,
@@ -153,7 +158,7 @@ export function useProvider<K extends ProviderKind>(
           fireIpc(ipc.providerUnsubscribe(kind, normalizedKey), `provider_unsubscribe (${kind})`);
           return;
         }
-        if (snapshot) {
+        if (snapshot && !gotEvent) {
           setState({
             subId,
             data: snapshot as ProviderDataMap[K],
@@ -161,12 +166,12 @@ export function useProvider<K extends ProviderKind>(
             showSkeleton: false,
           });
         }
-      })
-      .catch((reason: unknown) => {
+      } catch (reason: unknown) {
         if (!active) return;
         setState({ subId, data: null, failed: true, showSkeleton: false });
         reportFailure(`useProvider (${kind})`, reason);
-      });
+      }
+    })();
 
     return () => {
       active = false;

@@ -1,5 +1,5 @@
-use std::path::Path;
 use std::collections::HashMap;
+use std::path::Path;
 
 use serde_json::Value;
 
@@ -108,7 +108,10 @@ pub fn scan_antigravity(paths: &AgentPaths, procs: &ProcessIndex, now: i64) -> V
             (r.status.contains("RUNNING") || r.not_fully_idle != 0) && antigravity_running;
         let is_waiting_flag = r.status.contains("WAITING") && antigravity_running;
 
-        if !is_running_flag && !is_waiting_flag && (last_active_ms <= 0 || now - last_active_ms > MAX_RECENT_MS) {
+        if !is_running_flag
+            && !is_waiting_flag
+            && (last_active_ms <= 0 || now - last_active_ms > MAX_RECENT_MS)
+        {
             continue;
         }
 
@@ -126,7 +129,10 @@ pub fn scan_antigravity(paths: &AgentPaths, procs: &ProcessIndex, now: i64) -> V
             (AgentStatus::Waiting, Some(d))
         } else if is_running_flag {
             if tail_info.asked_question {
-                (AgentStatus::Waiting, Some("Stiller et spørgsmål".to_string()))
+                (
+                    AgentStatus::Waiting,
+                    Some("Stiller et spørgsmål".to_string()),
+                )
             } else {
                 let d = tail_info
                     .tool_detail
@@ -148,8 +154,7 @@ pub fn scan_antigravity(paths: &AgentPaths, procs: &ProcessIndex, now: i64) -> V
         let project = parse_agy_workspace_project(&r.workspace_uris);
         let subagent_count = subagent_counts.get(&r.id).copied().unwrap_or(0);
         let task_path = paths.agy_brain.join(&r.id).join("task.md");
-        let todo = read_head(&task_path, HEAD_BYTES * 2)
-            .and_then(|md| parse_markdown_todos(&md));
+        let todo = read_head(&task_path, HEAD_BYTES * 2).and_then(|md| parse_markdown_todos(&md));
 
         out.push(AgentSession {
             id: format!("antigravity:{}", r.id),
@@ -206,9 +211,9 @@ fn read_agy_transcript_tail(path: &Path) -> AgyTranscriptTail {
                     .and_then(Value::as_array)
                     .filter(|a| !a.is_empty());
                 if let Some(calls) = calls {
-                    let has_question = calls.iter().any(|c| {
-                        c.get("name").and_then(Value::as_str) == Some("ask_question")
-                    });
+                    let has_question = calls
+                        .iter()
+                        .any(|c| c.get("name").and_then(Value::as_str) == Some("ask_question"));
                     if has_question {
                         info.asked_question = true;
                         info.tool_detail = Some("Stiller et spørgsmål".to_string());

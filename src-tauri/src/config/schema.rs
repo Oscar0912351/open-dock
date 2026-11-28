@@ -1,12 +1,16 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use ts_rs::TS;
+use specta::Type;
 use uuid::Uuid;
 
 use crate::error::AppError;
 
 pub const CONFIG_VERSION: u32 = 4;
+
+/// Præfiks på widget-vinduers label (`w-<uuid>`) — bruges både ved
+/// oprettelse af vinduer og ved filtrering af config-events.
+pub const WIDGET_LABEL_PREFIX: &str = "w-";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PatchValue<T> {
@@ -52,42 +56,11 @@ impl<T: Serialize> Serialize for PatchValue<T> {
     }
 }
 
-impl<T: TS + 'static> TS for PatchValue<T> {
-    type WithoutGenerics = T::WithoutGenerics;
-    type OptionInnerType = Self;
-    const IS_OPTION: bool = true;
-
-    fn name(cfg: &ts_rs::Config) -> String {
-        format!("{} | null", T::name(cfg))
-    }
-
-    fn inline(cfg: &ts_rs::Config) -> String {
-        format!("{} | null", T::inline(cfg))
-    }
-
-    fn inline_flattened(cfg: &ts_rs::Config) -> String {
-        format!("{} | null", T::inline_flattened(cfg))
-    }
-
-    fn ident(cfg: &ts_rs::Config) -> String {
-        T::ident(cfg)
-    }
-
-    fn decl(cfg: &ts_rs::Config) -> String {
-        T::decl(cfg)
-    }
-
-    fn decl_concrete(cfg: &ts_rs::Config) -> String {
-        T::decl_concrete(cfg)
-    }
-
-    fn visit_dependencies(v: &mut impl ts_rs::TypeVisitor) {
-        v.visit::<T>();
-        T::visit_dependencies(v);
-    }
-
-    fn output_path() -> Option<std::path::PathBuf> {
-        T::output_path()
+// PatchValue serialiseres præcis som Option<T> (Unset/Null -> null, Set(v) -> v),
+// så TS-typen delegerer til Option<T> og bliver `T | null`.
+impl<T: Type> Type for PatchValue<T> {
+    fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+        <Option<T> as Type>::definition(types)
     }
 }
 
@@ -135,27 +108,24 @@ pub fn clamp_wallpaper_brightness(brightness: f32) -> f32 {
     brightness.clamp(0.6, 1.2)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum Language {
     #[default]
     Da,
     En,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum ControlTheme {
     #[default]
     Dark,
     Light,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct General {
     pub language: Language,
     #[serde(default)]
@@ -175,9 +145,8 @@ impl Default for General {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", default)]
-#[ts(export, export_to = "../../src/shared/bindings/", optional_fields)]
 pub struct GeneralPatch {
     pub language: Option<Language>,
     pub control_theme: Option<ControlTheme>,
@@ -202,45 +171,40 @@ impl General {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum ThemeId {
     Aurora,
     Laerk,
     Grafit,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum GlassEngine {
     Wallpaper,
     Acrylic,
     Tint,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum RadiusPreset {
     Soft,
     Round,
     Extra,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum MotionPreset {
     Full,
     Calm,
     Off,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 #[repr(u8)]
 pub enum Layer {
     Desktop = 0,
@@ -256,9 +220,8 @@ impl Layer {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum WidgetKind {
     Clock,
     NowPlaying,
@@ -271,9 +234,8 @@ pub enum WidgetKind {
     Timer,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum WidgetSize {
     Pill,
     S,
@@ -285,9 +247,12 @@ impl WidgetKind {
     pub fn allowed_sizes(self) -> &'static [WidgetSize] {
         match self {
             Self::Clock | Self::Discord => &[WidgetSize::Pill, WidgetSize::S, WidgetSize::M],
-            Self::Timer | Self::NowPlaying | Self::System => {
-                &[WidgetSize::Pill, WidgetSize::S, WidgetSize::M, WidgetSize::L]
-            }
+            Self::Timer | Self::NowPlaying | Self::System => &[
+                WidgetSize::Pill,
+                WidgetSize::S,
+                WidgetSize::M,
+                WidgetSize::L,
+            ],
             Self::Weather | Self::Note => &[WidgetSize::S, WidgetSize::M, WidgetSize::L],
             Self::Cluster | Self::Agents => &[WidgetSize::S, WidgetSize::M, WidgetSize::L],
         }
@@ -313,9 +278,8 @@ impl WidgetSize {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct Appearance {
     pub theme_id: ThemeId,
     pub accent: Option<String>,
@@ -340,9 +304,8 @@ impl Default for Appearance {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", default)]
-#[ts(export, export_to = "../../src/shared/bindings/", optional_fields)]
 pub struct AppearancePatch {
     pub theme_id: Option<ThemeId>,
     pub accent: PatchValue<String>,
@@ -377,9 +340,8 @@ impl Appearance {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct RectI {
     pub x: i32,
     pub y: i32,
@@ -387,9 +349,8 @@ pub struct RectI {
     pub height: i32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct RectF {
     pub x: f64,
     pub y: f64,
@@ -397,42 +358,37 @@ pub struct RectF {
     pub height: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct PointF {
     pub x: f64,
     pub y: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct SizeF {
     pub width: f64,
     pub height: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct MonitorKey {
     pub name: String,
     pub rect: RectI,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct Placement {
     pub monitor: MonitorKey,
     pub x: f64,
     pub y: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct Location {
     pub id: Uuid,
     pub name: String,
@@ -443,25 +399,22 @@ pub struct Location {
     pub tz: String,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", default)]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct WeatherConfig {
     pub locations: Vec<Location>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum ModuleMode {
     Hidden,
     Compact,
     Expanded,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum AutoRule {
     None,
     ExpandWhenPlaying,
@@ -473,37 +426,32 @@ pub enum AutoRule {
     ShowOnHover,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum ResizeBehavior {
     Fixed,
     Adaptive,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum VerticalAnchor {
     Top,
     Bottom,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct ClusterModule {
     pub id: Uuid,
     pub kind: WidgetKind,
     pub default_mode: ModuleMode,
     pub auto_rule: AutoRule,
-    #[ts(type = "Record<string, unknown>")]
     pub settings: serde_json::Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct ClusterConfig {
     pub preset_id: Option<String>,
     pub width: u32,
@@ -553,22 +501,14 @@ impl ClusterConfig {
                 | AutoRule::ExpandWhenInCall
                 | AutoRule::ShowOnHover => ModuleMode::Hidden,
                 AutoRule::ExpandWhenHighLoad | AutoRule::ExpandWhenActive => ModuleMode::Compact,
-                AutoRule::None | AutoRule::FillRemainingSpace => {
-                    m.default_mode
-                }
+                AutoRule::None | AutoRule::FillRemainingSpace => m.default_mode,
             })
             .collect();
 
         if !modes.contains(&ModuleMode::Expanded) {
-            if let Some((idx, _)) = self
-                .modules
-                .iter()
-                .enumerate()
-                .find(|(idx, m)| {
-                    modes[*idx] != ModuleMode::Hidden
-                        && m.auto_rule == AutoRule::FillRemainingSpace
-                })
-            {
+            if let Some((idx, _)) = self.modules.iter().enumerate().find(|(idx, m)| {
+                modes[*idx] != ModuleMode::Hidden && m.auto_rule == AutoRule::FillRemainingSpace
+            }) {
                 modes[idx] = ModuleMode::Expanded;
             }
         }
@@ -594,9 +534,8 @@ impl ClusterConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct WidgetInstance {
     pub id: Uuid,
     pub kind: WidgetKind,
@@ -614,7 +553,6 @@ pub struct WidgetInstance {
     #[serde(default)]
     pub glass_override_engine: Option<GlassEngine>,
     #[serde(default)]
-    #[ts(type = "Record<string, unknown>")]
     pub settings: serde_json::Value,
     #[serde(default)]
     pub cluster: Option<ClusterConfig>,
@@ -632,7 +570,7 @@ impl WidgetInstance {
     }
 
     pub fn window_label(&self) -> String {
-        format!("w-{}", self.id)
+        format!("{WIDGET_LABEL_PREFIX}{}", self.id)
     }
 
     pub fn apply_patch(&mut self, patch: WidgetPatch) -> Result<(), AppError> {
@@ -670,9 +608,8 @@ impl WidgetInstance {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", default)]
-#[ts(export, export_to = "../../src/shared/bindings/", optional_fields)]
 pub struct WidgetPatch {
     pub size: Option<WidgetSize>,
     pub scale: Option<f32>,
@@ -682,23 +619,21 @@ pub struct WidgetPatch {
     pub theme_override: PatchValue<ThemeId>,
     pub glass_override: PatchValue<f32>,
     pub glass_override_engine: PatchValue<GlassEngine>,
-    #[ts(optional, type = "Record<string, unknown>")]
+    #[specta(optional)]
     pub settings: Option<serde_json::Value>,
     pub cluster: PatchValue<ClusterConfig>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum WallpaperKind {
     Shader,
     Photo,
     Video,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum WallpaperMood {
     Dark,
     Nature,
@@ -708,9 +643,8 @@ pub enum WallpaperMood {
     Light,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum WallpaperFit {
     #[default]
     Fill,
@@ -720,9 +654,8 @@ pub enum WallpaperFit {
     Span,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum WallpaperResolution {
     #[default]
     Native,
@@ -745,9 +678,8 @@ fn default_true() -> bool {
     true
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", default)]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct WallpaperEngineSettings {
     #[serde(default = "default_wp_fps")]
     pub fps_cap: u32,
@@ -779,9 +711,8 @@ impl Default for WallpaperEngineSettings {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", default)]
-#[ts(export, export_to = "../../src/shared/bindings/", optional_fields)]
 pub struct WallpaperEngineSettingsPatch {
     pub fps_cap: Option<u32>,
     pub resolution: Option<WallpaperResolution>,
@@ -818,9 +749,8 @@ impl WallpaperEngineSettings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct MonitorWallpaper {
     pub wallpaper_id: String,
     #[serde(default)]
@@ -860,9 +790,8 @@ impl MonitorWallpaper {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", default)]
-#[ts(export, export_to = "../../src/shared/bindings/", optional_fields)]
 pub struct MonitorWallpaperPatch {
     pub fit: Option<WallpaperFit>,
     pub speed: Option<f32>,
@@ -870,9 +799,8 @@ pub struct MonitorWallpaperPatch {
     pub muted: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct CustomWallpaper {
     pub id: String,
     pub title: String,
@@ -885,9 +813,8 @@ pub struct CustomWallpaper {
     pub added_at: i64,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", default)]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct WallpaperConfig {
     #[serde(default)]
     pub engine: WallpaperEngineSettings,
@@ -897,9 +824,20 @@ pub struct WallpaperConfig {
     pub custom_items: Vec<CustomWallpaper>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+/// Målrettet config-event til ét widget-vindue (`widget://config`): kun de
+/// dele af configen en widget bruger — dens egen instans, delt appearance,
+/// vejr-lokationer og sprog. Sendes kun når noget af det faktisk ændrede sig.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
+pub struct WidgetConfigChanged {
+    pub instance: WidgetInstance,
+    pub appearance: Appearance,
+    pub locations: Vec<Location>,
+    pub language: Language,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub struct Config {
     pub version: u32,
     pub general: General,

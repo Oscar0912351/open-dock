@@ -1,8 +1,8 @@
 import type { ClusterModuleRenderProps } from "../../cluster/clusterModuleShared";
 import { Hourglass } from "@phosphor-icons/react";
 import { memo, useEffect, useMemo, useState, type MouseEvent } from "react";
-import type { ClusterModule } from "../../../shared/bindings/ClusterModule";
-import type { TimerListSnapshot } from "../../../shared/bindings/TimerListSnapshot";
+import type { ClusterModule } from "../../../shared/bindings";
+import type { TimerListSnapshot } from "../../../shared/bindings";
 import { t, useLocale } from "../../../shared/i18n";
 import { ipc } from "../../../shared/ipc";
 import { errorMessage } from "../../../shared/logging";
@@ -21,6 +21,7 @@ const TimerClusterMod = memo(function TimerClusterMod({
   editMode,
   preview,
   snapshot,
+  snapshotAt,
   nowMs,
   onModuleFocus,
   onToggleExpand,
@@ -31,6 +32,7 @@ const TimerClusterMod = memo(function TimerClusterMod({
   editMode: boolean;
   preview?: boolean;
   snapshot: TimerListSnapshot | null;
+  snapshotAt: number;
   nowMs: number;
   onModuleFocus?: (moduleId: string, focused: boolean) => void;
   onToggleExpand: (id: string) => void;
@@ -140,6 +142,7 @@ const TimerClusterMod = memo(function TimerClusterMod({
                 timerId={mod.id}
                 item={item}
                 nowMs={nowMs}
+                snapshotAt={snapshotAt}
                 size="c"
                 interactive={interactive}
               />
@@ -170,8 +173,8 @@ const TimerClusterMod = memo(function TimerClusterMod({
 });
 
 export function TimerClusterModule({ mod, mode, shared, onToggleExpand }: ClusterModuleRenderProps) {
-  const snapshot = shared.timerSnapshots?.get(mod.id) ?? null;
-  const nowMs = useTimerNow(snapshot);
+  const entry = shared.timerSnapshots?.get(mod.id) ?? null;
+  const nowMs = useTimerNow(entry?.snapshot ?? null, entry?.at ?? 0);
   return (
     <TimerClusterMod
       mod={mod}
@@ -179,7 +182,8 @@ export function TimerClusterModule({ mod, mode, shared, onToggleExpand }: Cluste
       widgetId={shared.widgetId}
       editMode={shared.editMode}
       preview={shared.preview}
-      snapshot={snapshot}
+      snapshot={entry?.snapshot ?? null}
+      snapshotAt={entry?.at ?? 0}
       nowMs={nowMs}
       onModuleFocus={shared.onModuleFocus}
       onToggleExpand={onToggleExpand}

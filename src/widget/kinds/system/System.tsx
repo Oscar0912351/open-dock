@@ -1,9 +1,9 @@
 import { ArrowDown, ArrowUp, Cpu, GraphicsCard, HardDrives, Memory } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
-import type { SystemCaps } from "../../../shared/bindings/SystemCaps";
-import type { SystemSample } from "../../../shared/bindings/SystemSample";
-import type { ThemeId } from "../../../shared/bindings/ThemeId";
-import type { WidgetSize } from "../../../shared/bindings/WidgetSize";
+import type { SystemCaps } from "../../../shared/bindings";
+import type { SystemSample } from "../../../shared/bindings";
+import type { ThemeId } from "../../../shared/bindings";
+import type { WidgetSize } from "../../../shared/bindings";
 import {
   formatBytes,
   formatFrequencyGhz,
@@ -18,46 +18,9 @@ import { reportFailure } from "../../../shared/logging";
 import { Skeleton, StateError } from "../../components/States";
 import { Ring, type MetricTone } from "./Ring";
 import { Sparkline } from "./Sparkline";
+import { VALID_METRICS, type SystemMetric, type SystemSettings } from "./settings";
 import { useSystemHistory } from "./useSystemHistory";
 import "./system.css";
-
-export type SystemMetric = "cpu" | "mem" | "gpu" | "vram" | "net" | "disk";
-
-export interface SystemSettings {
-  metrics: SystemMetric[];
-  primary: SystemMetric;
-  showTemps: boolean;
-  unitsBits: boolean;
-}
-
-export const defaultSystemSettings: SystemSettings = {
-  metrics: ["cpu", "mem", "gpu"],
-  primary: "cpu",
-  showTemps: true,
-  unitsBits: false,
-};
-
-const VALID_METRICS: readonly SystemMetric[] = ["cpu", "mem", "gpu", "vram", "net", "disk"];
-
-export function resolveSystemSettings(raw: Record<string, unknown> | undefined): SystemSettings {
-  if (!raw) return defaultSystemSettings;
-  const metrics = Array.isArray(raw.metrics)
-    ? raw.metrics.filter(
-        (item): item is SystemMetric =>
-          typeof item === "string" && (VALID_METRICS as readonly string[]).includes(item),
-      )
-    : [];
-  const primary =
-    typeof raw.primary === "string" && (VALID_METRICS as readonly string[]).includes(raw.primary)
-      ? (raw.primary as SystemMetric)
-      : defaultSystemSettings.primary;
-  return {
-    metrics: metrics.length > 0 ? metrics : defaultSystemSettings.metrics,
-    primary,
-    showTemps: raw.showTemps === undefined ? true : Boolean(raw.showTemps),
-    unitsBits: Boolean(raw.unitsBits),
-  };
-}
 
 interface MetricDisplay {
   key: SystemMetric;

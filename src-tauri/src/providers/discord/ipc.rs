@@ -165,12 +165,14 @@ pub fn encode_frame(opcode: u32, payload: &Value) -> Result<Vec<u8>, String> {
 
 pub fn read_frame_from_reader<R: Read>(reader: &mut R) -> Result<(u32, Value), PipeError> {
     let mut header = [0u8; 8];
-    reader.read_exact(&mut header).map_err(|err| match err.kind() {
-        io::ErrorKind::UnexpectedEof | io::ErrorKind::BrokenPipe => {
-            PipeError::Broken("Discord lukkede IPC-forbindelsen".into())
-        }
-        _ => PipeError::Broken(format!("Kunne ikke læse IPC-header: {err}")),
-    })?;
+    reader
+        .read_exact(&mut header)
+        .map_err(|err| match err.kind() {
+            io::ErrorKind::UnexpectedEof | io::ErrorKind::BrokenPipe => {
+                PipeError::Broken("Discord lukkede IPC-forbindelsen".into())
+            }
+            _ => PipeError::Broken(format!("Kunne ikke læse IPC-header: {err}")),
+        })?;
     let opcode = u32::from_le_bytes([header[0], header[1], header[2], header[3]]);
     let len = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
     if len > MAX_FRAME_LEN {
@@ -259,7 +261,9 @@ impl DiscordIpcPipe {
             let handle = HANDLE(self.file.as_raw_handle() as _);
             let res = unsafe { PeekNamedPipe(handle, None, 0, None, Some(&mut avail), None) };
             if let Err(err) = res {
-                return Err(PipeError::Broken(format!("Discord IPC pipe afbrudt: {err}")));
+                return Err(PipeError::Broken(format!(
+                    "Discord IPC pipe afbrudt: {err}"
+                )));
             }
             if avail < 8 {
                 return Ok(None);
@@ -296,18 +300,12 @@ impl DiscordIpcPipe {
         }
     }
 
-    pub fn wait_for_nonce(
-        &mut self,
-        nonce: &str,
-        timeout: Duration,
-    ) -> Result<Value, PipeError> {
+    pub fn wait_for_nonce(&mut self, nonce: &str, timeout: Duration) -> Result<Value, PipeError> {
         let deadline = Instant::now() + timeout;
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                return Err(PipeError::Broken(
-                    "Discord svarede ikke i tide".into(),
-                ));
+                return Err(PipeError::Broken("Discord svarede ikke i tide".into()));
             }
             let (_, val) = self.read_frame_timeout(remaining)?;
             if val.get("nonce").and_then(|v| v.as_str()) == Some(nonce) {
@@ -620,8 +618,8 @@ pub async fn fetch_central_rpc_config(base_url: &str) -> Result<(String, String)
     }
     let client_id = non_empty_str(inner.get("clientId"))
         .ok_or_else(|| "OSSI Central returnerede intet Discord Client ID".to_string())?;
-    let redirect_uri = non_empty_str(inner.get("redirectUri"))
-        .unwrap_or_else(|| "http://127.0.0.1".to_string());
+    let redirect_uri =
+        non_empty_str(inner.get("redirectUri")).unwrap_or_else(|| "http://127.0.0.1".to_string());
     Ok((client_id, redirect_uri))
 }
 
@@ -651,7 +649,10 @@ async fn post_central_token(base_url: &str, body: Value) -> Result<TokenResponse
         .map_err(|err| format!("Ugyldigt token-format fra OSSI Central: {err}"))
 }
 
-pub async fn exchange_code_via_central(base_url: &str, code: &str) -> Result<TokenResponse, String> {
+pub async fn exchange_code_via_central(
+    base_url: &str,
+    code: &str,
+) -> Result<TokenResponse, String> {
     post_central_token(
         base_url,
         json!({
@@ -681,7 +682,9 @@ fn format_central_error(status: u16, body: &str) -> String {
         return "OSSI Central har ikke aktiveret Discord RPC-forbindelse endnu".into();
     }
     if let Ok(val) = serde_json::from_str::<Value>(body) {
-        if let Some(msg) = non_empty_str(val.get("error")).or_else(|| non_empty_str(val.get("message"))) {
+        if let Some(msg) =
+            non_empty_str(val.get("error")).or_else(|| non_empty_str(val.get("message")))
+        {
             return msg;
         }
     }
@@ -731,10 +734,7 @@ pub fn parse_voice_state_entry(
         || flag(vs, "self_mute")
         || flag(vs, "mute")
         || flag(vs, "suppress")
-        || entry
-            .get("mute")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false);
+        || entry.get("mute").and_then(|v| v.as_bool()).unwrap_or(false);
     let is_self = self_user_id.is_some_and(|sid| sid == id);
     let session_id = vs.and_then(|o| non_empty_str(o.get("session_id")));
 
@@ -751,10 +751,7 @@ pub fn parse_voice_state_entry(
     })
 }
 
-pub fn parse_voice_channel(
-    data: &Value,
-    self_user_id: Option<&str>,
-) -> Option<ParsedVoiceChannel> {
+pub fn parse_voice_channel(data: &Value, self_user_id: Option<&str>) -> Option<ParsedVoiceChannel> {
     if data.is_null() {
         return None;
     }
@@ -881,7 +878,10 @@ mod tests {
         assert!(ch.participants[0].muted);
         assert!(!ch.participants[0].deafened);
         assert!(!ch.participants[0].is_self);
-        assert_eq!(ch.participants[0].session_id.as_deref(), Some("sess-friend"));
+        assert_eq!(
+            ch.participants[0].session_id.as_deref(),
+            Some("sess-friend")
+        );
 
         assert_eq!(ch.participants[1].display_name, "Oscar");
         assert!(!ch.participants[1].muted);

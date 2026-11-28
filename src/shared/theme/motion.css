@@ -221,6 +221,19 @@
   transform: scaleY(var(--h, .35));
 }
 
+/* Live-niveauer må aldrig bevæge sig når motion er reduceret: samme
+   statiske højde som fallback-søjlerne. */
+.motion-calm .eq.is-live i,
+.motion-off .eq.is-live i {
+  transform: scaleY(var(--h, .35)) !important;
+  transition: none !important;
+}
+.motion-calm .dc-speak-bars.is-live > i,
+.motion-off .dc-speak-bars.is-live > i {
+  transform: none !important;
+  transition: none !important;
+}
+
 .motion-off *, .motion-off *::before, .motion-off *::after {
   animation: none !important;
   transition: none !important;
@@ -241,6 +254,12 @@
   *, *::before, *::after {
     animation: none !important;
     transition: none !important;
+  }
+  .eq.is-live i {
+    transform: scaleY(var(--h, .35)) !important;
+  }
+  .dc-speak-bars.is-live > i {
+    transform: none !important;
   }
   .prog > i,
   .c-media-prog-edge > i {

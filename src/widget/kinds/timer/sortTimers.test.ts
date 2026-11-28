@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { TimerItem } from "../../../shared/bindings/TimerItem";
+import type { TimerItem } from "../../../shared/bindings";
 import { sortTimers } from "./sortTimers";
 
 let seq = 0;

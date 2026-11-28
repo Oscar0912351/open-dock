@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ClusterConfig } from "../../shared/bindings/ClusterConfig";
-import type { MotionPreset } from "../../shared/bindings/MotionPreset";
+import type { ClusterConfig } from "../../shared/bindings";
+import type { MotionPreset } from "../../shared/bindings";
 import { ipc } from "../../shared/ipc";
 import { fireIpc, reportFailure } from "../../shared/logging";
 

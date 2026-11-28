@@ -5,8 +5,9 @@ use std::{
     },
     time::Duration,
 };
+use tauri_specta::Event as _;
 
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use tokio::sync::Notify;
 use windows::Win32::{
     Foundation::{HWND, RECT},
@@ -136,7 +137,9 @@ pub fn start(app: AppHandle) {
 
             if is_fullscreen != last_fullscreen {
                 last_fullscreen = is_fullscreen;
-                state.fullscreen_active.store(is_fullscreen, Ordering::Release);
+                state
+                    .fullscreen_active
+                    .store(is_fullscreen, Ordering::Release);
                 crate::wallpaper::notify_pause_changed(&app);
             }
 
@@ -164,10 +167,7 @@ fn shell_reports_fullscreen() -> bool {
         // Bemærk: QUNS_BUSY udelades bevidst — Windows returnerer QUNS_BUSY ved
         // proceslinje-pil (^), Start-menu og system-popups. Borderless-fuldskærm
         // fanges i stedet præcist af `foreground_is_borderless_fullscreen()`.
-        Ok(state) => matches!(
-            state,
-            QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE
-        ),
+        Ok(state) => matches!(state, QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE),
         Err(error) => {
             log::warn!("SHQueryUserNotificationState fejlede: {error}");
             false
@@ -209,11 +209,14 @@ pub fn recompute_pause(app: &AppHandle) {
 
     if changed {
         if payload.paused {
-            log::info!("Pause aktiveret ({:?}); providers sættes på pause", payload.reason);
+            log::info!(
+                "Pause aktiveret ({:?}); providers sættes på pause",
+                payload.reason
+            );
         } else {
             log::info!("Pause afsluttet; providers genoptager");
         }
-        if let Err(error) = app.emit("app://paused", &payload) {
+        if let Err(error) = crate::events::AppPausedEvent(payload.clone()).emit(app) {
             log::error!("Kunne ikke sende app://paused: {error}");
         }
         crate::wallpaper::notify_pause_changed(app);

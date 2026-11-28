@@ -10,6 +10,7 @@ use crate::{
 };
 
 #[tauri::command]
+#[specta::specta]
 pub async fn edit_set(app: AppHandle, on: bool) -> Result<(), AppError> {
     let result = drag::set_edit_mode(&app, on);
     if let Err(error) = &result {
@@ -19,6 +20,7 @@ pub async fn edit_set(app: AppHandle, on: bool) -> Result<(), AppError> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn edit_begin_drag(app: AppHandle, id: Uuid) -> Result<(), AppError> {
     let result = drag::begin_drag(&app, id);
     if let Err(error) = &result {
@@ -28,6 +30,7 @@ pub fn edit_begin_drag(app: AppHandle, id: Uuid) -> Result<(), AppError> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn edit_long_press_drag(app: AppHandle, id: Uuid) -> Result<(), AppError> {
     let result = drag::enter_and_begin_drag(&app, id);
     if let Err(error) = &result {
@@ -37,6 +40,7 @@ pub async fn edit_long_press_drag(app: AppHandle, id: Uuid) -> Result<(), AppErr
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn edit_nudge(app: AppHandle, id: Uuid, dx: f64, dy: f64) -> Result<(), AppError> {
     let result = drag::nudge(&app, id, dx, dy);
     if let Err(error) = &result {
@@ -46,6 +50,7 @@ pub fn edit_nudge(app: AppHandle, id: Uuid, dx: f64, dy: f64) -> Result<(), AppE
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn edit_cycle_size(app: AppHandle, id: Uuid) -> Result<WidgetInstance, AppError> {
     let state = app.state::<AppState>();
     let updated = state.config.mutate(|cfg| {
@@ -63,10 +68,7 @@ pub fn edit_cycle_size(app: AppHandle, id: Uuid) -> Result<WidgetInstance, AppEr
             }
         } else {
             let allowed = target.kind.allowed_sizes();
-            let pos = allowed
-                .iter()
-                .position(|&s| s == target.size)
-                .unwrap_or(0);
+            let pos = allowed.iter().position(|&s| s == target.size).unwrap_or(0);
             target.size = allowed[(pos + 1) % allowed.len()];
         }
 

@@ -16,12 +16,12 @@ import {
 } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { Appearance } from "../../shared/bindings/Appearance";
-import type { AutoRule } from "../../shared/bindings/AutoRule";
-import type { ClusterConfig } from "../../shared/bindings/ClusterConfig";
-import type { ClusterModule } from "../../shared/bindings/ClusterModule";
-import type { WidgetSize } from "../../shared/bindings/WidgetSize";
-import type { Location } from "../../shared/bindings/Location";
+import type { Appearance } from "../../shared/bindings";
+import type { AutoRule } from "../../shared/bindings";
+import type { ClusterConfig } from "../../shared/bindings";
+import type { ClusterModule } from "../../shared/bindings";
+import type { WidgetSize } from "../../shared/bindings";
+import type { Location } from "../../shared/bindings";
 import { t } from "../../shared/i18n";
 import { ipc, toAssetUrl } from "../../shared/ipc";
 import { reportFailure } from "../../shared/logging";
@@ -245,7 +245,9 @@ function seedFromPreset(presetId: "allInOne" | "miniTrio" | "pillBar"): {
 
 export function Gallery() {
   useControlStore((s) => s.locale);
-  const config = useControlStore((s) => s.config);
+  const widgets = useControlStore((s) => s.config?.widgets);
+  const appearance = useControlStore((s) => s.config?.appearance);
+  const locations = useControlStore((s) => s.config?.weather.locations);
   const monitors = useControlStore((s) => s.monitors);
   const setRoute = useControlStore((s) => s.setRoute);
   const pushToast = useControlStore((s) => s.pushToast);
@@ -304,7 +306,7 @@ export function Gallery() {
   const widgetKinds = (Object.keys(WIDGET_REGISTRY) as FreeWidgetKind[]).filter(
     (kind) => activeFilter.cats === null || activeFilter.cats.includes(KIND_CATEGORY[kind]),
   );
-  if (!config) return null;
+  if (!widgets || !appearance || !locations) return null;
 
   const openCustomizeDialog = (params: Omit<CustomDialogSeed, "seq">) => {
     dialogSeqRef.current += 1;
@@ -369,7 +371,7 @@ export function Gallery() {
 
   // "Nuværende" shows and edits the cluster the user actually runs; falls back to "Din egen" if none.
   const ownWidget =
-    config.widgets.find((w) => w.kind === "cluster" && w.cluster) ?? null;
+    widgets.find((w) => w.kind === "cluster" && w.cluster) ?? null;
   const ownCluster = ownWidget?.cluster ?? null;
   const ownSeed = ownCluster
     ? {
@@ -407,9 +409,9 @@ export function Gallery() {
           kind="cluster"
           size="m"
           cluster={ownCluster ?? buildCustomCluster("box", ownSeed.selected)}
-          appearance={config.appearance}
+          appearance={appearance}
           monitors={monitors}
-          locations={config.weather.locations}
+          locations={locations}
           maxWidth={256}
           maxHeight={184}
           previewShowAll
@@ -507,9 +509,9 @@ export function Gallery() {
                           kind="cluster"
                           size="m"
                           cluster={box}
-                          appearance={config.appearance}
+                          appearance={appearance}
                           monitors={monitors}
-                          locations={config.weather.locations}
+                          locations={locations}
                           maxWidth={256}
                           maxHeight={boxes.length > 1 ? 58 : 184}
                           interactive
@@ -588,9 +590,9 @@ export function Gallery() {
                       id={`preview-w-${kind}`}
                       kind={kind}
                       size={size}
-                      appearance={config.appearance}
+                      appearance={appearance}
                       monitors={monitors}
-                      locations={config.weather.locations}
+                      locations={locations}
                       maxWidth={240}
                       maxHeight={170}
                       interactive
@@ -641,8 +643,8 @@ export function Gallery() {
           seed={customSeed}
           open
           monitors={monitors}
-          locations={config.weather.locations}
-          appearance={config.appearance}
+          locations={locations}
+          appearance={appearance}
           plateUrl={plateUrl}
           onClose={() => setCustomSeed(null)}
           onAdd={(cluster, mon) => void handleAddCustom(cluster, mon)}

@@ -101,17 +101,56 @@ impl Default for WidgetGeometry {
     fn default() -> Self {
         Self {
             sizes: SizeTable {
-                pill: SizeSpec { width: 204.0, height: 48.0, padding_x: 12.0, padding_y: 8.0 },
-                s: SizeSpec { width: 132.0, height: 132.0, padding_x: 14.0, padding_y: 14.0 },
-                m: SizeSpec { width: 276.0, height: 132.0, padding_x: 14.0, padding_y: 14.0 },
-                l: SizeSpec { width: 276.0, height: 276.0, padding_x: 16.0, padding_y: 16.0 },
+                pill: SizeSpec {
+                    width: 204.0,
+                    height: 48.0,
+                    padding_x: 12.0,
+                    padding_y: 8.0,
+                },
+                s: SizeSpec {
+                    width: 132.0,
+                    height: 132.0,
+                    padding_x: 14.0,
+                    padding_y: 14.0,
+                },
+                m: SizeSpec {
+                    width: 276.0,
+                    height: 132.0,
+                    padding_x: 14.0,
+                    padding_y: 14.0,
+                },
+                l: SizeSpec {
+                    width: 276.0,
+                    height: 276.0,
+                    padding_x: 16.0,
+                    padding_y: 16.0,
+                },
             },
             radii: RadiusTable {
-                soft: SizeRadii { pill: 8.0, s: 10.0, m: 10.0, l: 12.0 },
-                round: SizeRadii { pill: 14.0, s: 22.0, m: 22.0, l: 26.0 },
-                extra: SizeRadii { pill: 24.0, s: 36.0, m: 36.0, l: 42.0 },
+                soft: SizeRadii {
+                    pill: 8.0,
+                    s: 10.0,
+                    m: 10.0,
+                    l: 12.0,
+                },
+                round: SizeRadii {
+                    pill: 14.0,
+                    s: 22.0,
+                    m: 22.0,
+                    l: 26.0,
+                },
+                extra: SizeRadii {
+                    pill: 24.0,
+                    s: 36.0,
+                    m: 36.0,
+                    l: 42.0,
+                },
             },
-            cluster_radii: ClusterRadii { soft: 10.0, round: 22.0, extra: 34.0 },
+            cluster_radii: ClusterRadii {
+                soft: 10.0,
+                round: 22.0,
+                extra: 34.0,
+            },
             laerk_radius_multiplier: 0.72,
             squircle_multiplier: 1.5,
         }
@@ -154,15 +193,24 @@ mod tests {
         assert_eq!(widget_base_size(WidgetSize::S), (132.0, 132.0));
         assert_eq!(widget_base_size(WidgetSize::M), (276.0, 132.0));
         assert_eq!(widget_base_size(WidgetSize::L), (276.0, 276.0));
-        assert_eq!(widget_radius_base(RadiusPreset::Soft, WidgetSize::Pill), 8.0);
+        assert_eq!(
+            widget_radius_base(RadiusPreset::Soft, WidgetSize::Pill),
+            8.0
+        );
         assert_eq!(widget_radius_base(RadiusPreset::Soft, WidgetSize::S), 10.0);
         assert_eq!(widget_radius_base(RadiusPreset::Soft, WidgetSize::M), 10.0);
         assert_eq!(widget_radius_base(RadiusPreset::Soft, WidgetSize::L), 12.0);
-        assert_eq!(widget_radius_base(RadiusPreset::Round, WidgetSize::Pill), 14.0);
+        assert_eq!(
+            widget_radius_base(RadiusPreset::Round, WidgetSize::Pill),
+            14.0
+        );
         assert_eq!(widget_radius_base(RadiusPreset::Round, WidgetSize::S), 22.0);
         assert_eq!(widget_radius_base(RadiusPreset::Round, WidgetSize::M), 22.0);
         assert_eq!(widget_radius_base(RadiusPreset::Round, WidgetSize::L), 26.0);
-        assert_eq!(widget_radius_base(RadiusPreset::Extra, WidgetSize::Pill), 24.0);
+        assert_eq!(
+            widget_radius_base(RadiusPreset::Extra, WidgetSize::Pill),
+            24.0
+        );
         assert_eq!(widget_radius_base(RadiusPreset::Extra, WidgetSize::S), 36.0);
         assert_eq!(widget_radius_base(RadiusPreset::Extra, WidgetSize::M), 36.0);
         assert_eq!(widget_radius_base(RadiusPreset::Extra, WidgetSize::L), 42.0);

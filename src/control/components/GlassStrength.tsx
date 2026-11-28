@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
-import type { GlassEngine } from "../../shared/bindings/GlassEngine";
-import type { ThemeId } from "../../shared/bindings/ThemeId";
+import type { GlassEngine } from "../../shared/bindings";
+import type { ThemeId } from "../../shared/bindings";
 import { t } from "../../shared/i18n";
 
 export function glassToPct(gs: number): number {

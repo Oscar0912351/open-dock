@@ -42,6 +42,14 @@
 .widget-root.is-preview .eq i {
   transform: scaleY(var(--h, 0.35));
 }
+.widget-root.is-preview .eq.is-live i {
+  transform: scaleY(var(--h, .35)) !important;
+  transition: none;
+}
+.widget-root.is-preview .dc-speak-bars.is-live > i {
+  transform: none !important;
+  transition: none;
+}
 @supports (corner-shape: squircle) {
   .widget { corner-shape: squircle; border-radius: calc(var(--r-widget) * var(--squircle-mult)); }
   .widget::before { corner-shape: squircle; }
@@ -121,6 +129,12 @@
   opacity: 0;
   pointer-events: none;
   transition: opacity 420ms var(--e-soft);
+}
+/* Spil-overlay-peek: hurtigere fade (180 ms) så widgetten ikke står i vejen
+   for spillet længere end nødvendigt. Slår ikke igennem når motion er slået
+   fra — .motion-off / prefers-reduced-motion bruger transition:none !important. */
+.widget-root.is-hidden-idle.is-overlay-peek {
+  transition-duration: 180ms;
 }
 .glass-plate {
   position: absolute;

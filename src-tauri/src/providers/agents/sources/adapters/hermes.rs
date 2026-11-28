@@ -232,28 +232,24 @@ fn scan_hermes_db(
         } else if role == "assistant" && has_tool_calls == 0 {
             (AgentStatus::Ready, Some("Klar til svar".to_string()))
         } else if mid_turn && allow_working && age <= WORKING_TIMEOUT_MS {
-            let d = non_empty_trimmed(&row.last_activity_desc)
-                .unwrap_or_else(|| "Tænker…".to_string());
+            let d =
+                non_empty_trimmed(&row.last_activity_desc).unwrap_or_else(|| "Tænker…".to_string());
             (AgentStatus::Working, Some(d))
         } else {
             (AgentStatus::Idle, None)
         };
 
-        let profile = non_empty_trimmed(&row.profile)
-            .unwrap_or_else(|| profile_label.to_string());
+        let profile = non_empty_trimmed(&row.profile).unwrap_or_else(|| profile_label.to_string());
         let project = non_empty_trimmed(&row.cwd)
             .as_deref()
             .and_then(project_from_path_str)
-            .or_else(|| {
-                (profile != "default" && !profile.is_empty()).then_some(profile.clone())
-            });
+            .or_else(|| (profile != "default" && !profile.is_empty()).then_some(profile.clone()));
 
         out.push(AgentSession {
             id: format!("hermes:{profile}:{id}", id = row.id),
             agent: "hermes".to_string(),
             agent_label: "Hermes".to_string(),
-            title: non_empty_trimmed(&row.title)
-                .or_else(|| non_empty_trimmed(&row.display_name)),
+            title: non_empty_trimmed(&row.title).or_else(|| non_empty_trimmed(&row.display_name)),
             project,
             status,
             last_active_ms,

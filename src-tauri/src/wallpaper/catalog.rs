@@ -1,11 +1,10 @@
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 use crate::config::schema::{Language, ThemeId, WallpaperKind, WallpaperMood};
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct WallpaperItem {
     pub id: String,
     pub title: String,
@@ -48,19 +47,21 @@ pub struct CuratedPhotoSpec {
     pub estimated_luma: f32,
 }
 
-pub const BUILTIN_SHADERS: &[BuiltinShaderSpec] = &[
-    BuiltinShaderSpec {
-        id: "scene-amber-dunes",
-        title_da: "Ravklitter",
-        title_en: "Amber Dunes",
-        sub_da: "Skulpturelle sandklitter badet i varmt morgenlys",
-        sub_en: "Sculpted desert sand dunes in warm directional morning light",
-        moods: &[WallpaperMood::Warm, WallpaperMood::Minimal, WallpaperMood::Light],
-        recommended_theme: ThemeId::Laerk,
-        accent_hex: "#E3A14F",
-        estimated_luma: 0.58,
-    },
-];
+pub const BUILTIN_SHADERS: &[BuiltinShaderSpec] = &[BuiltinShaderSpec {
+    id: "scene-amber-dunes",
+    title_da: "Ravklitter",
+    title_en: "Amber Dunes",
+    sub_da: "Skulpturelle sandklitter badet i varmt morgenlys",
+    sub_en: "Sculpted desert sand dunes in warm directional morning light",
+    moods: &[
+        WallpaperMood::Warm,
+        WallpaperMood::Minimal,
+        WallpaperMood::Light,
+    ],
+    recommended_theme: ThemeId::Laerk,
+    accent_hex: "#E3A14F",
+    estimated_luma: 0.58,
+}];
 
 pub const CURATED_PHOTOS: &[CuratedPhotoSpec] = &[
     CuratedPhotoSpec {
@@ -70,12 +71,15 @@ pub const CURATED_PHOTOS: &[CuratedPhotoSpec] = &[
         sub_da: "Dyb nordisk havoverflade i dæmpet lys",
         sub_en: "Minimal dark ocean surface under muted light",
         base_url: "https://images.unsplash.com/photo-1518837695005-2083093ee35b",
-        moods: &[WallpaperMood::Dark, WallpaperMood::Minimal, WallpaperMood::Nature],
+        moods: &[
+            WallpaperMood::Dark,
+            WallpaperMood::Minimal,
+            WallpaperMood::Nature,
+        ],
         recommended_theme: ThemeId::Aurora,
         accent_hex: "#8CCBFF",
         estimated_luma: 0.28,
     },
-
     CuratedPhotoSpec {
         id: "photo-golden-dunes",
         title_da: "Gyldne Klitter",
@@ -83,12 +87,15 @@ pub const CURATED_PHOTOS: &[CuratedPhotoSpec] = &[
         sub_da: "Minimalistisk ørkenhorisont med varme toner",
         sub_en: "Clean minimalist sand dunes with warm tones",
         base_url: "https://images.unsplash.com/photo-1542401886-65d6c61db217",
-        moods: &[WallpaperMood::Warm, WallpaperMood::Minimal, WallpaperMood::Light],
+        moods: &[
+            WallpaperMood::Warm,
+            WallpaperMood::Minimal,
+            WallpaperMood::Light,
+        ],
         recommended_theme: ThemeId::Laerk,
         accent_hex: "#F6B733",
         estimated_luma: 0.68,
     },
-
     CuratedPhotoSpec {
         id: "photo-deep-space",
         title_da: "Nattehimmel (OLED)",
@@ -120,7 +127,11 @@ pub const CURATED_PHOTOS: &[CuratedPhotoSpec] = &[
         sub_da: "Rene lyse facader og bløde dagslysskygger",
         sub_en: "Clean white facades with soft architectural shadows",
         base_url: "https://images.unsplash.com/photo-1591192536912-24ebd86c82d3",
-        moods: &[WallpaperMood::Light, WallpaperMood::Minimal, WallpaperMood::Architecture],
+        moods: &[
+            WallpaperMood::Light,
+            WallpaperMood::Minimal,
+            WallpaperMood::Architecture,
+        ],
         recommended_theme: ThemeId::Laerk,
         accent_hex: "#F6B733",
         estimated_luma: 0.78,
@@ -215,14 +226,20 @@ pub fn photo_full_url(spec: &CuratedPhotoSpec) -> String {
     format!("{}?auto=format&w=3840&q=95", spec.base_url)
 }
 
-pub fn localized_shader_text(spec: &BuiltinShaderSpec, lang: Language) -> (&'static str, &'static str) {
+pub fn localized_shader_text(
+    spec: &BuiltinShaderSpec,
+    lang: Language,
+) -> (&'static str, &'static str) {
     match lang {
         Language::Da => (spec.title_da, spec.sub_da),
         Language::En => (spec.title_en, spec.sub_en),
     }
 }
 
-pub fn localized_photo_text(spec: &CuratedPhotoSpec, lang: Language) -> (&'static str, &'static str) {
+pub fn localized_photo_text(
+    spec: &CuratedPhotoSpec,
+    lang: Language,
+) -> (&'static str, &'static str) {
     match lang {
         Language::Da => (spec.title_da, spec.sub_da),
         Language::En => (spec.title_en, spec.sub_en),

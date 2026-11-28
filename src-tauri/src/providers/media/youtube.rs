@@ -211,10 +211,7 @@ fn extract_yt_text(node: &serde_json::Value) -> String {
     String::new()
 }
 
-fn collect_video_renderers<'a>(
-    node: &'a serde_json::Value,
-    out: &mut Vec<&'a serde_json::Value>,
-) {
+fn collect_video_renderers<'a>(node: &'a serde_json::Value, out: &mut Vec<&'a serde_json::Value>) {
     if out.len() >= 15 {
         return;
     }

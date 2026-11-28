@@ -1,5 +1,5 @@
 import { useId, type CSSProperties } from "react";
-import type { ThemeId } from "../../../shared/bindings/ThemeId";
+import type { ThemeId } from "../../../shared/bindings";
 import { catmullRomPath, mapPoints, type Point } from "../../../shared/sparkline";
 
 interface SparklineProps {

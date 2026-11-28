@@ -318,8 +318,7 @@ unsafe extern "system" fn on_foreground(
                 zorder::set_show_desktop(true);
                 log::debug!("Vis skrivebord registreret; desktop-widgets er midlertidigt løftet");
             }
-        })
-    {
+        }) {
         Ok(_) => {}
         Err(error) => log::error!("Kunne ikke starte Vis skrivebord-detektion: {error}"),
     }

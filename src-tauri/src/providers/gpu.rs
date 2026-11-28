@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 use windows::{
-    core::{PCWSTR, w},
+    core::{w, PCWSTR},
     Win32::{
         Foundation::ERROR_SUCCESS,
         Graphics::Dxgi::{
@@ -30,9 +30,8 @@ use nvml_wrapper::{enum_wrappers::device::TemperatureSensor, Nvml};
 const NVIDIA_VENDOR_ID: u32 = 0x10de;
 const PDH_CSTATUS_ERROR_MASK: u32 = 0x8000_0000;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct SystemCaps {
     pub gpu: bool,
     pub vram: bool,
@@ -241,7 +240,9 @@ impl HardwareSampler {
             )
         } else {
             log::warn!(target: "provider:system", "PdhOpenQueryW fejlede med kode 0x{open_status:08x}");
-            (None, None, None, None, None, None, None, None, None, None, None, false)
+            (
+                None, None, None, None, None, None, None, None, None, None, None, false,
+            )
         };
 
         let caps = SystemCaps {
@@ -429,8 +430,7 @@ fn add_counter(query: PDH_HQUERY, path: PCWSTR, label: &str) -> Option<PDH_HCOUN
 
 fn sample_scalar_counter(counter: PDH_HCOUNTER) -> Option<f64> {
     let mut value = PDH_FMT_COUNTERVALUE::default();
-    let status =
-        unsafe { PdhGetFormattedCounterValue(counter, PDH_FMT_DOUBLE, None, &mut value) };
+    let status = unsafe { PdhGetFormattedCounterValue(counter, PDH_FMT_DOUBLE, None, &mut value) };
     if status == ERROR_SUCCESS.0 && (value.CStatus & PDH_CSTATUS_ERROR_MASK) == 0 {
         let double_val = unsafe { value.Anonymous.doubleValue };
         if double_val.is_finite() {
@@ -510,7 +510,8 @@ pub fn parse_processor_info_samples(items: &[(String, f64)]) -> (Option<f32>, Ve
             continue;
         }
         if let Some((grp_s, core_s)) = trimmed.split_once(',') {
-            if let (Ok(grp), Ok(core)) = (grp_s.trim().parse::<u32>(), core_s.trim().parse::<u32>()) {
+            if let (Ok(grp), Ok(core)) = (grp_s.trim().parse::<u32>(), core_s.trim().parse::<u32>())
+            {
                 cores.push(((grp, core), clamped));
             }
         }
@@ -554,9 +555,11 @@ pub fn select_luid_metric(
 
 pub fn compute_effective_freq_mhz(base_mhz: Option<u32>, perf_pct: Option<f64>) -> Option<u32> {
     match (base_mhz, perf_pct) {
-        (Some(base), Some(pct)) if base > 0 && pct.is_finite() && pct > 0.0 => {
-            Some(((base as f64) * (pct / 100.0)).round().clamp(100.0, 20_000.0) as u32)
-        }
+        (Some(base), Some(pct)) if base > 0 && pct.is_finite() && pct > 0.0 => Some(
+            ((base as f64) * (pct / 100.0))
+                .round()
+                .clamp(100.0, 20_000.0) as u32,
+        ),
         _ => base_mhz,
     }
 }
@@ -573,7 +576,10 @@ pub fn extract_gpu_luid_and_engine(name: &str) -> Option<(String, String)> {
     let _first_sep = underscore_iter.next();
     if let Some(second_sep) = underscore_iter.next() {
         let split_at = 5 + second_sep;
-        Some((tail[..split_at].to_string(), tail[split_at + 1..].to_string()))
+        Some((
+            tail[..split_at].to_string(),
+            tail[split_at + 1..].to_string(),
+        ))
     } else {
         Some((tail.to_string(), "default".to_string()))
     }
@@ -604,10 +610,7 @@ pub fn aggregate_gpu_engine_usage(
     select_luid_metric(&per_adapter, preferred_luid).map(|v| (v as f32).clamp(0.0, 100.0))
 }
 
-pub fn aggregate_vram_used(
-    items: &[(String, f64)],
-    preferred_luid: Option<&str>,
-) -> Option<u64> {
+pub fn aggregate_vram_used(items: &[(String, f64)], preferred_luid: Option<&str>) -> Option<u64> {
     let mut per_adapter: HashMap<String, f64> = HashMap::new();
     for (instance_name, value) in items {
         if !value.is_finite() || *value < 0.0 {
@@ -727,10 +730,7 @@ mod tests {
     #[test]
     fn extracts_luid_from_pdh_gpu_engine_instance() {
         let name = "pid_9940_luid_0x00000000_0x00010D9A_phys_0_eng_0_engtype_3D";
-        assert_eq!(
-            extract_luid_key(name),
-            Some("luid_0x00000000_0x00010D9A")
-        );
+        assert_eq!(extract_luid_key(name), Some("luid_0x00000000_0x00010D9A"));
         assert_eq!(
             extract_gpu_luid_and_engine(name),
             Some((
@@ -797,9 +797,18 @@ mod tests {
     #[test]
     fn aggregates_vram_used_per_luid_and_selects_preferred() {
         let items = vec![
-            ("luid_0x00000000_0x041510EA_phys_0".to_string(), 600_000_000.0),
-            ("luid_0x00000000_0x041510EA_phys_1".to_string(), 40_000_000.0),
-            ("luid_0x00000000_0x0000E7F0_phys_0".to_string(), 128_000_000.0),
+            (
+                "luid_0x00000000_0x041510EA_phys_0".to_string(),
+                600_000_000.0,
+            ),
+            (
+                "luid_0x00000000_0x041510EA_phys_1".to_string(),
+                40_000_000.0,
+            ),
+            (
+                "luid_0x00000000_0x0000E7F0_phys_0".to_string(),
+                128_000_000.0,
+            ),
         ];
         assert_eq!(
             aggregate_vram_used(&items, Some("luid_0x00000000_0x041510ea")),
@@ -851,7 +860,10 @@ mod tests {
         assert_eq!(super::select_cpu_usage(Some(39.0), None), Some(39.0));
         assert_eq!(super::select_cpu_usage(Some(39.0), Some(80.0)), Some(39.0));
         assert_eq!(super::select_cpu_usage(None, Some(22.5)), Some(22.5));
-        assert_eq!(super::select_cpu_usage(Some(f64::NAN), Some(22.5)), Some(22.5));
+        assert_eq!(
+            super::select_cpu_usage(Some(f64::NAN), Some(22.5)),
+            Some(22.5)
+        );
         assert_eq!(super::select_cpu_usage(Some(-1.0), Some(22.5)), Some(22.5));
         assert_eq!(super::select_cpu_usage(Some(100.4), None), Some(100.0));
         assert_eq!(super::select_cpu_usage(Some(0.0), None), Some(0.0));

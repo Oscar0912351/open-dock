@@ -16,15 +16,15 @@ import {
   type Icon,
 } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { AutoRule } from "../../shared/bindings/AutoRule";
-import type { ClusterConfig } from "../../shared/bindings/ClusterConfig";
-import type { ClusterModule } from "../../shared/bindings/ClusterModule";
-import type { Layer } from "../../shared/bindings/Layer";
-import type { ModuleMode } from "../../shared/bindings/ModuleMode";
-import type { ResizeBehavior } from "../../shared/bindings/ResizeBehavior";
-import type { ThemeId } from "../../shared/bindings/ThemeId";
-import type { VerticalAnchor } from "../../shared/bindings/VerticalAnchor";
-import type { WidgetInstance } from "../../shared/bindings/WidgetInstance";
+import type { AutoRule } from "../../shared/bindings";
+import type { ClusterConfig } from "../../shared/bindings";
+import type { ClusterModule } from "../../shared/bindings";
+import type { Layer } from "../../shared/bindings";
+import type { ModuleMode } from "../../shared/bindings";
+import type { ResizeBehavior } from "../../shared/bindings";
+import type { ThemeId } from "../../shared/bindings";
+import type { VerticalAnchor } from "../../shared/bindings";
+import type { WidgetInstance } from "../../shared/bindings";
 import { t } from "../../shared/i18n";
 import { ipc, toAssetUrl } from "../../shared/ipc";
 import { WIDGET_REGISTRY, type FreeWidgetKind } from "../../widget/registry";
@@ -37,6 +37,7 @@ import { SettingsForm } from "./SettingsForm";
 import { Slider } from "./Slider";
 import { Switch } from "./Switch";
 import { WidgetPreview } from "./WidgetPreview";
+import { runIpc } from "../runIpc";
 
 type ClusterShape = "box" | "pill";
 
@@ -191,7 +192,7 @@ function WidgetEditorDrawer({
     if (scaleTimer.current !== null) window.clearTimeout(scaleTimer.current);
     scaleTimer.current = window.setTimeout(() => {
       scaleTimer.current = null;
-      void ipc.widgetUpdate(instance.id, { scale: pct / 100 });
+      runIpc(ipc.widgetUpdate(instance.id, { scale: pct / 100 }), `widget_update (${instance.id})`);
     }, 60);
   };
 
@@ -200,7 +201,7 @@ function WidgetEditorDrawer({
     if (glassTimer.current !== null) window.clearTimeout(glassTimer.current);
     glassTimer.current = window.setTimeout(() => {
       glassTimer.current = null;
-      void ipc.widgetUpdate(instance.id, { glassOverride: pct / 100 });
+      runIpc(ipc.widgetUpdate(instance.id, { glassOverride: pct / 100 }), `widget_update (${instance.id})`);
     }, 60);
   };
 
@@ -270,7 +271,12 @@ function WidgetEditorDrawer({
             variant="secondary"
             style={{ flex: 1 }}
             onClick={() => {
-              void ipc.widgetDuplicate(instance.id).then((copy) => onSelect(copy.id));
+              runIpc(
+                ipc.widgetDuplicate(instance.id).then((copy) => {
+                  onSelect(copy.id);
+                }),
+                `widget_duplicate (${instance.id})`,
+              );
             }}
           >
             <Copy size={13} aria-hidden="true" />
@@ -281,7 +287,7 @@ function WidgetEditorDrawer({
             style={{ flex: 1 }}
             onClick={() => {
               onClose();
-              void ipc.widgetRemove(instance.id);
+              runIpc(ipc.widgetRemove(instance.id), `widget_remove (${instance.id})`);
             }}
           >
             <Trash size={13} aria-hidden="true" />
@@ -322,7 +328,7 @@ function WidgetEditorDrawer({
         <ClusterQuickEditor
           cluster={instance.cluster}
           onChange={(nextCluster) =>
-            void ipc.widgetUpdate(instance.id, { cluster: nextCluster })
+            runIpc(ipc.widgetUpdate(instance.id, { cluster: nextCluster }), `widget_update (${instance.id})`)
           }
         />
       ) : (
@@ -338,7 +344,7 @@ function WidgetEditorDrawer({
                   value: s,
                   label: t(`size.${s}`),
                 }))}
-                onChange={(size) => void ipc.widgetUpdate(instance.id, { size })}
+                onChange={(size) => runIpc(ipc.widgetUpdate(instance.id, { size }), `widget_update (${instance.id})`)}
               />
             </div>
           )}
@@ -350,9 +356,9 @@ function WidgetEditorDrawer({
                 size={instance.size}
                 settings={instance.settings}
                 onPatch={(patch) =>
-                  void ipc.widgetUpdate(instance.id, {
+                  runIpc(ipc.widgetUpdate(instance.id, {
                     settings: { ...instance.settings, ...patch },
-                  })
+                  }), `widget_update (${instance.id})`)
                 }
               />
             </div>
@@ -396,7 +402,7 @@ function WidgetEditorDrawer({
                 options={layerOptions}
                 value={instance.layer}
                 ariaLabel={t("desktop.layerLabel")}
-                onChange={(layer) => void ipc.widgetUpdate(instance.id, { layer })}
+                onChange={(layer) => runIpc(ipc.widgetUpdate(instance.id, { layer }), `widget_update (${instance.id})`)}
               />
             </div>
 
@@ -407,7 +413,7 @@ function WidgetEditorDrawer({
                   checked={instance.clickThrough}
                   ariaLabel={t("desktop.clickThrough")}
                   onChange={(clickThrough) =>
-                    void ipc.widgetUpdate(instance.id, { clickThrough })
+                    runIpc(ipc.widgetUpdate(instance.id, { clickThrough }), `widget_update (${instance.id})`)
                   }
                 />
               </div>
@@ -421,7 +427,7 @@ function WidgetEditorDrawer({
                   checked={instance.revealOnHover}
                   ariaLabel={t("desktop.revealOnHover")}
                   onChange={(revealOnHover) =>
-                    void ipc.widgetUpdate(instance.id, { revealOnHover })
+                    runIpc(ipc.widgetUpdate(instance.id, { revealOnHover }), `widget_update (${instance.id})`)
                   }
                 />
               </div>
@@ -436,12 +442,12 @@ function WidgetEditorDrawer({
                   value={currentMonitorName}
                   ariaLabel={t("desktop.monitorLabelField")}
                   onChange={(mon) =>
-                    void ipc.widgetMove(
+                    runIpc(ipc.widgetMove(
                       instance.id,
                       mon,
                       instance.placement.x,
                       instance.placement.y,
-                    )
+                    ), `widget_move (${instance.id})`)
                   }
                 />
               </div>
@@ -454,9 +460,9 @@ function WidgetEditorDrawer({
                 value={instance.themeOverride ?? ""}
                 ariaLabel={t("desktop.themeLabel")}
                 onChange={(val) =>
-                  void ipc.widgetUpdate(instance.id, {
+                  runIpc(ipc.widgetUpdate(instance.id, {
                     themeOverride: val ? (val as ThemeId) : null,
-                  })
+                  }), `widget_update (${instance.id})`)
                 }
               />
             </div>
@@ -469,7 +475,7 @@ function WidgetEditorDrawer({
                     type="button"
                     className="cc-link-btn"
                     onClick={() =>
-                      void ipc.widgetUpdate(instance.id, { glassOverride: null })
+                      runIpc(ipc.widgetUpdate(instance.id, { glassOverride: null }), `widget_update (${instance.id})`)
                     }
                   >
                     {t("desktop.reset")}
@@ -491,7 +497,7 @@ function WidgetEditorDrawer({
               <ClusterAdvancedEditor
                 cluster={instance.cluster}
                 onChange={(nextCluster) =>
-                  void ipc.widgetUpdate(instance.id, { cluster: nextCluster })
+                  runIpc(ipc.widgetUpdate(instance.id, { cluster: nextCluster }), `widget_update (${instance.id})`)
                 }
               />
             )}

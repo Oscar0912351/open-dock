@@ -1,11 +1,13 @@
 import { ArrowClockwise, Copy, DownloadSimple, Minus, NotePencil, Square, Warning, X } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
-import type { UpdateStatus } from "../../shared/bindings/UpdateStatus";
+import type { UpdateStatus } from "../../shared/bindings";
 import { t } from "../../shared/i18n";
 import { DockLogo } from "../../shared/icons/DockLogo";
 import { ipc, on, windowControls } from "../../shared/ipc";
 import { reportFailure } from "../../shared/logging";
+import { useTauriEvent } from "../../shared/hooks/useTauriEvent";
 import { useControlStore } from "../store";
+import { runIpc } from "../runIpc";
 
 interface TitleBarProps {
   maximized?: boolean;
@@ -24,6 +26,16 @@ export function TitleBar({
   const [update, setUpdate] = useState<UpdateStatus | null>(null);
   const [updatePct, setUpdatePct] = useState<number | null>(null);
 
+  useTauriEvent(on.updateStatus, (status) => {
+    setUpdate(status);
+    if (status.state !== "downloading") setUpdatePct(null);
+  }, "control listen (update status)");
+  useTauriEvent(on.updateProgress, (p) => {
+    setUpdatePct(
+      p.total > 0 ? Math.min(100, Math.round((p.downloaded / p.total) * 100)) : null,
+    );
+  }, "control listen (update progress)");
+
   useEffect(() => {
     let cancelled = false;
     void ipc
@@ -32,42 +44,8 @@ export function TitleBar({
         if (!cancelled) setUpdate(status);
       })
       .catch((reason: unknown) => reportFailure("update_status", reason));
-
-    let unlistenStatus: (() => void) | null = null;
-    void on
-      .updateStatus((status) => {
-        if (cancelled) return;
-        setUpdate(status);
-        if (status.state !== "downloading") setUpdatePct(null);
-      })
-      .then((fn) => {
-        if (cancelled) {
-          fn();
-        } else {
-          unlistenStatus = fn;
-        }
-      });
-
-    let unlistenProgress: (() => void) | null = null;
-    void on
-      .updateProgress((p) => {
-        if (cancelled) return;
-        setUpdatePct(
-          p.total > 0 ? Math.min(100, Math.round((p.downloaded / p.total) * 100)) : null,
-        );
-      })
-      .then((fn) => {
-        if (cancelled) {
-          fn();
-        } else {
-          unlistenProgress = fn;
-        }
-      });
-
     return () => {
       cancelled = true;
-      unlistenStatus?.();
-      unlistenProgress?.();
     };
   }, []);
 
@@ -106,7 +84,7 @@ export function TitleBar({
               type="button"
               className="cc-titlebar-update is-ready"
               title={t("settings.updateRestartTitle")}
-              onClick={() => void ipc.updateInstall()}
+              onClick={() => runIpc(ipc.updateInstall(), "update_install")}
             >
               <ArrowClockwise size={11} aria-hidden="true" />
               {t("settings.updateRestart")}

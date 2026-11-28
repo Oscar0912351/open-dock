@@ -1,16 +1,14 @@
 import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
-import type { Location } from "../../shared/bindings/Location";
-import type { MonitorInfo } from "../../shared/bindings/MonitorInfo";
-import type { WidgetBoot } from "../../shared/bindings/WidgetBoot";
-import type { WidgetLiveLuma } from "../../shared/bindings/WidgetLiveLuma";
+import type { Location } from "../../shared/bindings";
+import type { MonitorInfo } from "../../shared/bindings";
+import type { WidgetBoot } from "../../shared/bindings";
+import type { WidgetLiveLuma } from "../../shared/bindings";
 import { setLocale, t } from "../../shared/i18n";
 import { ipc, on, subscribeAll, toAssetUrl } from "../../shared/ipc";
 import { reportFailure } from "../../shared/logging";
+import { preloadKind, type FreeWidgetKind } from "../registry";
 import { computeScrimAlpha } from "../WidgetShell";
-
-function sameJson(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
-}
+import { fireIpc } from "../../shared/logging";
 
 interface UseWidgetEventsOptions {
   id: string;
@@ -18,7 +16,6 @@ interface UseWidgetEventsOptions {
   scrimRef: RefObject<HTMLDivElement | null>;
   boot: WidgetBoot | null;
   setBoot: Dispatch<SetStateAction<WidgetBoot | null>>;
-  setPaused: (paused: boolean) => void;
   setHoverInsideImmediate: (inside: boolean) => void;
   handleHoverEvent: (inside: boolean) => void;
 }
@@ -29,10 +26,12 @@ export function useWidgetEvents({
   setBoot,
   plateRef,
   scrimRef,
-  setPaused,
   setHoverInsideImmediate,
   handleHoverEvent,
 }: UseWidgetEventsOptions) {
+  // Paused-tilstand ejes her — boot-værdien og app://paused-events lander i
+  // samme state, så der ikke er to hooks om at skrive den.
+  const [paused, setPaused] = useState(false);
   const [error, setError] = useState<string | null>(() => (id ? null : t("error.widgetBoot")));
   const [monitor, setMonitor] = useState<MonitorInfo | null>(null);
   const [locations, setLocations] = useState<Location[]>([]);
@@ -65,7 +64,8 @@ export function useWidgetEvents({
     let active = true;
     if (!id) return;
 
-    ipc
+    const bootWhenReady = () => {
+      ipc
       .widgetReady(id)
       .then((nextBoot) => {
         if (!active) return;
@@ -89,6 +89,7 @@ export function useWidgetEvents({
         reportFailure(`widget_ready (${id})`, reason);
         setError(t("error.widgetBoot"));
       });
+    };
 
     ipc
       .configGet()
@@ -96,13 +97,44 @@ export function useWidgetEvents({
         if (!active) return;
         setLocations(cfg.weather.locations);
         setLocale(cfg.general.language);
+        // Kind-koden skal være parset før widgetReady signalerer visning,
+        // ellers flasher en tom ramme. Ved preload-fejl fortsætter vi alligevel
+        // (Suspense viser ingenting til chunken eventuelt alligevel lander).
+        const instance = cfg.widgets.find((w) => w.id === id);
+        const preloads: Array<[FreeWidgetKind, "widget" | "cluster"]> = [];
+        if (instance) {
+          if (instance.kind === "cluster") {
+            const seen = new Set<FreeWidgetKind>();
+            for (const mod of instance.cluster?.modules ?? []) {
+              if (mod.kind !== "cluster" && !seen.has(mod.kind as FreeWidgetKind)) {
+                seen.add(mod.kind as FreeWidgetKind);
+                preloads.push([mod.kind as FreeWidgetKind, "cluster"]);
+              }
+            }
+          } else {
+            preloads.push([instance.kind as FreeWidgetKind, "widget"]);
+          }
+        }
+        return Promise.all(
+          preloads.map(([kind, variant]) =>
+            preloadKind(kind, variant).catch((reason: unknown) =>
+              reportFailure(`preloadKind (${kind})`, reason),
+            ),
+          ),
+        );
       })
-      .catch((reason: unknown) => reportFailure("config_get", reason));
+      .then(() => {
+        if (active) bootWhenReady();
+      })
+      .catch((reason: unknown) => {
+        reportFailure("config_get", reason);
+        if (active) bootWhenReady();
+      });
 
     return () => {
       active = false;
     };
-  }, [id, setPaused, setHoverInsideImmediate]);
+  }, [id, setBoot, setPaused, setHoverInsideImmediate]);
 
   useEffect(() => {
     if (!id) return;
@@ -227,26 +259,16 @@ export function useWidgetEvents({
         }),
       ],
       [
-        "config://changed",
-        on.config((config) => {
+        "widget://config",
+        on.widgetConfig((payload) => {
           if (!active) return;
-          setLocations((prev) =>
-            sameJson(prev, config.weather.locations) ? prev : config.weather.locations,
+          setLocations(payload.locations);
+          setLocale(payload.language);
+          setBoot((prev) =>
+            prev
+              ? { ...prev, instance: payload.instance, appearance: payload.appearance }
+              : prev,
           );
-          setLocale(config.general.language);
-          const updated = config.widgets.find((w) => w.id === id);
-          if (!updated) return;
-          setBoot((prev) => {
-            if (!prev) return prev;
-            const instanceChanged = !sameJson(prev.instance, updated);
-            const appearanceChanged = !sameJson(prev.appearance, config.appearance);
-            if (!instanceChanged && !appearanceChanged) return prev;
-            return {
-              ...prev,
-              instance: updated,
-              appearance: config.appearance,
-            };
-          });
         }),
       ],
       [
@@ -287,6 +309,19 @@ export function useWidgetEvents({
           handleHoverEvent(state.inside);
         }),
       ],
+      [
+        "app://paused",
+        on.paused((state) => {
+          if (active) setPaused(state.paused);
+        }),
+      ],
+      [
+        "app://game-overlay",
+        on.gameOverlay((payload) => {
+          if (!active) return;
+          setBoot((prev) => (prev ? { ...prev, gameOverlayActive: payload.active } : prev));
+        }),
+      ],
     ]);
 
     return () => {
@@ -294,7 +329,7 @@ export function useWidgetEvents({
       unlistenLiveLuma?.();
       disposeListeners();
     };
-  }, [id, plateRef, scrimRef, handleHoverEvent]);
+  }, [id, plateRef, scrimRef, handleHoverEvent, setBoot]);
 
   const isEditing = boot?.editMode ?? false;
 
@@ -317,23 +352,23 @@ export function useWidgetEvents({
       switch (event.key) {
         case "ArrowLeft":
           event.preventDefault();
-          void ipc.editNudge(id, -step, 0);
+          fireIpc(ipc.editNudge(id, -step, 0), `edit_nudge (${id})`);
           break;
         case "ArrowRight":
           event.preventDefault();
-          void ipc.editNudge(id, step, 0);
+          fireIpc(ipc.editNudge(id, step, 0), `edit_nudge (${id})`);
           break;
         case "ArrowUp":
           event.preventDefault();
-          void ipc.editNudge(id, 0, -step);
+          fireIpc(ipc.editNudge(id, 0, -step), `edit_nudge (${id})`);
           break;
         case "ArrowDown":
           event.preventDefault();
-          void ipc.editNudge(id, 0, step);
+          fireIpc(ipc.editNudge(id, 0, step), `edit_nudge (${id})`);
           break;
         case "Delete":
           event.preventDefault();
-          void ipc.widgetRemove(id);
+          fireIpc(ipc.widgetRemove(id), `widget_remove (${id})`);
           break;
         case "Escape":
           if (
@@ -342,7 +377,7 @@ export function useWidgetEvents({
             Date.now() - lastDragEndRef.current > 250
           ) {
             event.preventDefault();
-            void ipc.editSet(false);
+            fireIpc(ipc.editSet(false), "edit_set");
           }
           break;
       }
@@ -364,6 +399,7 @@ export function useWidgetEvents({
     error,
     monitor,
     locations,
+    paused,
     selectedWidgetId,
     draggingWidgetId,
     placementState,

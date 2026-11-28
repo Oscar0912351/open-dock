@@ -1,8 +1,8 @@
-use std::path::Path;
 use super::super::common::*;
 use super::super::{AgentPaths, SourceCache};
 use super::AgentAdapter;
 use crate::providers::agents::{process::ProcessIndex, AgentSession, AgentStatus};
+use std::path::Path;
 
 pub(super) struct WindsurfAdapter;
 

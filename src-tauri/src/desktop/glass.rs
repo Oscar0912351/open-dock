@@ -6,8 +6,8 @@ use windows::{
     Win32::{
         Foundation::HWND,
         Graphics::Dwm::{
-            DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
-            DWMWCP_ROUND, DWM_WINDOW_CORNER_PREFERENCE,
+            DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
+            DWM_WINDOW_CORNER_PREFERENCE,
         },
         System::LibraryLoader::{GetModuleHandleW, GetProcAddress},
     },
@@ -78,11 +78,20 @@ pub fn effective_engine_in_context(
     size: WidgetSize,
     windows_11: bool,
     game_overlay: bool,
+    native_backdrop_available: bool,
 ) -> GlassEngine {
-    if game_overlay {
-        return GlassEngine::Tint;
+    let normal = effective_engine(preferred, widget_override, size, windows_11);
+    if !game_overlay {
+        return normal;
     }
-    effective_engine(preferred, widget_override, size, windows_11)
+    // Over et spil beholdes samme motor som på skrivebordet, så glasset ikke skifter
+    // farve ved fokus-skift. Kun motorer der ikke kan vise det der faktisk ligger bag
+    // (statisk tapet-plade / Win10-capture) falder tilbage til tint.
+    match normal {
+        GlassEngine::Acrylic => GlassEngine::Acrylic,
+        GlassEngine::Wallpaper if native_backdrop_available => GlassEngine::Wallpaper,
+        _ => GlassEngine::Tint,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,8 +165,10 @@ fn set_accent(hwnd: HWND, acrylic: bool, tint: Option<(u8, u8, u8, u8)>) {
         static FUNC: OnceLock<Option<SetWindowCompositionAttributeFn>> = OnceLock::new();
         *FUNC.get_or_init(|| unsafe {
             let module = GetModuleHandleW(w!("user32.dll")).ok()?;
-            let proc =
-                GetProcAddress(module, PCSTR(b"SetWindowCompositionAttribute\0".as_ptr()))?;
+            let proc = GetProcAddress(
+                module,
+                PCSTR(c"SetWindowCompositionAttribute".as_ptr().cast()),
+            )?;
             Some(std::mem::transmute::<
                 unsafe extern "system" fn() -> isize,
                 SetWindowCompositionAttributeFn,
@@ -274,9 +285,66 @@ mod tests {
             ),
             GlassEngine::Tint
         );
-        // Game overlay forces Tint
+        // Spil-overlay: samme motor som på skrivebordet når den kan vise det
+        // der ligger bag; ellers tint.
         assert_eq!(
-            effective_engine_in_context(GlassEngine::Wallpaper, None, WidgetSize::M, true, true),
+            effective_engine_in_context(
+                GlassEngine::Wallpaper,
+                None,
+                WidgetSize::M,
+                true,
+                true,
+                true
+            ),
+            GlassEngine::Wallpaper
+        );
+        assert_eq!(
+            effective_engine_in_context(
+                GlassEngine::Wallpaper,
+                None,
+                WidgetSize::M,
+                true,
+                true,
+                false
+            ),
+            GlassEngine::Tint
+        );
+        assert_eq!(
+            effective_engine_in_context(
+                GlassEngine::Acrylic,
+                None,
+                WidgetSize::M,
+                true,
+                true,
+                true
+            ),
+            GlassEngine::Acrylic
+        );
+        assert_eq!(
+            effective_engine_in_context(GlassEngine::Tint, None, WidgetSize::M, true, true, true),
+            GlassEngine::Tint
+        );
+        // Uden overlay er opførslen uændret.
+        assert_eq!(
+            effective_engine_in_context(
+                GlassEngine::Wallpaper,
+                None,
+                WidgetSize::M,
+                true,
+                false,
+                false
+            ),
+            GlassEngine::Wallpaper
+        );
+        assert_eq!(
+            effective_engine_in_context(
+                GlassEngine::Acrylic,
+                None,
+                WidgetSize::Pill,
+                true,
+                false,
+                true
+            ),
             GlassEngine::Tint
         );
     }

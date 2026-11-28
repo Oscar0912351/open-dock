@@ -61,11 +61,7 @@ fn build_snapshot(location_id: &str, raw: OpenMeteoResponse) -> WeatherSnapshot 
     let mut hourly = Vec::with_capacity(24);
     if let Some(h) = raw.hourly {
         let len = h.time.len();
-        let start_idx = h
-            .time
-            .iter()
-            .position(|&t| t >= now_s - 3600)
-            .unwrap_or(0);
+        let start_idx = h.time.iter().position(|&t| t >= now_s - 3600).unwrap_or(0);
         for i in start_idx..len {
             if hourly.len() >= 24 {
                 break;

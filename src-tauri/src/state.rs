@@ -1,12 +1,12 @@
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
+use specta::Type;
 use std::{
     collections::{HashMap, VecDeque},
     path::PathBuf,
     sync::{atomic::AtomicBool, Arc},
 };
 use sysinfo::System;
-use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::{
@@ -19,76 +19,66 @@ use crate::{
 
 const MAX_REMOVED_HISTORY: usize = 5;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum PauseReason {
     User,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct AppPaused {
     pub paused: bool,
     pub reason: Option<PauseReason>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct EditModeState {
     pub on: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct EditSelected {
     pub id: Option<Uuid>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct EditDragging {
     pub id: Option<Uuid>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct WidgetGlassState {
     pub appearance: Appearance,
     pub effective_engine: GlassEngine,
     pub live_backdrop: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct AppStats {
     pub cpu_pct: f32,
     pub mem_bytes: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct AppVisible {
     pub visible: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct GameOverlayState {
     pub active: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct AppStatus {
     pub visible: bool,
     pub paused: bool,
@@ -98,9 +88,8 @@ pub struct AppStatus {
     pub version: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct WidgetBoot {
     pub instance: WidgetInstance,
     pub appearance: Appearance,
@@ -189,27 +178,5 @@ impl AppState {
             }
             None => history.pop_back(),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn state_ts_types_have_export_attribute() {
-        assert!(PauseReason::output_path().is_some());
-        assert!(AppPaused::output_path().is_some());
-        assert!(EditModeState::output_path().is_some());
-        assert!(EditSelected::output_path().is_some());
-        assert!(EditDragging::output_path().is_some());
-        assert!(WidgetGlassState::output_path().is_some());
-        assert!(AppStats::output_path().is_some());
-        assert!(AppVisible::output_path().is_some());
-        assert!(GameOverlayState::output_path().is_some());
-        assert!(AppStatus::output_path().is_some());
-        assert!(WidgetBoot::output_path().is_some());
-        assert!(crate::desktop::hover::WidgetHover::output_path().is_some());
-        assert!(crate::desktop::backdrop::WidgetLiveLuma::output_path().is_some());
     }
 }

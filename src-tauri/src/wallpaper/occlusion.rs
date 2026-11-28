@@ -104,7 +104,8 @@ pub fn is_monitor_covered(monitor_rect: RectI, work_area: RectI) -> bool {
 
         if (ex_style & WS_EX_LAYERED.0) != 0 {
             let mut alpha = 255_u8;
-            let mut flags = windows::Win32::UI::WindowsAndMessaging::LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
+            let mut flags =
+                windows::Win32::UI::WindowsAndMessaging::LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
             if unsafe { GetLayeredWindowAttributes(hwnd, None, Some(&mut alpha), Some(&mut flags)) }
                 .is_ok()
                 && (flags.0 & LWA_ALPHA.0) != 0
@@ -139,7 +140,10 @@ pub fn is_monitor_covered(monitor_rect: RectI, work_area: RectI) -> bool {
     }
 
     unsafe {
-        let _ = EnumWindows(Some(enum_proc), LPARAM(&mut query as *mut OcclusionQuery as isize));
+        let _ = EnumWindows(
+            Some(enum_proc),
+            LPARAM(&mut query as *mut OcclusionQuery as isize),
+        );
     }
     query.covered
 }

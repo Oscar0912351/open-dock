@@ -1,11 +1,12 @@
-import type { ClusterModule } from "../../shared/bindings/ClusterModule";
-import type { ModuleMode } from "../../shared/bindings/ModuleMode";
+import { Suspense } from "react";
+import type { ClusterModule } from "../../shared/bindings";
+import type { ModuleMode } from "../../shared/bindings";
 import { formatPercent, formatTemperature, formatTime } from "../../shared/format";
 import { t } from "../../shared/i18n";
 import { WeatherIcon } from "../../shared/icons/WeatherSprite";
 import { resolveWmo } from "../../shared/wmo";
 import { useClock } from "../kinds/clock/useClock";
-import { resolveWeatherSettings } from "../kinds/weather/Weather";
+import { resolveWeatherSettings } from "../kinds/weather/settings";
 import { WIDGET_REGISTRY, type FreeWidgetKind } from "../registry";
 import {
   type ClusterModuleRenderProps,
@@ -20,14 +21,13 @@ interface ModuleCardProps extends Omit<ClusterModuleRenderProps, "mode"> {
 
 export function ClusterModuleView({ mod, mode, shared, onToggleExpand }: ModuleCardProps) {
   if (mode === "hidden") return null;
-  return (
-    WIDGET_REGISTRY[mod.kind as FreeWidgetKind]?.renderCluster({
-      mod,
-      mode,
-      shared,
-      onToggleExpand,
-    }) ?? null
-  );
+  const rendered = WIDGET_REGISTRY[mod.kind as FreeWidgetKind]?.renderCluster({
+    mod,
+    mode,
+    shared,
+    onToggleExpand,
+  });
+  return <Suspense fallback={null}>{rendered ?? null}</Suspense>;
 }
 
 function ClockChipTime() {

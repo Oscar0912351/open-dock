@@ -1,7 +1,6 @@
 use std::{
     collections::{BTreeMap, HashMap},
-    fs,
-    io,
+    fs, io,
 };
 
 use serde::{Deserialize, Serialize};
@@ -28,7 +27,9 @@ pub(super) struct PersistedTimer {
     pub known_duration_ms: u64,
 }
 
-pub(super) fn persistable(timers: &HashMap<String, TrackFallbackTimer>) -> BTreeMap<String, PersistedTimer> {
+pub(super) fn persistable(
+    timers: &HashMap<String, TrackFallbackTimer>,
+) -> BTreeMap<String, PersistedTimer> {
     timers
         .iter()
         .filter(|(_, timer)| timer.anchored && !timer.timeline_backed)
@@ -111,8 +112,7 @@ pub(super) fn save(timers: &BTreeMap<String, PersistedTimer>, now_ms: i64) {
             return;
         }
     }
-    let tmp = path.with_extension("json.tmp");
-    if let Err(error) = fs::write(&tmp, payload).and_then(|_| fs::rename(&tmp, &path)) {
+    if let Err(error) = crate::util::write_atomic(&path, &payload) {
         log::warn!(target: "provider:media", "Kunne ikke gemme media-positions.json: {error}");
     }
 }

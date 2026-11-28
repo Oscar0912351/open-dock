@@ -241,7 +241,7 @@ pub(super) fn regions_to_copy(dirty: &[RECT], width: u32, height: u32) -> Vec<RE
             bb.right = bb.right.max(r.right);
             bb.bottom = bb.bottom.max(r.bottom);
         }
-        out.truncate(0);
+        out.clear();
         out.push(bb);
     }
     out
@@ -725,17 +725,17 @@ mod tests {
 
     #[test]
     fn mean_luma_black_is_zero_and_white_is_one() {
-        assert_eq!(mean_luma_bgra(&bgra(2, 2, 8, [0, 0, 0, 255]), 2, 2, 8, 1), Some(0.0));
+        assert_eq!(
+            mean_luma_bgra(&bgra(2, 2, 8, [0, 0, 0, 255]), 2, 2, 8, 1),
+            Some(0.0)
+        );
         let white = mean_luma_bgra(&bgra(2, 2, 8, [255, 255, 255, 255]), 2, 2, 8, 1);
         assert!((white.unwrap_or(-1.0) - 1.0).abs() < 1e-6);
     }
 
     #[test]
     fn mean_luma_half_black_half_white_is_midpoint() {
-        let data = [
-            0, 0, 0, 255,
-            255, 255, 255, 255,
-        ];
+        let data = [0, 0, 0, 255, 255, 255, 255, 255];
         let luma = mean_luma_bgra(&data, 2, 1, 8, 1).unwrap_or(-1.0);
         assert!((luma - 0.5).abs() < 1e-6);
     }
@@ -799,7 +799,10 @@ mod tests {
         // Mostly on primary
         assert_eq!(pick_monitor_index(&mons, r(1600, 100, 1930, 240)), Some(0));
         // Outside all -> falls back to largest overlap (0) -> index 0
-        assert_eq!(pick_monitor_index(&mons, r(-500, -500, -100, -100)), Some(0));
+        assert_eq!(
+            pick_monitor_index(&mons, r(-500, -500, -100, -100)),
+            Some(0)
+        );
         assert_eq!(pick_monitor_index(&[], r(0, 0, 100, 100)), None);
     }
 
@@ -808,8 +811,14 @@ mod tests {
         let now = Instant::now();
         let old_rect = now - Duration::from_secs(1);
         let recent_rect = now - Duration::from_millis(40);
-        assert_eq!(target_min_interval(old_rect, now), Duration::from_millis(16));
-        assert_eq!(target_min_interval(recent_rect, now), Duration::from_millis(8));
+        assert_eq!(
+            target_min_interval(old_rect, now),
+            Duration::from_millis(16)
+        );
+        assert_eq!(
+            target_min_interval(recent_rect, now),
+            Duration::from_millis(8)
+        );
 
         let min_16 = Duration::from_millis(16);
         assert_eq!(redraw_wait_ms(false, Some(now), min_16, now), 0);
@@ -933,10 +942,12 @@ mod tests {
     fn hdr_to_sdr_shader_inverts_dwm_sdr_white_level_1_to_1() {
         use windows::Win32::Graphics::{
             Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP},
-            Direct3D11::{D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_SUBRESOURCE_DATA, D3D11_USAGE_STAGING},
+            Direct3D11::{
+                D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_SUBRESOURCE_DATA, D3D11_USAGE_STAGING,
+            },
         };
 
-        let _com = crate::util::ComMtaGuard::init();
+        let _com = crate::util::ComGuard::init(windows::Win32::System::Com::COINIT_MULTITHREADED);
         let levels = [D3D_FEATURE_LEVEL_11_0];
         let mut device: Option<ID3D11Device> = None;
         let mut context: Option<ID3D11DeviceContext> = None;

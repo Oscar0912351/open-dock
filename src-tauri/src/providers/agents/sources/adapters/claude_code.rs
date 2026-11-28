@@ -1,11 +1,17 @@
-use std::{collections::HashMap, fs, path::{Path, PathBuf}};
+use std::{
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use serde_json::Value;
 
 use super::super::common::*;
 use super::super::{AgentPaths, CachedFileSession, SourceCache};
 use super::AgentAdapter;
-use crate::providers::agents::{process::ProcessIndex, AgentSession, AgentStatus, AgentTodoProgress};
+use crate::providers::agents::{
+    process::ProcessIndex, AgentSession, AgentStatus, AgentTodoProgress,
+};
 
 pub(super) struct ClaudeCodeAdapter;
 
@@ -26,11 +32,7 @@ impl AgentAdapter for ClaudeCodeAdapter {
 // ---------------------------------------------------------------------------
 
 #[allow(dead_code)]
-pub fn scan_claude_code(
-    paths: &AgentPaths,
-    procs: &ProcessIndex,
-    now: i64,
-) -> Vec<AgentSession> {
+pub fn scan_claude_code(paths: &AgentPaths, procs: &ProcessIndex, now: i64) -> Vec<AgentSession> {
     scan_claude_code_cached(paths, procs, now, None)
 }
 
@@ -122,7 +124,11 @@ fn scan_claude_code_cached(
         let allow_working = age <= WORKING_TIMEOUT_MS && (claude_running || age <= SHORT_ACTIVE_MS);
         let subagent_count = active_subagents_per_dir.get(&dir).copied().unwrap_or(0);
 
-        if let Some(cached) = cache.as_deref().and_then(|c| c.get_file(&path, fp)).cloned() {
+        if let Some(cached) = cache
+            .as_deref()
+            .and_then(|c| c.get_file(&path, fp))
+            .cloned()
+        {
             let mut session = cached.session;
             if cached.raw_working_status == Some(AgentStatus::Working) && !allow_working {
                 session.status = AgentStatus::Idle;
@@ -140,11 +146,7 @@ fn scan_claude_code_cached(
         let project = head_cwd
             .as_deref()
             .and_then(project_from_path_str)
-            .or_else(|| {
-                dir.file_name()
-                    .and_then(|n| n.to_str())
-                    .map(humanize_slug)
-            });
+            .or_else(|| dir.file_name().and_then(|n| n.to_str()).map(humanize_slug));
 
         let tail = parse_claude_tail(&path, true);
         let todo = read_claude_todo_file(&paths.claude_todos, &path).or(tail.todo);
@@ -210,7 +212,11 @@ fn parse_claude_head(head: &str) -> (Option<String>, Option<String>) {
             cwd = extract_cwd_from_value(&val);
         }
         if val.get("type").and_then(Value::as_str) == Some("summary") {
-            if let Some(s) = val.get("summary").and_then(Value::as_str).and_then(short_title) {
+            if let Some(s) = val
+                .get("summary")
+                .and_then(Value::as_str)
+                .and_then(short_title)
+            {
                 title = Some(s);
             }
         } else if title.is_none() && val.get("type").and_then(Value::as_str) == Some("user") {
@@ -264,7 +270,11 @@ fn read_claude_todo_file(todos_dir: &Path, session_path: &Path) -> Option<AgentT
             continue;
         };
         if fname == exact_name || fname.starts_with(&prefix_agent) {
-            let mtime = entry.metadata().ok().and_then(|m| modified_ms(&m)).unwrap_or(0);
+            let mtime = entry
+                .metadata()
+                .ok()
+                .and_then(|m| modified_ms(&m))
+                .unwrap_or(0);
             candidates.push((mtime, p));
         }
     }
@@ -317,7 +327,8 @@ fn parse_claude_tail(path: &Path, allow_working: bool) -> ClaudeTail {
                     if item.get("type").and_then(Value::as_str) == Some("tool_use")
                         && item.get("name").and_then(Value::as_str) == Some("TodoWrite")
                     {
-                        if let Some(todos) = item.pointer("/input/todos").and_then(Value::as_array) {
+                        if let Some(todos) = item.pointer("/input/todos").and_then(Value::as_array)
+                        {
                             if let Some(parsed) = parse_todo_array(todos) {
                                 out.todo = Some(parsed);
                                 break;

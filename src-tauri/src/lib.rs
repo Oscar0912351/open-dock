@@ -3,6 +3,8 @@ pub mod config;
 pub mod desktop;
 pub mod elevation;
 pub mod error;
+pub mod events;
+mod ipc_bindings;
 mod paths;
 pub mod providers;
 mod state;
@@ -12,9 +14,7 @@ pub mod util;
 pub mod wallpaper;
 mod windows;
 
-use config::{
-    store::ConfigStore,
-};
+use config::store::ConfigStore;
 use desktop::monitors::{list_tauri_monitors, MonitorInfo};
 use log::{error, warn, LevelFilter};
 use state::AppState;
@@ -23,8 +23,7 @@ use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_log::{Target, TargetKind};
 
 pub(crate) fn shutdown_app(app: &tauri::AppHandle) {
-    static SHUTDOWN_DONE: std::sync::atomic::AtomicBool =
-        std::sync::atomic::AtomicBool::new(false);
+    static SHUTDOWN_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if SHUTDOWN_DONE.swap(true, std::sync::atomic::Ordering::AcqRel) {
         return;
     }
@@ -33,6 +32,9 @@ pub(crate) fn shutdown_app(app: &tauri::AppHandle) {
         if let Err(error) = state.config.flush() {
             error!("Kunne ikke gemme konfiguration ved lukning: {error:?}");
         }
+    }
+    if let Some(timers) = app.try_state::<providers::timer::TimerManager>() {
+        timers.flush();
     }
     if let Some(scheduler) = app.try_state::<providers::scheduler::Scheduler>() {
         scheduler.shutdown();
@@ -115,89 +117,9 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![
-            commands::app::provider_subscribe,
-            commands::app::provider_unsubscribe,
-            commands::app::app_open_control,
-            commands::app::app_toggle_devtools,
-            commands::app::app_quit,
-            commands::app::app_set_visible,
-            commands::app::app_set_paused,
-            commands::app::app_status,
-            commands::app::app_stats,
-            commands::app::app_open_folder,
-            commands::app::layout_export,
-            commands::app::layout_import,
-            commands::app::app_reset,
-            commands::config::config_get,
-            commands::config::config_take_restore_notice,
-            commands::config::appearance_get,
-            commands::config::appearance_patch,
-            commands::config::general_patch,
-            commands::config::onboarding_complete,
-            commands::widgets::widget_add,
-            commands::widgets::widget_update,
-            commands::widgets::widget_remove,
-            commands::widgets::widget_duplicate,
-            commands::widgets::widget_restore,
-            commands::widgets::widget_move,
-            commands::widgets::widget_ready,
-            commands::widgets::widget_set_focusable,
-            commands::widgets::widget_context_menu,
-            commands::widgets::widget_live_luma,
-            commands::widgets::widget_set_backdrop_visible,
-            commands::widgets::widget_set_idle_hidden,
-            commands::widgets::widget_animate_backdrop_box,
-            commands::widgets::cluster_add_preset,
-            commands::widgets::cluster_add,
-            commands::widgets::cluster_set_window_size,
-            commands::widgets::monitors_list,
-            commands::edit::edit_set,
-            commands::edit::edit_begin_drag,
-            commands::edit::edit_long_press_drag,
-            commands::edit::edit_nudge,
-            commands::edit::edit_cycle_size,
-            commands::media::media_control,
-            commands::media::media_select_source,
-            commands::system::system_history,
-            commands::system::system_caps,
-            commands::update::update_check,
-            commands::update::update_status,
-            commands::update::update_install,
-            commands::system::cpu_sensor_status,
-            commands::system::cpu_sensor_install,
-            commands::system::cpu_sensor_uninstall,
-            commands::weather::weather_search,
-            commands::weather::weather_location_add,
-            commands::weather::weather_location_remove,
-            commands::weather::weather_refresh,
-            commands::note::note_load,
-            commands::note::note_save,
-            commands::timer::timer_get,
-            commands::timer::timer_add,
-            commands::timer::timer_pause,
-            commands::timer::timer_resume,
-            commands::timer::timer_adjust,
-            commands::timer::timer_remove,
-            commands::timer::timer_preview_sound,
-            commands::wallpaper::wallpaper_catalog,
-            commands::wallpaper::wallpaper_apply,
-            commands::wallpaper::wallpaper_update_assignment,
-            commands::wallpaper::wallpaper_engine_patch,
-            commands::wallpaper::wallpaper_stop_live,
-            commands::wallpaper::wallpaper_import,
-            commands::wallpaper::wallpaper_delete_custom,
-            commands::wallpaper::wallpaper_engine_status,
-            commands::wallpaper::wallpaper_windows_quality_get,
-            commands::wallpaper::wallpaper_windows_quality_set,
-            commands::agents::agent_focus,
-            commands::discord::discord_rpc_status,
-            commands::discord::discord_rpc_connect,
-            commands::discord::discord_rpc_connect_central,
-            commands::discord::discord_rpc_disconnect,
-            commands::discord::discord_voice_action,
-        ])
+        .invoke_handler(ipc_bindings::builder().invoke_handler())
         .setup(|app| {
+            ipc_bindings::builder().mount_events(app.handle());
             if let Ok(resource_dir) = app.path().resource_dir() {
                 providers::cpu_sensor::configure(resource_dir);
             }
@@ -257,7 +179,10 @@ pub fn run() {
                 }
             }
             if matches!(event, WindowEvent::Destroyed) {
-                if let Some(scheduler) = window.app_handle().try_state::<providers::scheduler::Scheduler>() {
+                if let Some(scheduler) = window
+                    .app_handle()
+                    .try_state::<providers::scheduler::Scheduler>()
+                {
                     scheduler.unsubscribe_window(window.label());
                 }
             }
@@ -265,22 +190,20 @@ pub fn run() {
         .build(tauri::generate_context!());
 
     match result {
-        Ok(app) => app.run(|app_handle, event| {
-            match event {
-                tauri::RunEvent::ExitRequested { api, .. } => {
-                    let quitting = app_handle
-                        .try_state::<AppState>()
-                        .map(|s| s.quitting.load(std::sync::atomic::Ordering::Acquire))
-                        .unwrap_or(true);
-                    if !quitting {
-                        api.prevent_exit();
-                    }
+        Ok(app) => app.run(|app_handle, event| match event {
+            tauri::RunEvent::ExitRequested { api, .. } => {
+                let quitting = app_handle
+                    .try_state::<AppState>()
+                    .map(|s| s.quitting.load(std::sync::atomic::Ordering::Acquire))
+                    .unwrap_or(true);
+                if !quitting {
+                    api.prevent_exit();
                 }
-                tauri::RunEvent::Exit => {
-                    shutdown_app(app_handle);
-                }
-                _ => {}
             }
+            tauri::RunEvent::Exit => {
+                shutdown_app(app_handle);
+            }
+            _ => {}
         }),
         Err(error) => error!("Open Dock stoppede med en fejl: {error}"),
     }

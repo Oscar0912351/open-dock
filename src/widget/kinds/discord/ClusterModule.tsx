@@ -1,8 +1,8 @@
 import type { ClusterModuleRenderProps } from "../../cluster/clusterModuleShared";
 import { Headset, MicrophoneSlash, SpeakerSlash } from "@phosphor-icons/react";
 import { memo, useEffect, useState, type MouseEvent } from "react";
-import type { ClusterModule } from "../../../shared/bindings/ClusterModule";
-import type { DiscordSnapshot } from "../../../shared/bindings/DiscordSnapshot";
+import type { ClusterModule } from "../../../shared/bindings";
+import type { DiscordSnapshot } from "../../../shared/bindings";
 import { formatCallTimer } from "../../../shared/format";
 import { t, useLocale } from "../../../shared/i18n";
 import { DiscordAvatarStack, DiscordParticipantRow, DiscordVoiceControls } from "./Discord";

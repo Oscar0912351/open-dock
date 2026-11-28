@@ -46,7 +46,8 @@ pub fn db_fingerprint(path: &Path) -> Option<(i64, u64)> {
         .unwrap_or(0);
     let mut total_len = meta.len();
 
-    for suffix in ["-wal"] {
+    {
+        let suffix = "-wal";
         let sidecar = sidecar_path(path, suffix);
         if let Ok(sm) = fs::metadata(&sidecar) {
             total_len = total_len.saturating_add(sm.len());

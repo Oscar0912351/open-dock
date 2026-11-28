@@ -1,4 +1,5 @@
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
+use tauri_specta::Event as _;
 use uuid::Uuid;
 use windows::Win32::Foundation::HWND;
 
@@ -21,6 +22,7 @@ use crate::{
 };
 
 #[tauri::command]
+#[specta::specta]
 pub async fn widget_add(
     app: AppHandle,
     kind: WidgetKind,
@@ -80,6 +82,7 @@ pub fn add_widget_internal(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn widget_update(
     app: AppHandle,
     id: Uuid,
@@ -115,6 +118,7 @@ pub fn apply_widget_update(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn widget_remove(app: AppHandle, id: Uuid) -> Result<(), AppError> {
     remove_widget_by_id(&app, id).map(|_| ())
 }
@@ -170,7 +174,9 @@ pub fn remove_widget_by_id(app: &AppHandle, id: Uuid) -> Result<WidgetInstance, 
                     }
                 }
                 if !timer_ids.is_empty() {
-                    if let Some(timers) = app_handle.try_state::<crate::providers::timer::TimerManager>() {
+                    if let Some(timers) =
+                        app_handle.try_state::<crate::providers::timer::TimerManager>()
+                    {
                         for timer_id in timer_ids {
                             timers.remove(timer_id);
                         }
@@ -184,11 +190,16 @@ pub fn remove_widget_by_id(app: &AppHandle, id: Uuid) -> Result<WidgetInstance, 
         let mut sel = state.selected_widget.write();
         if *sel == Some(removed.id) {
             *sel = None;
-            let _ = app.emit("edit://selected", EditSelected { id: None });
+            if let Err(err) = crate::events::EditSelectedEvent(EditSelected { id: None }).emit(app)
+            {
+                log::warn!("Kunne ikke sende edit://selected: {err}");
+            }
         }
     }
 
-    let _ = app.emit_to("control", "widget://removed", &removed);
+    if let Err(err) = crate::events::WidgetRemoved(removed.clone()).emit_to(app, "control") {
+        log::warn!("Kunne ikke sende widget://removed: {err}");
+    }
     let control_visible = app
         .get_webview_window("control")
         .and_then(|w| w.is_visible().ok())
@@ -199,7 +210,13 @@ pub fn remove_widget_by_id(app: &AppHandle, id: Uuid) -> Result<WidgetInstance, 
             Language::En => "Widget removed",
             Language::Da => "Widget fjernet",
         };
-        if let Err(err) = app.notification().builder().title("Open Dock").body(body).show() {
+        if let Err(err) = app
+            .notification()
+            .builder()
+            .title("Open Dock")
+            .body(body)
+            .show()
+        {
             log::warn!(target: "cmd", "Kunne ikke vise widget-fjernet notifikation: {err}");
         }
     }
@@ -208,6 +225,7 @@ pub fn remove_widget_by_id(app: &AppHandle, id: Uuid) -> Result<WidgetInstance, 
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn widget_duplicate(app: AppHandle, id: Uuid) -> Result<WidgetInstance, AppError> {
     let state = app.state::<AppState>();
     let monitor_infos: Vec<MonitorInfo> = state
@@ -255,6 +273,7 @@ pub async fn widget_duplicate(app: AppHandle, id: Uuid) -> Result<WidgetInstance
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn widget_restore(
     app: AppHandle,
     instance: Option<WidgetInstance>,
@@ -281,6 +300,7 @@ pub async fn widget_restore(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn widget_move(
     app: AppHandle,
     id: Uuid,
@@ -308,7 +328,10 @@ pub fn widget_move(
             .iter()
             .find(|m| m.name == monitor)
             .or_else(|| {
-                monitors::find_target_monitor(&cfg.widgets[target_idx].placement.monitor, &monitor_infos)
+                monitors::find_target_monitor(
+                    &cfg.widgets[target_idx].placement.monitor,
+                    &monitor_infos,
+                )
             })
             .cloned();
 
@@ -398,6 +421,7 @@ fn base_size_for(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn widget_ready(app: AppHandle, id: String) -> Result<WidgetBoot, AppError> {
     let result = crate::windows::widget::ready(&app, &id);
     if let Err(error) = &result {
@@ -407,6 +431,7 @@ pub fn widget_ready(app: AppHandle, id: String) -> Result<WidgetBoot, AppError> 
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn widget_set_focusable(app: AppHandle, id: String, focusable: bool) -> Result<(), AppError> {
     let result = crate::windows::widget::set_focusable(&app, &id, focusable);
     if let Err(error) = &result {
@@ -416,6 +441,7 @@ pub fn widget_set_focusable(app: AppHandle, id: String, focusable: bool) -> Resu
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn widget_context_menu(app: AppHandle, id: String) -> Result<(), AppError> {
     let result = menu::show_widget_context_menu(&app, &id);
     if let Err(error) = &result {
@@ -425,6 +451,7 @@ pub fn widget_context_menu(app: AppHandle, id: String) -> Result<(), AppError> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn widget_live_luma(app: AppHandle, id: String) -> Result<WidgetLiveLuma, AppError> {
     let result = (|| {
         let uuid = Uuid::parse_str(&id).map_err(|_| AppError::WidgetNotFound)?;
@@ -441,6 +468,7 @@ pub fn widget_live_luma(app: AppHandle, id: String) -> Result<WidgetLiveLuma, Ap
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn widget_set_backdrop_visible(
     app: AppHandle,
     id: String,
@@ -455,6 +483,7 @@ pub fn widget_set_backdrop_visible(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn widget_set_idle_hidden(app: AppHandle, id: String, hidden: bool) -> Result<(), AppError> {
     let result = crate::windows::widget::set_idle_hidden(&app, &id, hidden);
     if let Err(error) = &result {
@@ -464,6 +493,7 @@ pub fn widget_set_idle_hidden(app: AppHandle, id: String, hidden: bool) -> Resul
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn widget_animate_backdrop_box(
     app: AppHandle,
     id: String,
@@ -487,6 +517,7 @@ pub fn widget_animate_backdrop_box(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn cluster_add_preset(
     app: AppHandle,
     preset_id: String,
@@ -496,6 +527,7 @@ pub async fn cluster_add_preset(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn cluster_add(
     app: AppHandle,
     clusters: Vec<ClusterConfig>,
@@ -511,7 +543,9 @@ pub async fn cluster_add(
         .filter(|cluster| !cluster.modules.is_empty())
         .collect();
     if clusters.is_empty() {
-        return Err(AppError::Other("Klyngen skal have mindst ét modul".into()));
+        return Err(AppError::InvalidInput(
+            "Klyngen skal have mindst ét modul".into(),
+        ));
     }
     add_clusters_internal(&app, clusters, monitor)
 }
@@ -522,7 +556,7 @@ pub fn add_cluster_preset_internal(
     monitor: Option<String>,
 ) -> Result<Vec<WidgetInstance>, AppError> {
     let presets = defaults::cluster_preset_configs(preset_id)
-        .ok_or_else(|| AppError::Other(format!("Ukendt klynge-skabelon: {preset_id}")))?;
+        .ok_or_else(|| AppError::InvalidInput(format!("Ukendt klynge-skabelon: {preset_id}")))?;
     add_clusters_internal(app, presets, monitor)
 }
 
@@ -531,7 +565,6 @@ fn add_clusters_internal(
     presets: Vec<ClusterConfig>,
     monitor: Option<String>,
 ) -> Result<Vec<WidgetInstance>, AppError> {
-
     let state = app.state::<AppState>();
     let monitor_infos: Vec<MonitorInfo> = state
         .monitors
@@ -641,6 +674,7 @@ fn add_clusters_internal(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn cluster_set_window_size(
     app: AppHandle,
     id: Uuid,
@@ -656,6 +690,7 @@ pub fn cluster_set_window_size(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn monitors_list(app: AppHandle) -> Result<Vec<MonitorInfo>, AppError> {
     let monitors = app
         .state::<AppState>()

@@ -1,7 +1,9 @@
 use std::sync::atomic::Ordering;
 
 use tauri::{
-    menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder},
+    menu::{
+        CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder,
+    },
     AppHandle, Manager,
 };
 use uuid::Uuid;
@@ -88,12 +90,9 @@ pub fn show_widget_context_menu(app: &AppHandle, id: &str) -> Result<(), AppErro
             (264_u32, copy.standard),
             (288_u32, copy.wide),
         ] {
-            let item = CheckMenuItemBuilder::with_id(
-                format!("ctx:{uuid}:cwidth:{width}"),
-                label,
-            )
-            .checked(cur_w == width)
-            .build(app)?;
+            let item = CheckMenuItemBuilder::with_id(format!("ctx:{uuid}:cwidth:{width}"), label)
+                .checked(cur_w == width)
+                .build(app)?;
             size_menu_builder = size_menu_builder.item(&item);
         }
     } else {
@@ -122,11 +121,8 @@ pub fn show_widget_context_menu(app: &AppHandle, id: &str) -> Result<(), AppErro
         )
         .build()?;
 
-    let settings_item = MenuItemBuilder::with_id(
-        format!("ctx:{uuid}:settings"),
-        copy.settings,
-    )
-    .build(app)?;
+    let settings_item =
+        MenuItemBuilder::with_id(format!("ctx:{uuid}:settings"), copy.settings).build(app)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let remove_item =
         MenuItemBuilder::with_id(format!("ctx:{uuid}:remove"), copy.remove).build(app)?;
@@ -190,7 +186,9 @@ pub fn handle_event(app: &AppHandle, menu_id: &str) {
         }
         "cwidth" => {
             let Some(raw) = parts.next() else { return };
-            let Ok(width) = raw.parse::<u32>() else { return };
+            let Ok(width) = raw.parse::<u32>() else {
+                return;
+            };
             if !matches!(width, 232 | 264 | 288) {
                 return;
             }
@@ -219,7 +217,9 @@ pub fn handle_event(app: &AppHandle, menu_id: &str) {
         }
         "layer" => {
             let Some(raw) = parts.next() else { return };
-            let Some(layer) = parse_layer(raw) else { return };
+            let Some(layer) = parse_layer(raw) else {
+                return;
+            };
             if let Err(error) = apply_widget_update(
                 app,
                 uuid,

@@ -4,8 +4,8 @@ use parking_lot::Mutex;
 use tauri::{
     image::Image,
     menu::{
-        CheckMenuItem, CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder, PredefinedMenuItem,
-        SubmenuBuilder,
+        CheckMenuItem, CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder,
+        PredefinedMenuItem, SubmenuBuilder,
     },
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Manager, Wry,
@@ -133,13 +133,19 @@ pub fn handle_menu_event(app: &AppHandle, menu_id: &str) {
             });
         }
         "tray:visible" => {
-            let visible = app.state::<AppState>().widgets_visible.load(Ordering::Acquire);
+            let visible = app
+                .state::<AppState>()
+                .widgets_visible
+                .load(Ordering::Acquire);
             if let Err(error) = commands::app::set_widgets_visible(app, !visible) {
                 log::warn!(target: "tray", "Kunne ikke skifte widget-synlighed: {error:?}");
             }
         }
         "tray:pause" => {
-            let manual = app.state::<AppState>().manual_paused.load(Ordering::Acquire);
+            let manual = app
+                .state::<AppState>()
+                .manual_paused
+                .load(Ordering::Acquire);
             commands::app::set_manual_paused(app, !manual);
         }
         "tray:add:cluster:allInOne" => {
@@ -179,7 +185,10 @@ pub fn handle_menu_event(app: &AppHandle, menu_id: &str) {
 }
 
 fn ensure_widgets_visible(app: &AppHandle) {
-    let visible = app.state::<AppState>().widgets_visible.load(Ordering::Acquire);
+    let visible = app
+        .state::<AppState>()
+        .widgets_visible
+        .load(Ordering::Acquire);
     if !visible {
         if let Err(error) = commands::app::set_widgets_visible(app, true) {
             log::warn!(target: "tray", "Kunne ikke vise widgets: {error:?}");
@@ -350,7 +359,11 @@ fn build_menu(app: &AppHandle, key: &TraySyncKey) -> Result<Menu<Wry>, AppError>
 
 fn tray_icon_image(paused: bool) -> Image<'static> {
     let (normal, dimmed) = TRAY_ICONS.get_or_init(render_tray_icons);
-    let rgba = if paused { dimmed.clone() } else { normal.clone() };
+    let rgba = if paused {
+        dimmed.clone()
+    } else {
+        normal.clone()
+    };
     Image::new_owned(rgba, ICON_SIZE, ICON_SIZE)
 }
 
@@ -415,11 +428,18 @@ mod tests {
         assert_eq!(dimmed.len(), expected_len);
 
         let has_opaque_white = normal
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .any(|px| px[0] == 255 && px[1] == 255 && px[2] == 255 && px[3] == 255);
         assert!(has_opaque_white);
 
-        for (n_px, d_px) in normal.chunks_exact(4).zip(dimmed.chunks_exact(4)) {
+        for (n_px, d_px) in normal
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(dimmed.as_chunks::<4>().0.iter())
+        {
             assert!(d_px[3] <= n_px[3]);
         }
     }

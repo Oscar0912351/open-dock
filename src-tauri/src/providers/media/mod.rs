@@ -1,30 +1,28 @@
 use std::{
     collections::HashMap,
     fs,
-    sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
-        mpsc::{self, Sender},
-        Arc,
-    },
-    thread::JoinHandle,
+    sync::mpsc::{self, Sender},
 };
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+use specta::Type;
 use tauri::AppHandle;
-use ts_rs::TS;
 
+use super::worker::Worker;
 use crate::util::unix_now_ms;
 
-mod aumid;
 mod artwork;
+mod aumid;
 mod color;
 mod gsmtc;
+mod levels;
 mod persist;
 mod youtube;
 
 pub use aumid::format_source_name;
 pub use color::extract_ambient_color;
+pub use levels::MediaLevels;
 pub use youtube::{clean_media_title, extract_matching_youtube_duration_ms, parse_duration_text};
 
 const MAX_UNOBSERVED_GAP_MS: i64 = 120_000;
@@ -131,16 +129,18 @@ fn update_fallback_timer(
         return (known_pos_ms.unwrap_or(0), known_pos_ms.is_some());
     }
     let track_key = format!("{}|{}", title.trim(), artist.trim());
-    let entry = timers.entry(source.to_string()).or_insert_with(|| TrackFallbackTimer {
-        track_key: track_key.clone(),
-        accumulated_ms: known_pos_ms.unwrap_or(0),
-        playing_since_ms: (status == PlaybackStatus::Playing).then_some(now_ms),
-        known_duration_ms: 0,
-        anchored: known_pos_ms.is_some() || fresh_is_start,
-        unverified: false,
-        timeline_backed: known_pos_ms.is_some(),
-        last_seen_ms: now_ms,
-    });
+    let entry = timers
+        .entry(source.to_string())
+        .or_insert_with(|| TrackFallbackTimer {
+            track_key: track_key.clone(),
+            accumulated_ms: known_pos_ms.unwrap_or(0),
+            playing_since_ms: (status == PlaybackStatus::Playing).then_some(now_ms),
+            known_duration_ms: 0,
+            anchored: known_pos_ms.is_some() || fresh_is_start,
+            unverified: false,
+            timeline_backed: known_pos_ms.is_some(),
+            last_seen_ms: now_ms,
+        });
     entry.update_and_get(&track_key, status, now_ms, known_pos_ms)
 }
 
@@ -165,9 +165,8 @@ fn sync_fallback_duration(
     gsmtc_dur_ms
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum PlaybackStatus {
     None,
     Playing,
@@ -175,18 +174,16 @@ pub enum PlaybackStatus {
     Stopped,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum RepeatMode {
     None,
     Track,
     List,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct MediaSnapshot {
     pub status: PlaybackStatus,
     pub source: String,
@@ -235,9 +232,8 @@ impl Default for MediaSnapshot {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct MediaSessionInfo {
     pub source: String,
     pub title: String,
@@ -245,16 +241,13 @@ pub struct MediaSessionInfo {
     pub status: PlaybackStatus,
 }
 
-#[derive(Debug, Clone, Deserialize, TS)]
+#[derive(Debug, Clone, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum MediaAction {
     PlayPause,
     Next,
     Previous,
-    Seek {
-        ms: u64,
-    },
+    Seek { ms: u64 },
     Shuffle,
     Repeat,
 }
@@ -273,13 +266,13 @@ pub(super) enum Cmd {
 pub struct MediaProvider {
     runtime: Mutex<Option<MediaWorker>>,
     latest: Mutex<Option<MediaSnapshot>>,
-    generation: Arc<AtomicU64>,
+    levels: levels::MediaLevelsController,
 }
 
 struct MediaWorker {
     tx: Sender<Cmd>,
-    stopped: Arc<AtomicBool>,
-    join: Option<JoinHandle<()>>,
+    /// Holdes for sin Drop (stopper tokenet) — læses aldrig direkte.
+    _worker: Worker,
 }
 
 impl Default for MediaProvider {
@@ -293,8 +286,12 @@ impl MediaProvider {
         Self {
             runtime: Mutex::new(None),
             latest: Mutex::new(None),
-            generation: Arc::new(AtomicU64::new(0)),
+            levels: levels::MediaLevelsController::new(),
         }
+    }
+
+    pub fn levels(&self) -> &levels::MediaLevelsController {
+        &self.levels
     }
 
     pub fn snapshot(&self) -> Option<MediaSnapshot> {
@@ -376,8 +373,7 @@ impl MediaProvider {
                 app,
                 super::scheduler::ProviderKind::Media,
                 None,
-                "provider://media",
-                &snap,
+                &crate::events::ProviderMedia(snap.clone()),
             );
         }
 
@@ -398,55 +394,37 @@ impl MediaProvider {
         let (tx, rx) = mpsc::channel();
         let tx_clone = tx.clone();
         let app_handle = app.clone();
-        let stopped = Arc::new(AtomicBool::new(false));
-        let stopped_thread = Arc::clone(&stopped);
-        let my_gen = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
-        let generation = Arc::clone(&self.generation);
 
         let art_dir = crate::paths::data_root().join("art");
         let _ = fs::create_dir_all(&art_dir);
         artwork::purge_legacy_art_files(&art_dir);
 
-        match std::thread::Builder::new()
-            .name("od-media".into())
-            .spawn(move || {
-                gsmtc::run_media_thread(
-                    app_handle,
-                    tx_clone,
-                    rx,
-                    art_dir,
-                    preferred_source,
-                    stopped_thread,
-                    my_gen,
-                    generation,
-                );
-            }) {
-            Ok(join) => {
-                log::info!(target: "provider:media", "Starter media-provider (od-media)");
-                *guard = Some(MediaWorker {
-                    tx,
-                    stopped,
-                    join: Some(join),
-                });
-            }
-            Err(err) => {
-                log::warn!(target: "provider:media", "Kunne ikke starte od-media-tråd: {err}");
-            }
+        // Kanalen bliver til kommandoer og wake-signaler (Rescan/Shutdown);
+        // selve livscyklussen styres af Workerens StopToken.
+        if let Some(worker) = Worker::spawn("od-media", "provider:media", move |stop| {
+            gsmtc::run_media_thread(app_handle, tx_clone, rx, art_dir, preferred_source, stop);
+        }) {
+            log::info!(target: "provider:media", "Starter media-provider (od-media)");
+            *guard = Some(MediaWorker {
+                tx,
+                _worker: worker,
+            });
         }
     }
 
     pub fn stop(&self) {
-        self.generation.fetch_add(1, Ordering::AcqRel);
+        // Workeren droppes FØR levels-controlleren: først da er providerens
+        // stop-token sat, og et sent snapshot kan ikke nå at starte en ny
+        // niveau-tråd efter levels.stop().
         let worker = self.runtime.lock().take();
-        if let Some(mut worker) = worker {
+        if let Some(worker) = worker {
             log::info!(target: "provider:media", "Stopper media-provider");
-            worker.stopped.store(true, Ordering::Release);
+            // Shutdown vækker tråden af sin recv_timeout; Workerens Drop stopper
+            // tokenet så en træg afslutning ikke kan publicere videre.
             let _ = worker.tx.send(Cmd::Shutdown);
-            if let Some(join) = worker.join.take() {
-                drop(join);
-            }
             drop(worker);
         }
+        self.levels.stop();
     }
 
     pub fn update_latest(&self, snapshot: MediaSnapshot) {
@@ -491,12 +469,13 @@ pub fn compute_timeline_ms(
         return (0, 0);
     }
 
-    let adjusted = if status == PlaybackStatus::Playing && last_updated_ms > 0 && now_ms > last_updated_ms {
-        let delta = (now_ms - last_updated_ms) as u64;
-        pos.saturating_add(delta)
-    } else {
-        pos
-    };
+    let adjusted =
+        if status == PlaybackStatus::Playing && last_updated_ms > 0 && now_ms > last_updated_ms {
+            let delta = (now_ms - last_updated_ms) as u64;
+            pos.saturating_add(delta)
+        } else {
+            pos
+        };
 
     let clamped = if dur > 0 { adjusted.min(dur) } else { adjusted };
     (clamped, dur)
@@ -544,13 +523,13 @@ fn snapshots_differ(prev: Option<&MediaSnapshot>, next: &MediaSnapshot) -> bool 
 
 #[cfg(test)]
 mod tests {
+    use super::persist::{persistable, restore, PersistedState, PersistedTimer};
     use super::{
         clean_media_title, compute_timeline_ms, extract_ambient_color,
         extract_matching_youtube_duration_ms, format_source_name, parse_duration_text,
         snapshots_differ, sync_fallback_duration, MediaSnapshot, PlaybackStatus,
         TrackFallbackTimer,
     };
-    use super::persist::{persistable, restore, PersistedState, PersistedTimer};
     use image::{Rgb, RgbImage};
     use std::collections::{BTreeMap, HashMap};
 
@@ -564,13 +543,26 @@ mod tests {
         now_ms: i64,
         known_pos_ms: Option<u64>,
     ) -> u64 {
-        super::update_fallback_timer(timers, source, title, artist, status, now_ms, known_pos_ms, true).0
+        super::update_fallback_timer(
+            timers,
+            source,
+            title,
+            artist,
+            status,
+            now_ms,
+            known_pos_ms,
+            true,
+        )
+        .0
     }
 
     #[test]
     fn formats_known_and_unknown_sources() {
         assert_eq!(format_source_name("Spotify.exe"), "Spotify");
-        assert_eq!(format_source_name("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"), "Spotify");
+        assert_eq!(
+            format_source_name("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"),
+            "Spotify"
+        );
         assert_eq!(format_source_name("msedge.exe"), "Microsoft Edge");
         assert_eq!(format_source_name("308046B0AF4A39CB"), "Firefox");
         assert_eq!(format_source_name("foobar2000.exe"), "Foobar2000");
@@ -579,11 +571,29 @@ mod tests {
     #[test]
     fn computes_timeline_with_max_seek_fallback_and_start_offset() {
         assert_eq!(
-            compute_timeline_ms(0, 12_000, 0, 0, 180_000, 1_000, 3_500, PlaybackStatus::Playing),
+            compute_timeline_ms(
+                0,
+                12_000,
+                0,
+                0,
+                180_000,
+                1_000,
+                3_500,
+                PlaybackStatus::Playing
+            ),
             (14_500, 180_000)
         );
         assert_eq!(
-            compute_timeline_ms(5_000, 25_000, 65_000, 0, 0, 1_000, 1_000, PlaybackStatus::Paused),
+            compute_timeline_ms(
+                5_000,
+                25_000,
+                65_000,
+                0,
+                0,
+                1_000,
+                1_000,
+                PlaybackStatus::Paused
+            ),
             (20_000, 60_000)
         );
         assert_eq!(
@@ -591,7 +601,16 @@ mod tests {
             (10_000, 90_000)
         );
         assert_eq!(
-            compute_timeline_ms(0, 89_000, 90_000, 0, 0, 1_000, 10_000, PlaybackStatus::Playing),
+            compute_timeline_ms(
+                0,
+                89_000,
+                90_000,
+                0,
+                0,
+                1_000,
+                10_000,
+                PlaybackStatus::Playing
+            ),
             (90_000, 90_000)
         );
         // Empty GSMTC timeline (Firefox) must return (0, 0) rather than fabricating now - last_updated.
@@ -721,7 +740,10 @@ mod tests {
             ),
             5_000
         );
-        assert_eq!(sync_fallback_duration(&mut timers, "Firefox", 220_000), 220_000);
+        assert_eq!(
+            sync_fallback_duration(&mut timers, "Firefox", 220_000),
+            220_000
+        );
 
         // Pause -> Firefox clears GSMTC timeline (pos=0, dur=0 -> None / 0)
         assert_eq!(
@@ -771,7 +793,10 @@ mod tests {
 
     #[test]
     fn parses_youtube_duration_and_matches_video_renderer() {
-        assert_eq!(clean_media_title("(3) KØRER GALT I TUNET VOLVO! - YouTube"), "KØRER GALT I TUNET VOLVO!");
+        assert_eq!(
+            clean_media_title("(3) KØRER GALT I TUNET VOLVO! - YouTube"),
+            "KØRER GALT I TUNET VOLVO!"
+        );
         assert_eq!(parse_duration_text("52:13"), Some(3_133_000));
         assert_eq!(parse_duration_text("1:02:05"), Some(3_725_000));
         assert_eq!(parse_duration_text("LIVE"), None);
@@ -862,25 +887,53 @@ mod tests {
         let mut timers: HashMap<String, TrackFallbackTimer> = HashMap::new();
         assert_eq!(
             super::update_fallback_timer(
-                &mut timers, "Firefox", "Video", "Kanal", PlaybackStatus::Playing, 1_000, None, false,
+                &mut timers,
+                "Firefox",
+                "Video",
+                "Kanal",
+                PlaybackStatus::Playing,
+                1_000,
+                None,
+                false,
             ),
             (0, false)
         );
         assert_eq!(
             super::update_fallback_timer(
-                &mut timers, "Firefox", "Video", "Kanal", PlaybackStatus::Playing, 6_000, None, false,
+                &mut timers,
+                "Firefox",
+                "Video",
+                "Kanal",
+                PlaybackStatus::Playing,
+                6_000,
+                None,
+                false,
             ),
             (0, false)
         );
         assert_eq!(
             super::update_fallback_timer(
-                &mut timers, "Firefox", "Anden Video", "Kanal", PlaybackStatus::Playing, 10_000, None, false,
+                &mut timers,
+                "Firefox",
+                "Anden Video",
+                "Kanal",
+                PlaybackStatus::Playing,
+                10_000,
+                None,
+                false,
             ),
             (0, true)
         );
         assert_eq!(
             super::update_fallback_timer(
-                &mut timers, "Firefox", "Anden Video", "Kanal", PlaybackStatus::Playing, 15_000, None, false,
+                &mut timers,
+                "Firefox",
+                "Anden Video",
+                "Kanal",
+                PlaybackStatus::Playing,
+                15_000,
+                None,
+                false,
             ),
             (5_000, true)
         );
@@ -891,13 +944,27 @@ mod tests {
         let mut timers: HashMap<String, TrackFallbackTimer> = HashMap::new();
         assert_eq!(
             super::update_fallback_timer(
-                &mut timers, "Firefox", "Video", "Kanal", PlaybackStatus::Playing, 1_000, Some(5_000), false,
+                &mut timers,
+                "Firefox",
+                "Video",
+                "Kanal",
+                PlaybackStatus::Playing,
+                1_000,
+                Some(5_000),
+                false,
             ),
             (5_000, true)
         );
         assert_eq!(
             super::update_fallback_timer(
-                &mut timers, "Firefox", "Video", "Kanal", PlaybackStatus::Playing, 11_000, None, false,
+                &mut timers,
+                "Firefox",
+                "Video",
+                "Kanal",
+                PlaybackStatus::Playing,
+                11_000,
+                None,
+                false,
             ),
             (15_000, true)
         );
@@ -907,27 +974,62 @@ mod tests {
     fn unobserved_gap_while_playing_makes_position_unknown() {
         let mut timers: HashMap<String, TrackFallbackTimer> = HashMap::new();
         let first = super::update_fallback_timer(
-            &mut timers, "Firefox", "Video", "Kanal", PlaybackStatus::Playing, 1_000, None, true,
+            &mut timers,
+            "Firefox",
+            "Video",
+            "Kanal",
+            PlaybackStatus::Playing,
+            1_000,
+            None,
+            true,
         );
         assert_eq!(first, (0, true));
         let after_gap = super::update_fallback_timer(
-            &mut timers, "Firefox", "Video", "Kanal", PlaybackStatus::Playing, 1_000 + 121_000, None, true,
+            &mut timers,
+            "Firefox",
+            "Video",
+            "Kanal",
+            PlaybackStatus::Playing,
+            1_000 + 121_000,
+            None,
+            true,
         );
         assert!(!after_gap.1);
 
         let mut timers: HashMap<String, TrackFallbackTimer> = HashMap::new();
         let _ = super::update_fallback_timer(
-            &mut timers, "Firefox", "Video", "Kanal", PlaybackStatus::Playing, 1_000, None, true,
+            &mut timers,
+            "Firefox",
+            "Video",
+            "Kanal",
+            PlaybackStatus::Playing,
+            1_000,
+            None,
+            true,
         );
         assert_eq!(
             super::update_fallback_timer(
-                &mut timers, "Firefox", "Video", "Kanal", PlaybackStatus::Paused, 6_000, None, true,
+                &mut timers,
+                "Firefox",
+                "Video",
+                "Kanal",
+                PlaybackStatus::Paused,
+                6_000,
+                None,
+                true,
             ),
             (5_000, true)
         );
         assert_eq!(
             super::update_fallback_timer(
-                &mut timers, "Firefox", "Video", "Kanal", PlaybackStatus::Paused, 6_000 + 600_000, None, true,
+                &mut timers,
+                "Firefox",
+                "Video",
+                "Kanal",
+                PlaybackStatus::Paused,
+                6_000 + 600_000,
+                None,
+                true,
             ),
             (5_000, true)
         );
@@ -944,7 +1046,11 @@ mod tests {
                 known_duration_ms: 0,
             },
         );
-        PersistedState { version: 1, saved_at_ms: 100_000, timers }
+        PersistedState {
+            version: 1,
+            saved_at_ms: 100_000,
+            timers,
+        }
     }
 
     #[test]
@@ -952,7 +1058,14 @@ mod tests {
         let mut timers = restore(restored_state());
         assert_eq!(
             super::update_fallback_timer(
-                &mut timers, "Firefox", "Video", "Kanal", PlaybackStatus::Playing, 130_000, None, false,
+                &mut timers,
+                "Firefox",
+                "Video",
+                "Kanal",
+                PlaybackStatus::Playing,
+                130_000,
+                None,
+                false,
             ),
             (100_000, true)
         );
@@ -962,14 +1075,28 @@ mod tests {
     fn restored_timer_is_unknown_when_stale_or_track_changed() {
         let mut timers = restore(restored_state());
         let stale = super::update_fallback_timer(
-            &mut timers, "Firefox", "Video", "Kanal", PlaybackStatus::Playing, 100_000 + 121_000, None, false,
+            &mut timers,
+            "Firefox",
+            "Video",
+            "Kanal",
+            PlaybackStatus::Playing,
+            100_000 + 121_000,
+            None,
+            false,
         );
         assert!(!stale.1);
 
         let mut timers = restore(restored_state());
         assert_eq!(
             super::update_fallback_timer(
-                &mut timers, "Firefox", "Helt Anden Video", "Kanal", PlaybackStatus::Playing, 110_000, None, false,
+                &mut timers,
+                "Firefox",
+                "Helt Anden Video",
+                "Kanal",
+                PlaybackStatus::Playing,
+                110_000,
+                None,
+                false,
             ),
             (0, false)
         );
@@ -979,13 +1106,34 @@ mod tests {
     fn persistable_skips_unknown_and_timeline_backed_timers() {
         let mut timers: HashMap<String, TrackFallbackTimer> = HashMap::new();
         let _ = super::update_fallback_timer(
-            &mut timers, "Firefox", "Video", "Kanal", PlaybackStatus::Playing, 1_000, None, false,
+            &mut timers,
+            "Firefox",
+            "Video",
+            "Kanal",
+            PlaybackStatus::Playing,
+            1_000,
+            None,
+            false,
         );
         let _ = super::update_fallback_timer(
-            &mut timers, "Spotify", "Sang", "Kunstner", PlaybackStatus::Playing, 1_000, Some(2_000), false,
+            &mut timers,
+            "Spotify",
+            "Sang",
+            "Kunstner",
+            PlaybackStatus::Playing,
+            1_000,
+            Some(2_000),
+            false,
         );
         let _ = super::update_fallback_timer(
-            &mut timers, "Edge", "Klip", "Kanal", PlaybackStatus::Playing, 1_000, None, true,
+            &mut timers,
+            "Edge",
+            "Klip",
+            "Kanal",
+            PlaybackStatus::Playing,
+            1_000,
+            None,
+            true,
         );
         let map = persistable(&timers);
         assert!(!map.contains_key("Firefox"));
@@ -1005,9 +1153,15 @@ mod tests {
             updated_at: 1_000,
             ..MediaSnapshot::default()
         };
-        let b = MediaSnapshot { updated_at: 60_000, ..a.clone() };
+        let b = MediaSnapshot {
+            updated_at: 60_000,
+            ..a.clone()
+        };
         assert!(!snapshots_differ(Some(&a), &b));
-        let c = MediaSnapshot { position_known: true, ..b.clone() };
+        let c = MediaSnapshot {
+            position_known: true,
+            ..b.clone()
+        };
         assert!(snapshots_differ(Some(&a), &c));
     }
 

@@ -1,4 +1,5 @@
 pub mod agents;
+pub mod audio;
 pub mod cpu_sensor;
 pub mod discord;
 pub mod gpu;

@@ -26,7 +26,7 @@ Most desktop widget tools rely on polling loops, heavy Electron processes, or We
 - **~7.5 MB native release executable** (`6.45 MB` prior to the D3D11 wallpaper subsystem; `7.89 MB` / `7.53 MiB` measured with the full engine included) with no bundled Node runtime.
 - **Push-based IPC — zero polling loops:** Providers are reference-counted per active widget window (`src-tauri/src/providers/scheduler.rs`) and emit Tauri events on OS changes or hardware cadence. Widgets animate in CSS without idle `requestAnimationFrame` loops.
 - **Direct Win32 desktop integration:** Widgets anchor underneath normal application windows on the desktop layer (`HWND_BOTTOM`), never steal focus (`MA_NOACTIVATE`), survive Explorer restarts (`TaskbarCreated`), and respond properly to `Win+D` Show Desktop.
-- **No accounts, no home-grown telemetry:** Open Dock itself collects nothing — no analytics pipeline, no crash uploader, no server run by the authors. Features do talk to third-party services when the feature requires it, always through Rust: weather forecasts (MET Norway / Open-Meteo), curated wallpaper downloads (Unsplash), update checks (GitHub Releases), Discord Rich Presence and avatars (discord.com / cdn.discordapp.com, optionally via ossidev.dk), and song-duration lookup for browser media that doesn't report it (youtube.com). Nothing is sent anywhere else.
+- **No accounts, no home-grown telemetry:** Open Dock itself collects nothing — no analytics pipeline, no crash uploader, no server run by the authors. Features do talk to third-party services when the feature requires it, always through Rust: weather forecasts (MET Norway / Open-Meteo), curated wallpaper downloads (Unsplash), update checks (GitHub Releases), Discord Rich Presence and avatars (discord.com / cdn.discordapp.com, optionally via ossidev.dk), and song-duration lookup for browser media that doesn't report it (youtube.com). Nothing is sent anywhere else. Audio for the visualizers (media equalizer and Discord speaking bars) is analysed locally in memory only — never stored, never sent anywhere.
 
 ---
 
@@ -49,7 +49,7 @@ flowchart LR
         WE --> WH["24H2/25H2 Raised Desktop &\nWorkerW Host · host.rs"]
     end
 
-    subgraph IPC ["Type-Safe IPC (ts-rs)"]
+    subgraph IPC ["Type-Safe IPC (tauri-specta)"]
         S -- "Tauri Events + Commands" --> TS["Generated Bindings\nsrc/shared/bindings/"]
     end
 
@@ -103,7 +103,7 @@ All system, media, voice, and weather feeds flow through [`src-tauri/src/provide
 
 - **Freeform Widgets:** `Clock`, `Player` (GSMTC with multi-source chips), `System` (CPU/RAM/GPU/VRAM/Net/Disk + 60-point sparkline), `Weather` (hourly/7-day curve), `Note` (checklists/notes), and `Discord` (voice activity).
 - **Adaptive Clusters (`All-in-One Box`, `Mini Trio`, `Capsule Bar`, Custom):** Compact multi-module docks (`232` / `264` / `288u`) that dynamically expand on active playback, system load, or click using synchronized two-phase Win32 window sizing.
-- **Themes & Control Center:** **Aurora** (frosted light glass), **Lærk** (warm ceramic stone glass), and **Grafit** (smoked obsidian + `#7FE3C1` mint), configured in a Dark/Light Control Center (`Gallery`, `Desktop`, `Wallpapers`, `Themes`, `Settings`) with dot-grid drag snapping (~120 Hz Rust drag loop) and JSON layout import/export.
+- **Themes & Control Center:** **Aurora** (frosted light glass), **Lærk** (warm ceramic stone glass), and **Grafit** (smoked obsidian + `#7FE3C1` mint), configured in a Dark/Light Control Center (`Gallery`, `Desktop`, `Wallpapers`, `Themes`, `Settings`) with dot-grid drag snapping (~120 Hz Rust drag loop).
 
 <p align="center">
   <img src="docs/assets/control-center-gallery.jpg" alt="Control Center gallery with live widget cluster previews" width="32%" />
@@ -133,7 +133,7 @@ npm run build:tauri
 ### Verification Commands
 
 ```powershell
-# Regenerate TypeScript IPC types from Rust (ts-rs)
+# Regenerate TypeScript IPC types from Rust (tauri-specta)
 npm run bindings
 
 # Frontend checks

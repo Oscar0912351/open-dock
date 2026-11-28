@@ -1,13 +1,13 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import type { ClusterConfig } from "../../shared/bindings/ClusterConfig";
-import type { Location } from "../../shared/bindings/Location";
-import type { ModuleMode } from "../../shared/bindings/ModuleMode";
-import type { MotionPreset } from "../../shared/bindings/MotionPreset";
-import type { SystemCaps } from "../../shared/bindings/SystemCaps";
-import type { ThemeId } from "../../shared/bindings/ThemeId";
-import type { WeatherSnapshot } from "../../shared/bindings/WeatherSnapshot";
-import type { WidgetInstance } from "../../shared/bindings/WidgetInstance";
+import type { ClusterConfig } from "../../shared/bindings";
+import type { Location } from "../../shared/bindings";
+import type { ModuleMode } from "../../shared/bindings";
+import type { MotionPreset } from "../../shared/bindings";
+import type { SystemCaps } from "../../shared/bindings";
+import type { ThemeId } from "../../shared/bindings";
+import type { WeatherSnapshot } from "../../shared/bindings";
+import type { WidgetInstance } from "../../shared/bindings";
 import { useProvider } from "../../shared/hooks/useProvider";
 import { t } from "../../shared/i18n";
 import { ipc } from "../../shared/ipc";
@@ -16,13 +16,13 @@ import {
   computeAgentsExpandedHeight,
   filterAgentSessions,
   resolveAgentsSettings,
-} from "../kinds/agents/Agents";
-import { computeDiscordExpandedHeight } from "../kinds/discord/Discord";
-import { resolveNowPlayingSettings } from "../kinds/nowPlaying/NowPlaying";
-import { computeTimerExpandedHeight } from "../kinds/timer/Timer";
+} from "../kinds/agents/settings";
+import { computeDiscordExpandedHeight } from "../kinds/discord/settings";
+import { resolveNowPlayingSettings } from "../kinds/nowPlaying/settings";
+import { computeTimerExpandedHeight } from "../kinds/timer/settings";
 import { useClusterTimers } from "../kinds/timer/useTimers";
 import { useSystemHistory } from "../kinds/system/useSystemHistory";
-import { resolveWeatherSettings } from "../kinds/weather/Weather";
+import { resolveWeatherSettings } from "../kinds/weather/settings";
 import type { ClusterFrameInfo } from "../WidgetShell";
 import { ClusterModuleView, ClusterPillBarHeader, type ClusterModuleSharedData } from "./CompactModules";
 import { useHysteresisSignal } from "./useHysteresisSignal";
@@ -154,7 +154,7 @@ export function ClusterShell({
   const timerActiveModuleIds = useMemo(() => {
     const active = new Set<string>();
     for (const id of timerModuleIds) {
-      if ((timerSnapshots.get(id)?.items.length ?? 0) > 0) active.add(id);
+      if ((timerSnapshots.get(id)?.snapshot.items.length ?? 0) > 0) active.add(id);
     }
     return active;
   }, [timerModuleIds, timerSnapshots]);
@@ -163,7 +163,7 @@ export function ClusterShell({
     const finished = new Set<string>();
     for (const id of timerModuleIds) {
       const snap = timerSnapshots.get(id);
-      if (snap?.items.some((item) => item.status === "finished")) finished.add(id);
+      if (snap?.snapshot.items.some((item) => item.status === "finished")) finished.add(id);
     }
     return finished;
   }, [timerModuleIds, timerSnapshots]);
@@ -353,7 +353,7 @@ export function ClusterShell({
       } else if (mod.kind === "discord") {
         map.set(mod.id, computeDiscordExpandedHeight(discordSnapshot));
       } else if (mod.kind === "timer") {
-        const items = timerSnapshots.get(mod.id)?.items ?? [];
+        const items = timerSnapshots.get(mod.id)?.snapshot.items ?? [];
         map.set(mod.id, computeTimerExpandedHeight(items, focusedModuleIds.has(mod.id)));
       }
     }

@@ -1,5 +1,5 @@
-use std::path::Path;
 use serde_json::Value;
+use std::path::Path;
 
 use super::super::common::*;
 use super::super::{AgentPaths, SourceCache};
@@ -21,9 +21,14 @@ impl AgentAdapter for CursorAdapter {
         let Some(db_path) = paths.cursor_db.as_deref() else {
             return Vec::new();
         };
-        SourceCache::scan_db_cached(&mut cache, db_path, procs, now, |fp| fp, |_| {
-            scan_cursor(db_path, procs, now)
-        })
+        SourceCache::scan_db_cached(
+            &mut cache,
+            db_path,
+            procs,
+            now,
+            |fp| fp,
+            |_| scan_cursor(db_path, procs, now),
+        )
     }
 }
 
@@ -96,10 +101,7 @@ pub fn scan_cursor(db_path: &Path, procs: &ProcessIndex, now: i64) -> Vec<AgentS
                     .and_then(non_empty_trimmed)
             });
 
-        let raw_status = data
-            .get("status")
-            .and_then(Value::as_str)
-            .unwrap_or("none");
+        let raw_status = data.get("status").and_then(Value::as_str).unwrap_or("none");
         if raw_status == "none" && title.is_none() {
             continue;
         }
@@ -111,7 +113,10 @@ pub fn scan_cursor(db_path: &Path, procs: &ProcessIndex, now: i64) -> Vec<AgentS
 
         let last_active_ms = normalize_epoch_ms(last_updated_at);
         let (status, detail) = if blocking && cursor_running {
-            (AgentStatus::Waiting, Some("Afventer godkendelse".to_string()))
+            (
+                AgentStatus::Waiting,
+                Some("Afventer godkendelse".to_string()),
+            )
         } else if matches!(raw_status, "running" | "generating" | "streaming") && cursor_running {
             (AgentStatus::Working, Some("Arbejder…".to_string()))
         } else if raw_status == "completed" {

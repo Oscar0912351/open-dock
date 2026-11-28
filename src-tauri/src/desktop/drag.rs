@@ -1,9 +1,7 @@
-use std::{
-    sync::atomic::Ordering,
-    time::Duration,
-};
+use std::{sync::atomic::Ordering, time::Duration};
+use tauri_specta::Event as _;
 
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 use windows::Win32::{
     Foundation::{HWND, POINT},
@@ -39,8 +37,12 @@ pub fn set_edit_mode(app: &AppHandle, on: bool) -> Result<(), AppError> {
 
     if !on {
         *state.selected_widget.write() = None;
-        let _ = app.emit("edit://selected", EditSelected { id: None });
-        let _ = app.emit("edit://dragging", EditDragging { id: None });
+        if let Err(err) = crate::events::EditSelectedEvent(EditSelected { id: None }).emit(app) {
+            log::warn!("Kunne ikke sende edit://selected: {err}");
+        }
+        if let Err(err) = crate::events::EditDraggingEvent(EditDragging { id: None }).emit(app) {
+            log::warn!("Kunne ikke sende edit://dragging: {err}");
+        }
         overlay::clear_guides(app);
         overlay::close_all(app);
     }
@@ -51,7 +53,7 @@ pub fn set_edit_mode(app: &AppHandle, on: bool) -> Result<(), AppError> {
         overlay::open_all(app)?;
     }
 
-    if let Err(error) = app.emit("edit://mode", EditModeState { on }) {
+    if let Err(error) = crate::events::EditModeChanged(EditModeState { on }).emit(app) {
         log::warn!("Kunne ikke sende edit://mode: {error}");
     }
     super::fullscreen::trigger_check();
@@ -135,7 +137,11 @@ pub fn begin_drag(app: &AppHandle, id: Uuid) -> Result<(), AppError> {
         let mut selected = state.selected_widget.write();
         if *selected != Some(id) {
             *selected = Some(id);
-            let _ = app.emit("edit://selected", EditSelected { id: Some(id) });
+            if let Err(err) =
+                crate::events::EditSelectedEvent(EditSelected { id: Some(id) }).emit(app)
+            {
+                log::warn!("Kunne ikke sende edit://selected: {err}");
+            }
         }
     }
 
@@ -201,7 +207,8 @@ pub fn begin_drag(app: &AppHandle, id: Uuid) -> Result<(), AppError> {
         .map(|other| {
             let obase = widget::effective_base_size(app, other);
             let mut per_mon = Vec::new();
-            if let Some(geom) = monitors::resolve_placement_with_size(other, &monitor_infos, obase) {
+            if let Some(geom) = monitors::resolve_placement_with_size(other, &monitor_infos, obase)
+            {
                 if let Some(m) = monitor_infos.iter().find(|m| m.name == geom.monitor_name) {
                     let s = m.scale.max(0.5);
                     per_mon.push((
@@ -291,10 +298,7 @@ fn run_drag_loop(session: DragSession) {
         session.orig_w as i32,
         session.orig_h as i32,
     );
-    let mut last_log_pt = PointF {
-        x: 0.0,
-        y: 0.0,
-    };
+    let mut last_log_pt = PointF { x: 0.0, y: 0.0 };
     let mut last_log_h = 0.0;
 
     loop {
@@ -316,9 +320,7 @@ fn run_drag_loop(session: DragSession) {
                 widget::emit_placement(&session.app, &session.label, &placement);
             }
             overlay::clear_guides(&session.app);
-            let _ = session
-                .app
-                .emit("edit://dragging", EditDragging { id: None });
+            let _ = crate::events::EditDraggingEvent(EditDragging { id: None }).emit(&session.app);
             state.dragging.store(false, Ordering::Release);
             return;
         }
@@ -339,9 +341,10 @@ fn run_drag_loop(session: DragSession) {
                 continue;
             }
             has_moved = true;
-            let _ = session
-                .app
-                .emit("edit://dragging", EditDragging { id: Some(session.id) });
+            let _ = crate::events::EditDraggingEvent(EditDragging {
+                id: Some(session.id),
+            })
+            .emit(&session.app);
         }
 
         let alt_down = is_vk_down(VK_MENU.0 as i32);
@@ -352,7 +355,9 @@ fn run_drag_loop(session: DragSession) {
         prev_alt = alt_down;
 
         let cur_size = window.outer_size().ok();
-        let cur_w = cur_size.map(|s| s.width as i32).unwrap_or(session.orig_w as i32);
+        let cur_w = cur_size
+            .map(|s| s.width as i32)
+            .unwrap_or(session.orig_w as i32);
         let cur_h = cur_size
             .map(|s| s.height as i32)
             .unwrap_or(session.orig_h as i32);
@@ -465,9 +470,7 @@ fn run_drag_loop(session: DragSession) {
     }
 
     overlay::clear_guides(&session.app);
-    let _ = session
-        .app
-        .emit("edit://dragging", EditDragging { id: None });
+    let _ = crate::events::EditDraggingEvent(EditDragging { id: None }).emit(&session.app);
 
     if has_moved {
         let mon = &session.monitor_entries[last_monitor_idx].info;
@@ -543,10 +546,7 @@ fn find_monitor_idx(
         return idx;
     }
 
-    entries
-        .iter()
-        .position(|e| e.info.is_primary)
-        .unwrap_or(0)
+    entries.iter().position(|e| e.info.is_primary).unwrap_or(0)
 }
 
 fn overlap_area(rect: RectI, x: i32, y: i32, w: i32, h: i32) -> i64 {

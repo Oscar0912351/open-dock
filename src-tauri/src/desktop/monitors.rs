@@ -7,9 +7,9 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use specta::Type;
 use tauri::{AppHandle, Manager, WebviewWindow};
 use tokio::time::{interval, MissedTickBehavior};
-use ts_rs::TS;
 
 use crate::{
     config::schema::{MonitorKey, Placement, RectF, RectI, SizeF, VerticalAnchor, WidgetInstance},
@@ -18,9 +18,8 @@ use crate::{
 
 use super::{plate::LumaGrid, wallpaper, zorder};
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct MonitorInfo {
     pub name: String,
     pub rect: RectI,
@@ -68,9 +67,8 @@ pub struct TauriMonitorSnapshot {
     pub is_primary: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct WidgetPlacement {
     pub id: String,
     pub monitor: String,
@@ -83,9 +81,7 @@ pub fn list_tauri_monitors(app: &AppHandle) -> Vec<TauriMonitorSnapshot> {
     let primary_name = primary
         .as_ref()
         .and_then(|m| m.name().map(|n| n.to_string()));
-    let primary_pos = primary
-        .as_ref()
-        .map(|m| (m.position().x, m.position().y));
+    let primary_pos = primary.as_ref().map(|m| (m.position().x, m.position().y));
 
     let Ok(monitors) = app.available_monitors() else {
         return Vec::new();
@@ -279,9 +275,7 @@ pub fn resolve_placement_with_size(
         .cluster
         .as_ref()
         .filter(|c| c.anchor == VerticalAnchor::Bottom)
-        .map(|c| {
-            (c.initial_height() * instance.scale as f64 * scale).round() as i32 - phys_h
-        })
+        .map(|c| (c.initial_height() * instance.scale as f64 * scale).round() as i32 - phys_h)
         .unwrap_or(0);
     let phys_y = mon.work_area.y + (instance.placement.y * scale).round() as i32 + anchor_offset;
 
@@ -468,7 +462,7 @@ mod tests {
         assert_eq!(on_m2.phys_h, (132.0 * 1.5_f64).round() as u32);
 
         // Disconnected Monitor 2 -> clamped onto Monitor 1, saved placement untouched
-        let disconnected = resolve_placement(&widget, &[m1.clone()]).unwrap();
+        let disconnected = resolve_placement(&widget, std::slice::from_ref(&m1)).unwrap();
         assert_eq!(disconnected.monitor_name, m1.name);
         assert!(disconnected.phys_x + disconnected.phys_w as i32 <= m1.work_area.width);
         assert_eq!(widget.placement.monitor.name, m2.name);

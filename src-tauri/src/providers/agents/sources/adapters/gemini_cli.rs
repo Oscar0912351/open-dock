@@ -1,8 +1,8 @@
-use std::path::Path;
 use super::super::common::*;
 use super::super::{AgentPaths, CachedFileSession, SourceCache};
 use super::AgentAdapter;
 use crate::providers::agents::{process::ProcessIndex, AgentSession, AgentStatus};
+use std::path::Path;
 
 pub(super) struct GeminiCliAdapter;
 
@@ -102,4 +102,3 @@ fn scan_gemini_cli_cached(
     }
     out
 }
-

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { MediaSnapshot } from "../../../shared/bindings/MediaSnapshot";
+import type { MediaSnapshot } from "../../../shared/bindings";
 
 export function computeLivePositionMs(
   snapshot: MediaSnapshot | null,

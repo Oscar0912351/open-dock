@@ -1,8 +1,9 @@
 use std::{collections::HashMap, sync::atomic::Ordering};
+use tauri_specta::Event as _;
 
 use tauri::{
-    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, WebviewUrl,
-    WebviewWindow, WebviewWindowBuilder,
+    AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
 };
 use uuid::Uuid;
 use windows::Win32::{
@@ -23,7 +24,7 @@ use crate::{
 };
 
 pub fn emit_placement(app: &AppHandle, label: &str, placement: &WidgetPlacement) {
-    if let Err(error) = app.emit_filter("widget://placement", placement, |target| {
+    if let Err(error) = crate::events::WidgetPlacementEvent(placement.clone()).emit_filter(app, |target| {
         matches!(crate::util::event_target_label(target), Some(l) if l == label || l == "control")
     }) {
         log::warn!("Kunne ikke sende widget://placement til {label}: {error}");
@@ -88,25 +89,24 @@ pub fn spawn_one(app: &AppHandle, instance: &WidgetInstance) -> Result<(), AppEr
     let logical_w = (base_w * instance.scale as f64).round().max(32.0);
     let logical_h = (base_h * instance.scale as f64).round().max(32.0);
 
-    let window = crate::windows::apply_webview_defaults(
-        WebviewWindowBuilder::new(app, &label, url),
-    )
-        .title("Open Dock")
-        .inner_size(logical_w, logical_h)
-        .position(48.0, 48.0)
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .resizable(false)
-        .maximizable(false)
-        .minimizable(false)
-        .skip_taskbar(true)
-        .focused(false)
-        .visible(false)
-        .always_on_top(false)
-        .drag_and_drop(false)
-        .background_color(tauri::window::Color(0, 0, 0, 0))
-        .build()?;
+    let window =
+        crate::windows::apply_webview_defaults(WebviewWindowBuilder::new(app, &label, url))
+            .title("Open Dock")
+            .inner_size(logical_w, logical_h)
+            .position(48.0, 48.0)
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .resizable(false)
+            .maximizable(false)
+            .minimizable(false)
+            .skip_taskbar(true)
+            .focused(false)
+            .visible(false)
+            .always_on_top(false)
+            .drag_and_drop(false)
+            .background_color(tauri::window::Color(0, 0, 0, 0))
+            .build()?;
 
     crate::windows::webview_opt::configure_widget_webview(&window);
 
@@ -265,12 +265,15 @@ pub fn ready(app: &AppHandle, id: &str) -> Result<WidgetBoot, AppError> {
     let game_overlay = widget_game_overlay_active(app, hwnd, instance.layer);
     zorder::set_widget_game_overlay(hwnd, game_overlay);
 
+    let native_backdrop_available =
+        glass::is_windows_11() && backdrop::system_transparency_enabled();
     let effective_engine = glass::effective_engine_in_context(
         appearance.glass_engine,
         instance.glass_override_engine,
         instance.size,
         glass::is_windows_11(),
         game_overlay,
+        native_backdrop_available,
     );
     let live_backdrop = apply_widget_glass_and_backdrop(
         app,
@@ -292,7 +295,8 @@ pub fn ready(app: &AppHandle, id: &str) -> Result<WidgetBoot, AppError> {
     }
 
     let hover_inside = !edit_mode && crate::desktop::hover::is_cursor_inside_widget(app, &label);
-    if instance.reveal_on_hover
+    if game_overlay
+        || instance.reveal_on_hover
         || instance.cluster.as_ref().is_some_and(|cluster| {
             cluster
                 .modules
@@ -370,20 +374,25 @@ pub fn sync_fullscreen_widgets(
         }
         crate::windows::webview_opt::set_webview_suspended(&window, hidden || !visible);
         sync_widget_click_through(hwnd, widget.click_through, edit_mode, &label);
-        if let Err(error) = app.emit_to(
-            &label,
-            "app://game-overlay",
-            GameOverlayState { active: overlay },
-        ) {
+        if let Err(error) = crate::events::GameOverlayEvent(GameOverlayState { active: overlay })
+            .emit_to(app, &label)
+        {
             log::warn!("Kunne ikke sende app://game-overlay til {label}: {error}");
         }
     }
 
     reapply_glass_all(app);
+    // Væk hover-polleren: overlay-widgets er også hover-mål, og listen
+    // skal genberegnes når overlay slås til/fra.
+    crate::desktop::hover::poke();
 
     log::info!(
         "Spil-overlay {}",
-        if any_active { "aktiveret" } else { "deaktiveret" }
+        if any_active {
+            "aktiveret"
+        } else {
+            "deaktiveret"
+        }
     );
 }
 
@@ -421,12 +430,15 @@ pub fn apply_instance_live(app: &AppHandle, instance: &WidgetInstance) {
         sync_widget_click_through(hwnd, instance.click_through, edit_mode, &label);
     }
 
+    let native_backdrop_available =
+        glass::is_windows_11() && backdrop::system_transparency_enabled();
     let effective_engine = glass::effective_engine_in_context(
         config.appearance.glass_engine,
         instance.glass_override_engine,
         instance.size,
         glass::is_windows_11(),
         game_overlay,
+        native_backdrop_available,
     );
     let live_backdrop = apply_widget_glass_and_backdrop(
         app,
@@ -442,10 +454,13 @@ pub fn apply_instance_live(app: &AppHandle, instance: &WidgetInstance) {
         effective_engine,
         live_backdrop,
     };
-    let _ = app.emit_to(&label, "widget://glass", &glass_payload);
+    if let Err(err) = crate::events::WidgetGlass(glass_payload.clone()).emit_to(app, &label) {
+        log::warn!("Kunne ikke sende widget://glass til {label}: {err}");
+    }
 
     let id_str = instance.id.to_string();
-    if let Some(placement) = monitors::compute_widget_placement(&id_str, &window, &monitor_entries) {
+    if let Some(placement) = monitors::compute_widget_placement(&id_str, &window, &monitor_entries)
+    {
         emit_placement(app, &label, &placement);
     }
 }
@@ -454,6 +469,7 @@ pub fn reapply_glass_all(app: &AppHandle) {
     let state = app.state::<AppState>();
     let config = state.config.get();
     let win11 = glass::is_windows_11();
+    let native_backdrop_available = win11 && backdrop::system_transparency_enabled();
     let monitor_infos: Vec<MonitorInfo> = state
         .monitors
         .read()
@@ -477,6 +493,7 @@ pub fn reapply_glass_all(app: &AppHandle) {
             widget.size,
             win11,
             game_overlay,
+            native_backdrop_available,
         );
         let live_backdrop = apply_widget_glass_and_backdrop(
             app,
@@ -491,7 +508,7 @@ pub fn reapply_glass_all(app: &AppHandle) {
             effective_engine,
             live_backdrop,
         };
-        if let Err(error) = app.emit_to(&label, "widget://glass", &payload) {
+        if let Err(error) = crate::events::WidgetGlass(payload.clone()).emit_to(app, &label) {
             log::warn!("Kunne ikke sende widget://glass til {label}: {error}");
         }
     }
@@ -604,7 +621,9 @@ pub fn reposition_all(app: AppHandle) {
             let Some(window) = app_for_main.get_webview_window(&label) else {
                 continue;
             };
-            if let Err(error) = apply_window_geometry(&app_for_main, &window, widget, &monitor_infos) {
+            if let Err(error) =
+                apply_window_geometry(&app_for_main, &window, widget, &monitor_infos)
+            {
                 log::warn!("Kunne ikke genplacere {label}: {error:?}");
             }
             let id_str = widget.id.to_string();
@@ -673,7 +692,13 @@ pub fn set_focusable(app: &AppHandle, id: &str, focusable: bool) -> Result<(), A
 
 pub fn effective_base_size(app: &AppHandle, instance: &WidgetInstance) -> (f64, f64) {
     if instance.kind == WidgetKind::Cluster {
-        if let Some((w, h)) = app.state::<AppState>().cluster_sizes.read().get(&instance.id).copied() {
+        if let Some((w, h)) = app
+            .state::<AppState>()
+            .cluster_sizes
+            .read()
+            .get(&instance.id)
+            .copied()
+        {
             let width = instance
                 .cluster
                 .as_ref()
@@ -733,8 +758,16 @@ pub fn cluster_set_window_size(
         .unwrap_or(&monitor_infos[0]);
 
     let scale = mon.scale.max(0.5);
-    let clamped_w = if width.is_finite() { width.clamp(132.0, 480.0) } else { 264.0 };
-    let clamped_h = if height.is_finite() { height.clamp(40.0, 640.0) } else { 48.0 };
+    let clamped_w = if width.is_finite() {
+        width.clamp(132.0, 480.0)
+    } else {
+        264.0
+    };
+    let clamped_h = if height.is_finite() {
+        height.clamp(40.0, 640.0)
+    } else {
+        48.0
+    };
 
     let phys_w = (clamped_w * instance.scale as f64 * scale)
         .round()
@@ -760,7 +793,10 @@ pub fn cluster_set_window_size(
         backdrop::sync_from_widget(hwnd);
     }
 
-    state.cluster_sizes.write().insert(id, (clamped_w, clamped_h));
+    state
+        .cluster_sizes
+        .write()
+        .insert(id, (clamped_w, clamped_h));
 
     // For anchor-bottom klynger betyder placement.y "top ved idle-højde":
     // bundkanten holdes konstant mens kassen vokser/krymper opad.
@@ -781,7 +817,8 @@ pub fn cluster_set_window_size(
     state.config.update_placement_quiet(id, log_x, log_y);
 
     let id_str = id.to_string();
-    if let Some(placement) = monitors::compute_widget_placement(&id_str, &window, &monitor_entries) {
+    if let Some(placement) = monitors::compute_widget_placement(&id_str, &window, &monitor_entries)
+    {
         emit_placement(app, &label, &placement);
     }
 

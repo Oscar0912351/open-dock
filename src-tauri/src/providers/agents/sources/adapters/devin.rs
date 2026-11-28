@@ -1,5 +1,5 @@
-use std::path::Path;
 use std::collections::HashSet;
+use std::path::Path;
 
 use serde_json::Value;
 
@@ -23,9 +23,14 @@ impl AgentAdapter for DevinAdapter {
         let Some(db_path) = paths.devin_db.as_deref() else {
             return Vec::new();
         };
-        SourceCache::scan_db_cached(&mut cache, db_path, procs, now, |fp| fp, |inner| {
-            scan_devin_cached(db_path, procs, now, inner)
-        })
+        SourceCache::scan_db_cached(
+            &mut cache,
+            db_path,
+            procs,
+            now,
+            |fp| fp,
+            |inner| scan_devin_cached(db_path, procs, now, inner),
+        )
     }
 }
 
@@ -127,10 +132,7 @@ fn devin_relevant_msg_row(row_id: i64, raw: &str, created_at: i64) -> Option<Dev
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    let content = val
-        .get("content")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let content = val.get("content").and_then(Value::as_str).unwrap_or("");
     let tool_count = val
         .get("tool_calls")
         .and_then(Value::as_array)
@@ -165,7 +167,14 @@ fn devin_relevant_msg_row(row_id: i64, raw: &str, created_at: i64) -> Option<Dev
         }
         _ => false,
     };
-    relevant.then_some((row_id, role, tool_count, first_tool_name, has_content, created_at))
+    relevant.then_some((
+        row_id,
+        role,
+        tool_count,
+        first_tool_name,
+        has_content,
+        created_at,
+    ))
 }
 
 fn devin_main_chain_msg_row(
@@ -413,10 +422,10 @@ pub fn scan_devin_cached(
         };
 
         let turn_finished = role == "assistant" && tool_call_count == 0 && has_content;
-        let has_live_tool = !turn_finished
-            && matches!(tc_status.as_str(), "running" | "pending" | "in_progress");
-        let turn_in_progress =
-            matches!(role.as_str(), "user" | "tool") || (role == "assistant" && tool_call_count > 0);
+        let has_live_tool =
+            !turn_finished && matches!(tc_status.as_str(), "running" | "pending" | "in_progress");
+        let turn_in_progress = matches!(role.as_str(), "user" | "tool")
+            || (role == "assistant" && tool_call_count > 0);
         let msg_created_ms = normalize_epoch_ms(msg_created_at);
         let has_unfinished_live_row = live_activity_ms > msg_created_ms + 1000
             && now - live_activity_ms <= WORKING_TIMEOUT_MS;
@@ -433,7 +442,10 @@ pub fn scan_devin_cached(
                 || has_active_subagent)
         {
             if asking_user {
-                (AgentStatus::Waiting, Some("Stiller et spørgsmål".to_string()))
+                (
+                    AgentStatus::Waiting,
+                    Some("Stiller et spørgsmål".to_string()),
+                )
             } else {
                 let d = if has_active_subagent {
                     "Kører underagent".to_string()
@@ -475,9 +487,8 @@ pub fn scan_devin_cached(
         });
     }
 
-    if let Some(c) = cache.as_deref_mut() {
-        c.devin_sessions
-            .retain(|id, _| seen_ids.contains(id));
+    if let Some(c) = cache {
+        c.devin_sessions.retain(|id, _| seen_ids.contains(id));
     }
 
     out

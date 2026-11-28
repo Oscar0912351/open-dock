@@ -8,18 +8,21 @@ use std::{
     },
     time::Duration,
 };
+use tauri_specta::Event as _;
 
 use parking_lot::{Mutex, RwLock};
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 use crate::{desktop::monitors::MonitorInfo, error::AppError};
 
-use super::{defaults, migrate, schema::{Config, CONFIG_VERSION}};
+use super::{
+    defaults, migrate,
+    schema::{Config, WidgetConfigChanged, CONFIG_VERSION, WIDGET_LABEL_PREFIX},
+};
 
 const CONFIG_FILE: &str = "config.json";
 const BACKUP_FILE: &str = "config.bak.json";
 const SAVE_DEBOUNCE_MS: u64 = 300;
-static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 pub const RESTORED_BACKUP_MESSAGE: &str =
     "Dine widgets kunne ikke indlæses, så vi har hentet den seneste gemte version frem.";
 pub const RESTORED_DEFAULTS_MESSAGE: &str =
@@ -31,7 +34,7 @@ pub struct ConfigStore {
     app: Option<AppHandle>,
     save_seq: AtomicU64,
     revision: AtomicU64,
-    emitted: Mutex<u64>,
+    emitted: Mutex<(u64, Option<Arc<Config>>)>,
     write_lock: Mutex<()>,
     backed_up_session: AtomicBool,
     had_valid_file_on_load: AtomicBool,
@@ -43,7 +46,9 @@ impl ConfigStore {
         let dir = crate::paths::data_root();
         let store = Arc::new(Self::load_from_dir(dir, Some(app.clone()), primary_monitor));
         if let Some(message) = store.peek_restore_notice() {
-            let _ = app.emit("config://restored", &message);
+            if let Err(err) = crate::events::ConfigRestored(message.clone()).emit(app) {
+                log::warn!("Kunne ikke sende config://restored: {err}");
+            }
         }
         store
     }
@@ -82,13 +87,17 @@ impl ConfigStore {
                 cfg
             }
             Err(primary_err) => {
-                log::warn!("config.json kunne ikke indlæses ({primary_err}); prøver sikkerhedskopi");
+                log::warn!(
+                    "config.json kunne ikke indlæses ({primary_err}); prøver sikkerhedskopi"
+                );
                 match read_config_file(&backup_path) {
                     Ok(Some((bak, _))) => {
                         restored_from_backup = true;
                         restore_notice = Some(RESTORED_BACKUP_MESSAGE.into());
                         if let Err(error) = write_atomic(&dir, &bak) {
-                            log::warn!("Kunne ikke genskabe config.json fra sikkerhedskopi: {error:?}");
+                            log::warn!(
+                                "Kunne ikke genskabe config.json fra sikkerhedskopi: {error:?}"
+                            );
                         }
                         bak
                     }
@@ -110,7 +119,7 @@ impl ConfigStore {
             app,
             save_seq: AtomicU64::new(0),
             revision: AtomicU64::new(0),
-            emitted: Mutex::new(0),
+            emitted: Mutex::new((0, None)),
             write_lock: Mutex::new(()),
             backed_up_session: AtomicBool::new(restored_from_backup),
             had_valid_file_on_load: AtomicBool::new(had_valid),
@@ -181,19 +190,37 @@ impl ConfigStore {
 
     fn emit_latest(&self, app: &AppHandle) {
         loop {
-            let Some(mut emitted) = self.emitted.try_lock() else { return };
+            let Some(mut emitted) = self.emitted.try_lock() else {
+                return;
+            };
             let (revision, snapshot) = {
                 let guard = self.config.read();
                 (self.revision.load(Ordering::Acquire), Arc::clone(&*guard))
             };
-            if revision > *emitted {
-                if let Err(error) = app.emit("config://changed", &*snapshot) {
+            if revision > emitted.0 {
+                // Kontrolcenter og overlay får hele configen; widget-vinduer
+                // får kun deres egne dele via widget://config (se under).
+                if let Err(error) =
+                    crate::events::ConfigChanged((*snapshot).clone()).emit_filter(app, |target| {
+                        crate::util::event_target_label(target)
+                            .is_some_and(|label| !label.starts_with(WIDGET_LABEL_PREFIX))
+                    })
+                {
                     log::warn!("Kunne ikke sende config://changed: {error}");
                 }
-                *emitted = revision;
+                for (label, payload) in widget_config_changes(emitted.1.as_deref(), &snapshot) {
+                    if let Err(error) =
+                        crate::events::WidgetConfigEvent(payload).emit_to(app, label.clone())
+                    {
+                        log::debug!("Kunne ikke sende widget://config til {label}: {error}");
+                    }
+                }
+                *emitted = (revision, Some(Arc::clone(&snapshot)));
             }
             drop(emitted);
-            if self.revision.load(Ordering::Acquire) == revision { return; }
+            if self.revision.load(Ordering::Acquire) == revision {
+                return;
+            }
         }
     }
 
@@ -202,8 +229,7 @@ impl ConfigStore {
         {
             let mut guard = self.config.write();
             let needs_update = guard.widgets.iter().any(|w| {
-                w.id == id
-                    && ((w.placement.x - x).abs() > 0.25 || (w.placement.y - y).abs() > 0.25)
+                w.id == id && ((w.placement.x - x).abs() > 0.25 || (w.placement.y - y).abs() > 0.25)
             });
             if needs_update {
                 if let Some(target) = Arc::make_mut(&mut *guard)
@@ -255,7 +281,7 @@ impl ConfigStore {
             return;
         }
         let store = Arc::clone(self);
-        let _ = tauri::async_runtime::spawn(async move {
+        std::mem::drop(tauri::async_runtime::spawn(async move {
             tokio::time::sleep(Duration::from_millis(SAVE_DEBOUNCE_MS)).await;
             if store.save_seq.load(Ordering::Acquire) != seq {
                 return;
@@ -267,8 +293,43 @@ impl ConfigStore {
                     }
                 }
             });
-        });
+        }));
     }
+}
+
+/// Beregner hvilke widget-vinduer der skal have et målrettet config-event:
+/// alle når der ingen tidligere emission er (`prev` None), ellers kun widgets
+/// hvis instans ændrede sig, som er nye — eller alle, hvis delt appearance,
+/// vejr-lokationer eller sprog ændrede sig.
+pub fn widget_config_changes(
+    prev: Option<&Config>,
+    next: &Config,
+) -> Vec<(String, WidgetConfigChanged)> {
+    let shared_changed = prev.is_none_or(|p| {
+        p.appearance != next.appearance
+            || p.weather.locations != next.weather.locations
+            || p.general.language != next.general.language
+    });
+    let mut out = Vec::new();
+    for widget in &next.widgets {
+        let include = shared_changed
+            || prev.is_none_or(|p| match p.widgets.iter().find(|w| w.id == widget.id) {
+                None => true,
+                Some(old) => old != widget,
+            });
+        if include {
+            out.push((
+                widget.window_label(),
+                WidgetConfigChanged {
+                    instance: widget.clone(),
+                    appearance: next.appearance.clone(),
+                    locations: next.weather.locations.clone(),
+                    language: next.general.language,
+                },
+            ));
+        }
+    }
+    out
 }
 
 fn read_config_file(path: &Path) -> Result<Option<(Config, bool)>, String> {
@@ -288,28 +349,17 @@ fn read_config_file(path: &Path) -> Result<Option<(Config, bool)>, String> {
 }
 
 fn write_atomic(dir: &Path, config: &Config) -> Result<(), AppError> {
-    fs::create_dir_all(dir).map_err(AppError::ConfigWrite)?;
-    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp_path = dir.join(format!("config.{}.{}.tmp", std::process::id(), seq));
     let final_path = dir.join(CONFIG_FILE);
     let json = serde_json::to_string_pretty(config)
         .map_err(|error| AppError::Other(format!("JSON-serialisering fejlede: {error}")))?;
 
-    if let Err(error) = fs::write(&tmp_path, json) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(AppError::ConfigWrite(error));
-    }
-
-    if fs::rename(&tmp_path, &final_path).is_err() {
+    // Config er kritisk — én genprøvelse efter 15 ms hvis en antivirus eller
+    // indexerer midlertidigt låser filen.
+    if let Err(error) = crate::util::write_atomic(&final_path, json.as_bytes()) {
+        log::warn!("Første skrivning af config.json fejlede ({error}) — prøver igen om 15 ms");
         std::thread::sleep(Duration::from_millis(15));
-        if fs::rename(&tmp_path, &final_path).is_err() {
-            if let Err(error) = fs::copy(&tmp_path, &final_path) {
-                let _ = fs::remove_file(&tmp_path);
-                return Err(AppError::ConfigWrite(error));
-            }
-        }
+        crate::util::write_atomic(&final_path, json.as_bytes()).map_err(AppError::ConfigWrite)?;
     }
-    let _ = fs::remove_file(&tmp_path);
     Ok(())
 }
 
@@ -319,11 +369,8 @@ mod tests {
     use crate::config::schema::{WidgetKind, WidgetPatch, WidgetSize};
 
     fn temp_config_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "open_dock_cfg_{}_{}",
-            name,
-            uuid::Uuid::new_v4()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("open_dock_cfg_{}_{}", name, uuid::Uuid::new_v4()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -384,8 +431,10 @@ mod tests {
             let store = Arc::new(ConfigStore::load_from_dir(dir.clone(), None, None));
             store
                 .mutate(|cfg| {
-                    cfg.widgets.push(defaults::default_widget(WidgetKind::Clock, None));
-                    cfg.widgets.push(defaults::default_widget(WidgetKind::Clock, None));
+                    cfg.widgets
+                        .push(defaults::default_widget(WidgetKind::Clock, None));
+                    cfg.widgets
+                        .push(defaults::default_widget(WidgetKind::Clock, None));
                     Ok(())
                 })
                 .unwrap();
@@ -422,7 +471,8 @@ mod tests {
         let before = store.get();
         store
             .mutate(|cfg| {
-                cfg.widgets.push(defaults::default_widget(WidgetKind::Clock, None));
+                cfg.widgets
+                    .push(defaults::default_widget(WidgetKind::Clock, None));
                 Ok(())
             })
             .unwrap();
@@ -468,7 +518,8 @@ mod tests {
         let store = Arc::new(ConfigStore::load_from_dir(dir.clone(), None, None));
         store
             .mutate_and_flush(|cfg| {
-                cfg.widgets.push(defaults::default_widget(WidgetKind::Clock, None));
+                cfg.widgets
+                    .push(defaults::default_widget(WidgetKind::Clock, None));
                 Ok(())
             })
             .unwrap();
@@ -488,7 +539,8 @@ mod tests {
         let store = Arc::new(ConfigStore::load_from_dir(dir.clone(), None, None));
         store
             .mutate(|cfg| {
-                cfg.widgets.push(defaults::default_widget(WidgetKind::Clock, None));
+                cfg.widgets
+                    .push(defaults::default_widget(WidgetKind::Clock, None));
                 Ok(())
             })
             .unwrap();
@@ -656,5 +708,78 @@ mod tests {
         assert_eq!(disc_v2.auto_rule, AutoRule::None);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn config_with_widgets(count: usize) -> Config {
+        let mut cfg = defaults::default_config(None);
+        for _ in 0..count {
+            cfg.widgets
+                .push(defaults::default_widget(WidgetKind::Clock, None));
+        }
+        cfg
+    }
+
+    #[test]
+    fn widget_config_changes_prev_none_includes_all_widgets() {
+        let cfg = config_with_widgets(2);
+        let changes = widget_config_changes(None, &cfg);
+        assert_eq!(changes.len(), 2);
+        assert_eq!(changes[0].0, cfg.widgets[0].window_label());
+        assert_eq!(changes[1].0, cfg.widgets[1].window_label());
+    }
+
+    #[test]
+    fn widget_config_changes_identical_configs_is_empty() {
+        let cfg = config_with_widgets(2);
+        assert!(widget_config_changes(Some(&cfg), &cfg).is_empty());
+    }
+
+    #[test]
+    fn widget_config_changes_single_placement_only_that_widget() {
+        let prev = config_with_widgets(2);
+        let mut next = prev.clone();
+        next.widgets[1].placement.x += 10.0;
+        let changes = widget_config_changes(Some(&prev), &next);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].0, next.widgets[1].window_label());
+    }
+
+    #[test]
+    fn widget_config_changes_appearance_includes_all() {
+        let prev = config_with_widgets(2);
+        let mut next = prev.clone();
+        next.appearance.glass_strength = 1.2;
+        let changes = widget_config_changes(Some(&prev), &next);
+        assert_eq!(changes.len(), 2);
+    }
+
+    #[test]
+    fn widget_config_changes_locations_includes_all() {
+        let prev = config_with_widgets(2);
+        let mut next = prev.clone();
+        next.weather
+            .locations
+            .push(crate::config::schema::Location {
+                id: uuid::Uuid::new_v4(),
+                name: "Aarhus".into(),
+                admin: None,
+                country: "Danmark".into(),
+                lat: 56.16,
+                lon: 10.20,
+                tz: "Europe/Copenhagen".into(),
+            });
+        let changes = widget_config_changes(Some(&prev), &next);
+        assert_eq!(changes.len(), 2);
+    }
+
+    #[test]
+    fn widget_config_changes_new_widget_only_the_new_one() {
+        let prev = config_with_widgets(1);
+        let mut next = prev.clone();
+        next.widgets
+            .push(defaults::default_widget(WidgetKind::Clock, None));
+        let changes = widget_config_changes(Some(&prev), &next);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].0, next.widgets[1].window_label());
     }
 }

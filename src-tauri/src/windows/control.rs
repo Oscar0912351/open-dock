@@ -1,6 +1,7 @@
 use std::sync::atomic::Ordering;
+use tauri_specta::Event as _;
 
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_notification::NotificationExt;
 
 use crate::{
@@ -59,13 +60,20 @@ pub fn open(app: &AppHandle, route: Option<String>) -> Result<(), AppError> {
         control.show()?;
         control.set_focus()?;
         if let Some(target_route) = trimmed_route {
-            let _ = app.emit_to("control", "app://navigate", target_route);
+            if let Err(err) =
+                crate::events::AppNavigate(target_route.clone()).emit_to(app, "control")
+            {
+                log::warn!("Kunne ikke sende app://navigate: {err}");
+            }
         }
         return Ok(());
     }
 
     let path = match trimmed_route {
-        Some(target_route) => format!("control.html?route={}", encode_query_component(&target_route)),
+        Some(target_route) => format!(
+            "control.html?route={}",
+            encode_query_component(&target_route)
+        ),
         None => "control.html".to_string(),
     };
     let theme = app
@@ -73,19 +81,21 @@ pub fn open(app: &AppHandle, route: Option<String>) -> Result<(), AppError> {
         .map(|state| state.config.read_with(|c| c.general.control_theme))
         .unwrap_or(ControlTheme::Dark);
 
-    let control = crate::windows::apply_webview_defaults(
-        WebviewWindowBuilder::new(app, "control", WebviewUrl::App(path.into())),
-    )
-        .title("Open Dock")
-        .inner_size(1120.0, 720.0)
-        .min_inner_size(960.0, 620.0)
-        .center()
-        .visible(false)
-        .decorations(false)
-        .transparent(true)
-        .shadow(true)
-        .resizable(true)
-        .build()?;
+    let control = crate::windows::apply_webview_defaults(WebviewWindowBuilder::new(
+        app,
+        "control",
+        WebviewUrl::App(path.into()),
+    ))
+    .title("Open Dock")
+    .inner_size(1120.0, 720.0)
+    .min_inner_size(960.0, 620.0)
+    .center()
+    .visible(false)
+    .decorations(false)
+    .transparent(true)
+    .shadow(true)
+    .resizable(true)
+    .build()?;
 
     configure(&control, theme);
     control.show()?;
@@ -97,14 +107,18 @@ pub fn notify_closed_to_tray(app: &AppHandle) {
     let state = app.state::<AppState>();
     if !state.tray_notice_shown.swap(true, Ordering::AcqRel) {
         let msg = match state.config.read_with(|c| c.general.language) {
-            Language::Da => {
-                "Open Dock kører videre i baggrunden. Find den i proceslinjens hjørne."
-            }
+            Language::Da => "Open Dock kører videre i baggrunden. Find den i proceslinjens hjørne.",
             Language::En => {
                 "Open Dock keeps running in the background. Find it in the system tray."
             }
         };
-        if let Err(error) = app.notification().builder().title("Open Dock").body(msg).show() {
+        if let Err(error) = app
+            .notification()
+            .builder()
+            .title("Open Dock")
+            .body(msg)
+            .show()
+        {
             log::debug!("Kunne ikke vise baggrunds-notifikation: {error}");
         }
     }

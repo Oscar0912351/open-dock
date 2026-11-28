@@ -9,32 +9,41 @@ use crate::{
 };
 
 #[tauri::command]
+#[specta::specta]
 pub fn config_get(app: AppHandle) -> Result<Config, AppError> {
-    Ok(std::sync::Arc::unwrap_or_clone(app.state::<AppState>().config.get()))
+    Ok(std::sync::Arc::unwrap_or_clone(
+        app.state::<AppState>().config.get(),
+    ))
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn config_take_restore_notice(app: AppHandle) -> Result<Option<String>, AppError> {
     Ok(app.state::<AppState>().config.take_restore_notice())
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn appearance_get(app: AppHandle) -> Result<Appearance, AppError> {
-    Ok(app.state::<AppState>().config.read_with(|c| c.appearance.clone()))
+    Ok(app
+        .state::<AppState>()
+        .config
+        .read_with(|c| c.appearance.clone()))
 }
 
 #[tauri::command]
-pub fn appearance_patch(app: AppHandle, patch: AppearancePatch) -> Result<Config, AppError> {
+#[specta::specta]
+pub fn appearance_patch(app: AppHandle, patch: AppearancePatch) -> Result<(), AppError> {
     let glass_plate_affected = patch.theme_id.is_some() || patch.glass_strength.is_some();
-    let config = app.state::<AppState>().config.mutate(|cfg| {
+    app.state::<AppState>().config.mutate(|cfg| {
         cfg.appearance.apply_patch(patch);
-        Ok(cfg.clone())
+        Ok(())
     })?;
     widget::reapply_glass_all(&app);
     if glass_plate_affected {
         crate::desktop::wallpaper::trigger_refresh_debounced();
     }
-    Ok(config)
+    Ok(())
 }
 
 pub fn sync_autostart(app: &AppHandle, enabled: bool) {
@@ -52,15 +61,16 @@ pub fn sync_autostart(app: &AppHandle, enabled: bool) {
     }
 }
 
-#[tauri::command]
-pub fn general_patch(app: AppHandle, patch: GeneralPatch) -> Result<Config, AppError> {
+#[tauri::command(async)]
+#[specta::specta]
+pub fn general_patch(app: AppHandle, patch: GeneralPatch) -> Result<(), AppError> {
     let autostart_change = patch.autostart;
     let control_theme_change = patch.control_theme;
     let state = app.state::<AppState>();
 
-    let config = state.config.mutate(|cfg| {
+    state.config.mutate(|cfg| {
         cfg.general.apply_patch(patch);
-        Ok(cfg.clone())
+        Ok(())
     })?;
 
     if let Some(enabled) = autostart_change {
@@ -76,17 +86,19 @@ pub fn general_patch(app: AppHandle, patch: GeneralPatch) -> Result<Config, AppE
         });
     }
 
-    Ok(config)
+    Ok(())
 }
 
-#[tauri::command]
-pub fn onboarding_complete(app: AppHandle) -> Result<Config, AppError> {
+#[tauri::command(async)]
+#[specta::specta]
+pub fn onboarding_complete(app: AppHandle) -> Result<(), AppError> {
     let state = app.state::<AppState>();
-    let config = state.config.mutate(|cfg| {
+    state.config.mutate(|cfg| {
         cfg.onboarded = true;
-        Ok(cfg.clone())
+        Ok(())
     })?;
     state.config.flush()?;
-    sync_autostart(&app, config.general.autostart);
-    Ok(config)
+    let autostart = state.config.get().general.autostart;
+    sync_autostart(&app, autostart);
+    Ok(())
 }

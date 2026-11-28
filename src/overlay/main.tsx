@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import ReactDOM from "react-dom/client";
-import type { Guide } from "../shared/bindings/Guide";
-import type { ThemeId } from "../shared/bindings/ThemeId";
+import type { Guide } from "../shared/bindings";
+import type { ThemeId } from "../shared/bindings";
 import { t, setLocale, type Locale } from "../shared/i18n";
 import { ipc, on } from "../shared/ipc";
 import { reportFailure } from "../shared/logging";
 import { installErrorReporting } from "../shared/runtime";
+import { useTauriEvent } from "../shared/hooks/useTauriEvent";
+import { fireIpc } from "../shared/logging";
 import "../shared/theme.css";
 import "./overlay.css";
 
@@ -20,43 +22,29 @@ function GridOverlay({ monitor }: { monitor: string }) {
   const [lines, setLines] = useState<Guide[]>([]);
   const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
 
+  useTauriEvent(on.config, (cfg) => {
+    setTheme(cfg.appearance.themeId);
+  }, "overlay listen (config)");
+  useTauriEvent(on.editGuides, (payload) => {
+    if (payload.monitor === monitor) {
+      setLines(payload.lines);
+    } else {
+      setLines([]);
+    }
+  }, "overlay listen (edit guides)");
+
   useEffect(() => {
     let active = true;
-    const unlisteners: Array<() => void> = [];
-
     ipc
       .configGet()
       .then((cfg) => {
         if (active) setTheme(cfg.appearance.themeId);
       })
       .catch((reason: unknown) => reportFailure("config_get", reason));
-
-    on.config((cfg) => {
-      if (active) setTheme(cfg.appearance.themeId);
-    }).then((dispose) => {
-      if (active) unlisteners.push(dispose);
-      else dispose();
-    });
-
-    on.editGuides((payload) => {
-      if (!active) return;
-      if (payload.monitor === monitor) {
-        setLines(payload.lines);
-      } else {
-        setLines([]);
-      }
-    }).then((dispose) => {
-      if (active) unlisteners.push(dispose);
-      else dispose();
-    });
-
     return () => {
       active = false;
-      for (const dispose of unlisteners) {
-        dispose();
-      }
     };
-  }, [monitor]);
+  }, []);
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -68,7 +56,7 @@ function GridOverlay({ monitor }: { monitor: string }) {
       Math.hypot(event.clientX - prev.x, event.clientY - prev.y) <= 12
     ) {
       lastTapRef.current = null;
-      void ipc.editSet(false);
+      fireIpc(ipc.editSet(false), "edit_set");
       return;
     }
     lastTapRef.current = { time: now, x: event.clientX, y: event.clientY };
@@ -80,7 +68,7 @@ function GridOverlay({ monitor }: { monitor: string }) {
       onPointerDown={handlePointerDown}
       onDoubleClick={() => {
         lastTapRef.current = null;
-        void ipc.editSet(false);
+        fireIpc(ipc.editSet(false), "edit_set");
       }}
     >
       <div className="grid-dots" />
@@ -108,10 +96,13 @@ function GridOverlay({ monitor }: { monitor: string }) {
 function OverlayBar() {
   const [, setLocaleState] = useState<Locale>("da");
 
+  useTauriEvent(on.config, (cfg) => {
+    setLocale(cfg.general.language);
+    setLocaleState(cfg.general.language);
+  }, "overlay listen (config)");
+
   useEffect(() => {
     let active = true;
-    let dispose: (() => void) | undefined;
-
     ipc
       .configGet()
       .then((cfg) => {
@@ -120,21 +111,8 @@ function OverlayBar() {
         setLocaleState(cfg.general.language);
       })
       .catch((reason: unknown) => reportFailure("config_get", reason));
-
-    on.config((cfg) => {
-      if (!active) return;
-      setLocale(cfg.general.language);
-      setLocaleState(cfg.general.language);
-    })
-      .then((fn) => {
-        if (active) dispose = fn;
-        else fn();
-      })
-      .catch((reason: unknown) => reportFailure("config://changed", reason));
-
     return () => {
       active = false;
-      dispose?.();
     };
   }, []);
 
@@ -144,7 +122,7 @@ function OverlayBar() {
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
-          void ipc.editSet(false);
+          fireIpc(ipc.editSet(false), "edit_set");
         }
       }}
     >
@@ -153,7 +131,7 @@ function OverlayBar() {
           <b>{t("edit.barLead")}</b>
           {t("edit.barRest")}
         </span>
-        <button type="button" onClick={() => void ipc.editSet(false)}>
+        <button type="button" onClick={() => fireIpc(ipc.editSet(false), "edit_set")}>
           {t("edit.done")}
         </button>
       </div>

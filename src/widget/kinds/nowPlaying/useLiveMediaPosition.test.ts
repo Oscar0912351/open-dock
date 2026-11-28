@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { MediaSnapshot } from "../../../shared/bindings/MediaSnapshot";
+import type { MediaSnapshot } from "../../../shared/bindings";
 import { formatTrackTime } from "./Progress";
 import { computeLivePositionMs } from "./useLiveMediaPosition";
 

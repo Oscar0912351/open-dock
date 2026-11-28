@@ -9,9 +9,9 @@ use std::{
 use parking_lot::Mutex;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
+use specta::Type;
 use tauri::{async_runtime::JoinHandle, AppHandle, Manager};
 use tokio::sync::Notify;
-use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::{error::AppError, state::AppState, util::unix_now_ms};
@@ -20,15 +20,13 @@ mod metno;
 mod openmeteo;
 
 // api.met.no kraever en identificerbar User-Agent med projekt/kontakt-info.
-const USER_AGENT: &str = "Open-Dock/0.1 https://github.com/Oscar0912351/open-dock";
 const REFRESH_INTERVAL: Duration = Duration::from_secs(15 * 60);
 const STALE_AFTER_MS: i64 = 45 * 60 * 1000;
 const RESUME_REFRESH_MS: i64 = 15 * 60 * 1000;
 const BACKOFF_SECS: [u64; 4] = [30, 120, 300, 900];
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct WeatherCurrent {
     pub temp_c: f64,
     pub feels_c: f64,
@@ -41,9 +39,8 @@ pub struct WeatherCurrent {
     pub precip_mm: f64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct WeatherHourly {
     pub t: i64,
     pub temp_c: f64,
@@ -52,9 +49,8 @@ pub struct WeatherHourly {
     pub is_day: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct WeatherDaily {
     pub date: String,
     pub min_c: f64,
@@ -65,9 +61,8 @@ pub struct WeatherDaily {
     pub sunset: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct WeatherSnapshot {
     pub location_id: String,
     pub fetched_at: i64,
@@ -81,9 +76,8 @@ pub struct WeatherSnapshot {
     pub source: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct GeoResult {
     pub name: String,
     pub admin1: Option<String>,
@@ -112,14 +106,8 @@ impl Default for WeatherProvider {
 
 impl WeatherProvider {
     pub fn new() -> Self {
-        let client = Client::builder()
-            .timeout(Duration::from_secs(10))
-            .user_agent(USER_AGENT)
-            .build()
-            .unwrap_or_else(|_| Client::new());
-
         Self {
-            client,
+            client: crate::util::http_client().clone(),
             workers: Mutex::new(HashMap::new()),
             snapshots: Arc::new(Mutex::new(HashMap::new())),
         }
@@ -155,8 +143,7 @@ impl WeatherProvider {
                 app,
                 super::scheduler::ProviderKind::Weather,
                 Some(location_id),
-                "provider://weather",
-                &cached,
+                &crate::events::ProviderWeather(cached.clone()),
             );
         }
 
@@ -173,26 +160,21 @@ impl WeatherProvider {
             let mut backoff_idx: usize = 0;
 
             loop {
-                let wait_dur = match fetch_and_emit(
-                    &app_handle,
-                    &client,
-                    &cache_dir,
-                    &loc_id,
-                    &snapshots,
-                )
-                .await
-                {
-                    Ok(()) => {
-                        backoff_idx = 0;
-                        REFRESH_INTERVAL
-                    }
-                    Err(code) => {
-                        let delay = BACKOFF_SECS[backoff_idx.min(BACKOFF_SECS.len() - 1)];
-                        backoff_idx = (backoff_idx + 1).min(BACKOFF_SECS.len() - 1);
-                        emit_error_or_stale(&app_handle, &loc_id, code, &snapshots);
-                        Duration::from_secs(delay)
-                    }
-                };
+                let wait_dur =
+                    match fetch_and_emit(&app_handle, &client, &cache_dir, &loc_id, &snapshots)
+                        .await
+                    {
+                        Ok(()) => {
+                            backoff_idx = 0;
+                            REFRESH_INTERVAL
+                        }
+                        Err(code) => {
+                            let delay = BACKOFF_SECS[backoff_idx.min(BACKOFF_SECS.len() - 1)];
+                            backoff_idx = (backoff_idx + 1).min(BACKOFF_SECS.len() - 1);
+                            emit_error_or_stale(&app_handle, &loc_id, code, &snapshots);
+                            Duration::from_secs(delay)
+                        }
+                    };
 
                 tokio::select! {
                     _ = tokio::time::sleep(wait_dur) => {},
@@ -319,8 +301,7 @@ async fn fetch_and_emit(
         app,
         super::scheduler::ProviderKind::Weather,
         Some(location_id),
-        "provider://weather",
-        &snapshot,
+        &crate::events::ProviderWeather(snapshot.clone()),
     );
     Ok(())
 }
@@ -353,8 +334,7 @@ fn emit_error_or_stale(
         app,
         super::scheduler::ProviderKind::Weather,
         Some(location_id),
-        "provider://weather",
-        &payload,
+        &crate::events::ProviderWeather(payload.clone()),
     );
 }
 
@@ -386,12 +366,10 @@ fn read_cache(cache_dir: &Path, location_id: &str) -> Option<WeatherSnapshot> {
 }
 
 fn write_cache(cache_dir: &Path, location_id: &str, snapshot: &WeatherSnapshot) {
-    let _ = fs::create_dir_all(cache_dir);
     let path = cache_path(cache_dir, location_id);
-    let tmp = cache_dir.join(format!("weather-{location_id}.json.tmp"));
     if let Ok(json) = serde_json::to_string(snapshot) {
-        if fs::write(&tmp, json).is_ok() {
-            let _ = fs::rename(tmp, path);
+        if let Err(error) = crate::util::write_atomic(&path, json.as_bytes()) {
+            log::warn!(target: "weather", "Kunne ikke gemme vejr-cache for {location_id}: {error}");
         }
     }
 }
@@ -424,7 +402,6 @@ fn percent_encode_query(input: &str) -> String {
     }
     out
 }
-
 
 #[derive(Deserialize)]
 struct GeoResponse {

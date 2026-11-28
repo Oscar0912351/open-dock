@@ -9,46 +9,19 @@ import {
   SkipForward,
 } from "@phosphor-icons/react";
 import { useEffect, useState, type CSSProperties } from "react";
-import type { MediaSnapshot } from "../../../shared/bindings/MediaSnapshot";
-import type { ThemeId } from "../../../shared/bindings/ThemeId";
-import type { WidgetSize } from "../../../shared/bindings/WidgetSize";
+import type { MediaSnapshot } from "../../../shared/bindings";
+import type { ThemeId } from "../../../shared/bindings";
+import type { WidgetSize } from "../../../shared/bindings";
 import { useProvider } from "../../../shared/hooks/useProvider";
 import { t } from "../../../shared/i18n";
 import { ipc, toAssetUrl } from "../../../shared/ipc";
 import { Skeleton, StateEmpty } from "../../components/States";
 import { Equalizer } from "./Equalizer";
 import { formatTrackTime, Progress } from "./Progress";
+import type { NowPlayingSettings } from "./settings";
 import { useLiveMediaPosition } from "./useLiveMediaPosition";
+import { fireIpc } from "../../../shared/logging";
 import "./nowPlaying.css";
-
-export interface NowPlayingSettings {
-  preferredSource: string;
-  ambient: boolean;
-  showProgress: boolean;
-  hideWhenIdle: boolean;
-}
-
-export const defaultNowPlayingSettings: NowPlayingSettings = {
-  preferredSource: "auto",
-  ambient: true,
-  showProgress: true,
-  hideWhenIdle: false,
-};
-
-export function resolveNowPlayingSettings(
-  raw: Record<string, unknown> | undefined,
-): NowPlayingSettings {
-  if (!raw) return defaultNowPlayingSettings;
-  return {
-    preferredSource:
-      typeof raw.preferredSource === "string" && raw.preferredSource.trim()
-        ? raw.preferredSource
-        : "auto",
-    ambient: raw.ambient === undefined ? true : Boolean(raw.ambient),
-    showProgress: raw.showProgress === undefined ? true : Boolean(raw.showProgress),
-    hideWhenIdle: Boolean(raw.hideWhenIdle),
-  };
-}
 
 interface NowPlayingProps {
   size: WidgetSize;
@@ -155,10 +128,10 @@ export function NowPlaying({
         : undefined;
 
   const sendControl = (action: Parameters<typeof ipc.mediaControl>[0]) => {
-    void ipc.mediaControl(action, prefArg);
+    fireIpc(ipc.mediaControl(action, prefArg), `media_control (${action.type})`);
   };
   const pickSource = (source: string) => {
-    void ipc.mediaSelectSource(source);
+    fireIpc(ipc.mediaSelectSource(source), `media_select_source (${source})`);
   };
 
   if (size === "pill") {

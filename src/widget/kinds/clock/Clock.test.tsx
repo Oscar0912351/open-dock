@@ -2,7 +2,8 @@ import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import "../../../shared/theme/tokens.css";
 import "../../WidgetShell.css";
-import { Clock, defaultClockSettings } from "./Clock";
+import { Clock } from "./Clock";
+import { defaultClockSettings } from "./settings";
 import { RollingNumber } from "./RollingNumber";
 
 const now = new Date(2026, 10, 16, 14, 32, 0);

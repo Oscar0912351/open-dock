@@ -1,4 +1,4 @@
-use std::{fs, path::Path, ptr};
+use std::{path::Path, ptr};
 
 use image::{Rgb, RgbImage};
 use windows::{
@@ -8,8 +8,8 @@ use windows::{
         Graphics::{
             Direct3D::{
                 Fxc::{D3DCompile, D3DCOMPILE_ENABLE_STRICTNESS, D3DCOMPILE_OPTIMIZATION_LEVEL3},
-                ID3DBlob, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP,
-                D3D_FEATURE_LEVEL_11_0, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+                ID3DBlob, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL_11_0,
+                D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
             },
             Direct3D11::{
                 D3D11CreateDevice, ID3D11Buffer, ID3D11Device, ID3D11DeviceContext,
@@ -47,7 +47,12 @@ pub fn scene_hlsl_source(shader_id: &str) -> Option<&'static str> {
     }
 }
 
-pub fn compile_hlsl(source: &str, entry_cstr: &[u8], target_cstr: &[u8], debug_name: &[u8]) -> Result<Vec<u8>, AppError> {
+pub fn compile_hlsl(
+    source: &str,
+    entry_cstr: &[u8],
+    target_cstr: &[u8],
+    debug_name: &[u8],
+) -> Result<Vec<u8>, AppError> {
     let mut code_blob: Option<ID3DBlob> = None;
     let mut err_blob: Option<ID3DBlob> = None;
     let flags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
@@ -161,7 +166,8 @@ pub fn render_shader_to_png(
     unsafe {
         device.CreateBuffer(&cbuf_desc, Some(&init_data), Some(&mut cbuf))?;
     }
-    let cbuf = cbuf.ok_or_else(|| AppError::Other("Kunne ikke oprette shader-konstanter".into()))?;
+    let cbuf =
+        cbuf.ok_or_else(|| AppError::Other("Kunne ikke oprette shader-konstanter".into()))?;
 
     let tex_desc = D3D11_TEXTURE2D_DESC {
         Width: w,
@@ -169,7 +175,10 @@ pub fn render_shader_to_png(
         MipLevels: 1,
         ArraySize: 1,
         Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
         Usage: D3D11_USAGE_DEFAULT,
         BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
         CPUAccessFlags: 0,
@@ -198,7 +207,8 @@ pub fn render_shader_to_png(
     unsafe {
         device.CreateTexture2D(&staging_desc, None, Some(&mut staging))?;
     }
-    let staging = staging.ok_or_else(|| AppError::Other("Kunne ikke oprette staging-tekstur".into()))?;
+    let staging =
+        staging.ok_or_else(|| AppError::Other("Kunne ikke oprette staging-tekstur".into()))?;
     let staging_res: ID3D11Resource = staging.cast()?;
 
     let vp = D3D11_VIEWPORT {
@@ -246,7 +256,8 @@ pub fn read_bgra_staging_to_rgb(
     }
 
     for y in 0..h {
-        let row = unsafe { std::slice::from_raw_parts(base_ptr.add(y as usize * pitch), w as usize * 4) };
+        let row =
+            unsafe { std::slice::from_raw_parts(base_ptr.add(y as usize * pitch), w as usize * 4) };
         for x in 0..w {
             let off = x as usize * 4;
             let b = row[off];
@@ -262,13 +273,10 @@ pub fn read_bgra_staging_to_rgb(
 }
 
 pub fn save_png_atomic(img: &RgbImage, out_path: &Path) -> Result<(), AppError> {
-    if let Some(parent) = out_path.parent() {
-        fs::create_dir_all(parent).map_err(AppError::ConfigWrite)?;
-    }
-    let tmp = out_path.with_extension("png.tmp");
-    img.save_with_format(&tmp, image::ImageFormat::Png)
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut bytes, image::ImageFormat::Png)
         .map_err(|e| AppError::Other(format!("Kunne ikke gemme PNG-billede: {e}")))?;
-    fs::rename(&tmp, out_path).map_err(AppError::ConfigWrite)?;
+    crate::util::write_atomic(out_path, &bytes.into_inner())?;
     Ok(())
 }
 
@@ -327,7 +335,8 @@ fn create_offscreen_d3d11_device() -> Result<(ID3D11Device, ID3D11DeviceContext)
     }
 
     let device = device.ok_or_else(|| AppError::Other("Kunne ikke oprette D3D11-enhed".into()))?;
-    let context = context.ok_or_else(|| AppError::Other("Kunne ikke oprette D3D11-kontekst".into()))?;
+    let context =
+        context.ok_or_else(|| AppError::Other("Kunne ikke oprette D3D11-kontekst".into()))?;
     Ok((device, context))
 }
 
@@ -361,7 +370,9 @@ mod tests {
                 .unwrap_or_else(|e| panic!("Offscreen D3D11 render failed for {}: {e}", spec.id));
             assert!(out.exists(), "Missing PNG for {}", spec.id);
 
-            let decoded = image::open(&out).expect("Rendered PNG should decode").to_rgb8();
+            let decoded = image::open(&out)
+                .expect("Rendered PNG should decode")
+                .to_rgb8();
             assert_eq!(decoded.dimensions(), (128, 72));
 
             let mut min_luma = u16::MAX;
@@ -376,13 +387,9 @@ mod tests {
                 "Rendered image {} is too dark: max_luma={max_luma}",
                 spec.id
             );
-            assert!(
-                max_luma > min_luma,
-                "Rendered image {} is uniform",
-                spec.id
-            );
+            assert!(max_luma > min_luma, "Rendered image {} is uniform", spec.id);
 
-            let _ = fs::remove_file(&out);
+            let _ = std::fs::remove_file(&out);
         }
     }
 }

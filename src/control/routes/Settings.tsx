@@ -1,17 +1,18 @@
 import { Desktop, Moon, PushPin, Sun } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
-import type { ControlTheme } from "../../shared/bindings/ControlTheme";
-import type { CpuSensorStatus } from "../../shared/bindings/CpuSensorStatus";
-import type { DiscordRpcStatus } from "../../shared/bindings/DiscordRpcStatus";
-import type { Language } from "../../shared/bindings/Language";
-import type { Layer } from "../../shared/bindings/Layer";
-import type { UpdateProgress } from "../../shared/bindings/UpdateProgress";
-import type { UpdateStatus } from "../../shared/bindings/UpdateStatus";
+import type { ControlTheme } from "../../shared/bindings";
+import type { CpuSensorStatus } from "../../shared/bindings";
+import type { DiscordRpcStatus } from "../../shared/bindings";
+import type { Language } from "../../shared/bindings";
+import type { Layer } from "../../shared/bindings";
+import type { UpdateProgress } from "../../shared/bindings";
+import type { UpdateStatus } from "../../shared/bindings";
 import { getDateTimeFormatter } from "../../shared/format";
 import { t } from "../../shared/i18n";
 import { DockLogo } from "../../shared/icons/DockLogo";
 import { ipc, on, toAssetUrl } from "../../shared/ipc";
-import { errorMessage, reportFailure } from "../../shared/logging";
+import { reportFailure, errorMessage } from "../../shared/logging";
+import { useTauriEvent } from "../../shared/hooks/useTauriEvent";
 import { Button } from "../components/Button";
 import { Card, SettingRow } from "../components/Card";
 import { ConfirmDialog } from "../components/Drawer";
@@ -20,6 +21,7 @@ import { Segmented } from "../components/Segmented";
 import { Select } from "../components/Select";
 import { Switch } from "../components/Switch";
 import { useControlStore } from "../store";
+import { runIpc } from "../runIpc";
 
 function DiscordGlyph({ size = 20 }: { size?: number }) {
   return (
@@ -29,12 +31,14 @@ function DiscordGlyph({ size = 20 }: { size?: number }) {
   );
 }
 
+const EMPTY_WIDGETS: never[] = [];
+
 export function Settings() {
   useControlStore((s) => s.locale);
-  const config = useControlStore((s) => s.config);
+  const general = useControlStore((s) => s.config?.general);
+  const widgets = useControlStore((s) => s.config?.widgets ?? EMPTY_WIDGETS);
   const appVersion = useControlStore((s) => s.appVersion);
 
-  const widgets = config?.widgets ?? [];
   const widgetLayer: Layer | null = widgets.at(0)?.layer ?? null;
   const layersMixed = widgets.some((w) => w.layer !== widgetLayer);
   const LAYER_HELP: Record<Layer, string> = {
@@ -63,6 +67,19 @@ export function Settings() {
   const [updateDl, setUpdateDl] = useState<UpdateProgress | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
 
+  useTauriEvent(on.discordRpcStatus, (st) => {
+    setDiscordStatus(st);
+    if (st.connected || st.lastError === null) {
+      setDiscordError(null);
+    }
+  }, "control listen (discord rpc)");
+  useTauriEvent(on.updateStatus, (st) => {
+    setUpdateInfo(st);
+  }, "control listen (update status)");
+  useTauriEvent(on.updateProgress, (p) => {
+    setUpdateDl(p);
+  }, "control listen (update progress)");
+
   useEffect(() => {
     let cancelled = false;
     void ipc
@@ -89,56 +106,8 @@ export function Settings() {
       })
       .catch((reason: unknown) => reportFailure("update_status", reason));
 
-    let unlisten: (() => void) | null = null;
-    void on
-      .discordRpcStatus((st) => {
-        if (cancelled) return;
-        setDiscordStatus(st);
-        if (st.connected || st.lastError === null) {
-          setDiscordError(null);
-        }
-      })
-      .then((fn) => {
-        if (cancelled) {
-          fn();
-        } else {
-          unlisten = fn;
-        }
-      });
-
-    let unlistenUpdate: (() => void) | null = null;
-    void on
-      .updateStatus((st) => {
-        if (cancelled) return;
-        setUpdateInfo(st);
-      })
-      .then((fn) => {
-        if (cancelled) {
-          fn();
-        } else {
-          unlistenUpdate = fn;
-        }
-      });
-
-    let unlistenProgress: (() => void) | null = null;
-    void on
-      .updateProgress((p) => {
-        if (cancelled) return;
-        setUpdateDl(p);
-      })
-      .then((fn) => {
-        if (cancelled) {
-          fn();
-        } else {
-          unlistenProgress = fn;
-        }
-      });
-
     return () => {
       cancelled = true;
-      unlisten?.();
-      unlistenUpdate?.();
-      unlistenProgress?.();
     };
   }, []);
 
@@ -162,9 +131,7 @@ export function Settings() {
     setCustomClientId(discordStatus.clientId);
   }
 
-  if (!config) return null;
-
-  const { general } = config;
+  if (!general) return null;
   const discordRedirectUri = discordStatus?.redirectUri?.trim() || "http://127.0.0.1";
   const customSecretSaved = Boolean(
     discordStatus?.configured && !discordStatus.viaCentral && discordStatus.hasSecret,
@@ -446,7 +413,7 @@ export function Settings() {
                   icon: <Sun size={13} aria-hidden="true" />,
                 },
               ]}
-              onChange={(controlTheme) => void ipc.generalPatch({ controlTheme })}
+              onChange={(controlTheme) => runIpc(ipc.generalPatch({ controlTheme }), "general_patch")}
             />
           </SettingRow>
 
@@ -454,7 +421,7 @@ export function Settings() {
             <Switch
               checked={general.autostart}
               ariaLabel={t("settings.autostart")}
-              onChange={(autostart) => void ipc.generalPatch({ autostart })}
+              onChange={(autostart) => runIpc(ipc.generalPatch({ autostart }), "general_patch")}
             />
           </SettingRow>
 
@@ -467,7 +434,7 @@ export function Settings() {
                   { value: "da", label: "Dansk" },
                   { value: "en", label: "English" },
                 ]}
-                onChange={(language) => void ipc.generalPatch({ language })}
+                onChange={(language) => runIpc(ipc.generalPatch({ language }), "general_patch")}
               />
             </div>
           </SettingRow>
@@ -500,7 +467,7 @@ export function Settings() {
                 ]}
                 onChange={(layer) => {
                   for (const w of widgets) {
-                    if (w.layer !== layer) void ipc.widgetUpdate(w.id, { layer });
+                    if (w.layer !== layer) runIpc(ipc.widgetUpdate(w.id, { layer }), `widget_update (${w.id})`);
                   }
                 }}
               />
@@ -839,7 +806,7 @@ export function Settings() {
           </SettingRow>
 
           <SettingRow title={t("settings.quitApp")}>
-            <Button variant="secondary" onClick={() => void ipc.appQuit()}>
+            <Button variant="secondary" onClick={() => runIpc(ipc.appQuit(), "app_quit")}>
               {t("settings.quitApp")}
             </Button>
           </SettingRow>
@@ -852,7 +819,7 @@ export function Settings() {
         title={t("settings.resetConfirmTitle")}
         body={t("settings.resetConfirmBody")}
         confirmLabel={t("settings.resetConfirmAction")}
-        onConfirm={() => void ipc.appReset()}
+        onConfirm={() => runIpc(ipc.appReset(), "app_reset")}
         onClose={() => setResetConfirmOpen(false)}
       />
     </div>

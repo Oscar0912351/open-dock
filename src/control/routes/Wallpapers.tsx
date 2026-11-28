@@ -12,12 +12,12 @@ import {
 } from "@phosphor-icons/react";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { MonitorWallpaper } from "../../shared/bindings/MonitorWallpaper";
-import type { WallpaperEngineStatus } from "../../shared/bindings/WallpaperEngineStatus";
-import type { WallpaperFit } from "../../shared/bindings/WallpaperFit";
-import type { WallpaperItem } from "../../shared/bindings/WallpaperItem";
-import type { WallpaperResolution } from "../../shared/bindings/WallpaperResolution";
-import type { WindowsQualityStatus } from "../../shared/bindings/WindowsQualityStatus";
+import type { MonitorWallpaper } from "../../shared/bindings";
+import type { WallpaperEngineStatus } from "../../shared/bindings";
+import type { WallpaperFit } from "../../shared/bindings";
+import type { WallpaperItem } from "../../shared/bindings";
+import type { WallpaperResolution } from "../../shared/bindings";
+import type { WindowsQualityStatus } from "../../shared/bindings";
 import { t } from "../../shared/i18n";
 import { ipc, on, subscribeAll, toAssetUrl } from "../../shared/ipc";
 import { errorMessage, reportFailure } from "../../shared/logging";
@@ -28,6 +28,7 @@ import { Select } from "../components/Select";
 import { Slider } from "../components/Slider";
 import { Switch } from "../components/Switch";
 import { useControlStore } from "../store";
+import { runIpc } from "../runIpc";
 
 type KindFilter = "all" | "shader" | "photo" | "custom";
 
@@ -39,7 +40,7 @@ const FPS_OPTIONS = [
 
 export function Wallpapers() {
   const locale = useControlStore((s) => s.locale);
-  const config = useControlStore((s) => s.config);
+  const wallpaperCfg = useControlStore((s) => s.config?.wallpaper);
   const monitors = useControlStore((s) => s.monitors);
   const pushToast = useControlStore((s) => s.pushToast);
 
@@ -178,8 +179,8 @@ export function Wallpapers() {
   }, [effectiveTarget, monitors, primaryMonitor]);
 
   const activeAssignment: MonitorWallpaper | null = useMemo(() => {
-    if (!config) return null;
-    const assignments = config.wallpaper.assignments;
+    if (!wallpaperCfg) return null;
+    const assignments = wallpaperCfg.assignments;
     if (effectiveTarget !== "*") {
       return assignments[effectiveTarget] ?? assignments["*"] ?? null;
     }
@@ -187,7 +188,7 @@ export function Wallpapers() {
       assignments["*"] ??
       (selectedMonitorInfo ? (assignments[selectedMonitorInfo.name] ?? null) : null)
     );
-  }, [config, effectiveTarget, selectedMonitorInfo]);
+  }, [wallpaperCfg, effectiveTarget, selectedMonitorInfo]);
 
   const activeItem = useMemo(() => {
     if (!activeAssignment) return null;
@@ -203,9 +204,9 @@ export function Wallpapers() {
     });
   }, [catalog, kindFilter]);
 
-  if (!config) return null;
+  if (!wallpaperCfg) return null;
 
-  const { engine } = config.wallpaper;
+  const { engine } = wallpaperCfg;
 
   const numFmt1 = new Intl.NumberFormat(locale === "da" ? "da-DK" : "en-US", {
     minimumFractionDigits: 1,
@@ -299,7 +300,7 @@ export function Wallpapers() {
     if (speedTimer.current !== null) window.clearTimeout(speedTimer.current);
     speedTimer.current = window.setTimeout(() => {
       speedTimer.current = null;
-      void ipc.wallpaperUpdateAssignment(effectiveTarget, { speed: pct / 100 });
+      runIpc(ipc.wallpaperUpdateAssignment(effectiveTarget, { speed: pct / 100 }), `wallpaper_update_assignment (${effectiveTarget})`);
     }, 60);
   };
 
@@ -308,7 +309,7 @@ export function Wallpapers() {
     if (brightnessTimer.current !== null) window.clearTimeout(brightnessTimer.current);
     brightnessTimer.current = window.setTimeout(() => {
       brightnessTimer.current = null;
-      void ipc.wallpaperUpdateAssignment(effectiveTarget, { brightness: pct / 100 });
+      runIpc(ipc.wallpaperUpdateAssignment(effectiveTarget, { brightness: pct / 100 }), `wallpaper_update_assignment (${effectiveTarget})`);
     }, 60);
   };
 
@@ -432,7 +433,7 @@ export function Wallpapers() {
                           ariaLabel={t("wallpapers.controls.fit")}
                           options={scalingOptions}
                           onChange={(fit) =>
-                            void ipc.wallpaperUpdateAssignment(effectiveTarget, { fit })
+                            runIpc(ipc.wallpaperUpdateAssignment(effectiveTarget, { fit }), `wallpaper_update_assignment (${effectiveTarget})`)
                           }
                         />
                       </SettingRow>
@@ -452,7 +453,7 @@ export function Wallpapers() {
                         value={String(engine.fpsCap)}
                         ariaLabel={t("wallpapers.settings.fpsCap")}
                         options={FPS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-                        onChange={(val) => void ipc.wallpaperEnginePatch({ fpsCap: Number(val) })}
+                        onChange={(val) => runIpc(ipc.wallpaperEnginePatch({ fpsCap: Number(val) }), "wallpaper_engine_patch")}
                       />
                     </SettingRow>
                     <SettingRow
@@ -471,7 +472,7 @@ export function Wallpapers() {
                           },
                         ]}
                         onChange={(resolution) =>
-                          void ipc.wallpaperEnginePatch({ resolution })
+                          runIpc(ipc.wallpaperEnginePatch({ resolution }), "wallpaper_engine_patch")
                         }
                       />
                     </SettingRow>
@@ -489,7 +490,7 @@ export function Wallpapers() {
                         checked={engine.pauseWhenCovered}
                         ariaLabel={t("wallpapers.settings.pauseCovered")}
                         onChange={(pauseWhenCovered) =>
-                          void ipc.wallpaperEnginePatch({ pauseWhenCovered })
+                          runIpc(ipc.wallpaperEnginePatch({ pauseWhenCovered }), "wallpaper_engine_patch")
                         }
                       />
                     </SettingRow>
@@ -501,7 +502,7 @@ export function Wallpapers() {
                         checked={engine.pauseOnFullscreen}
                         ariaLabel={t("wallpapers.settings.pauseFullscreen")}
                         onChange={(pauseOnFullscreen) =>
-                          void ipc.wallpaperEnginePatch({ pauseOnFullscreen })
+                          runIpc(ipc.wallpaperEnginePatch({ pauseOnFullscreen }), "wallpaper_engine_patch")
                         }
                       />
                     </SettingRow>
@@ -513,7 +514,7 @@ export function Wallpapers() {
                         checked={engine.pauseOnBattery}
                         ariaLabel={t("wallpapers.settings.pauseBattery")}
                         onChange={(pauseOnBattery) =>
-                          void ipc.wallpaperEnginePatch({ pauseOnBattery })
+                          runIpc(ipc.wallpaperEnginePatch({ pauseOnBattery }), "wallpaper_engine_patch")
                         }
                       />
                     </SettingRow>
@@ -531,7 +532,7 @@ export function Wallpapers() {
                         checked={engine.syncGlassPlates}
                         ariaLabel={t("wallpapers.settings.syncGlass")}
                         onChange={(syncGlassPlates) =>
-                          void ipc.wallpaperEnginePatch({ syncGlassPlates })
+                          runIpc(ipc.wallpaperEnginePatch({ syncGlassPlates }), "wallpaper_engine_patch")
                         }
                       />
                     </SettingRow>
@@ -659,7 +660,7 @@ export function Wallpapers() {
                       checked={activeAssignment.muted}
                       ariaLabel={t("wallpapers.controls.muted")}
                       onChange={(muted) =>
-                        void ipc.wallpaperUpdateAssignment(effectiveTarget, { muted })
+                        runIpc(ipc.wallpaperUpdateAssignment(effectiveTarget, { muted }), `wallpaper_update_assignment (${effectiveTarget})`)
                       }
                     />
                   </div>

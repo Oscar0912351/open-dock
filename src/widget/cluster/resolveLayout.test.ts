@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
-import type { AgentSession } from "../../shared/bindings/AgentSession";
-import type { ClusterModule } from "../../shared/bindings/ClusterModule";
-import type { DiscordParticipant } from "../../shared/bindings/DiscordParticipant";
-import type { DiscordSnapshot } from "../../shared/bindings/DiscordSnapshot";
+import type { AgentSession } from "../../shared/bindings";
+import type { ClusterModule } from "../../shared/bindings";
+import type { DiscordParticipant } from "../../shared/bindings";
+import type { DiscordSnapshot } from "../../shared/bindings";
 import {
   AGENTS_EXPANDED_MAX_INLINE_ROWS,
   computeAgentsExpandedHeight,
-} from "../kinds/agents/Agents";
+} from "../kinds/agents/settings";
 import {
   computeDiscordExpandedHeight,
   DISCORD_EXPANDED_MAX_INLINE_ROWS,
-} from "../kinds/discord/Discord";
+} from "../kinds/discord/settings";
 import {
   computeClusterTargetHeight,
   nextManualExpandedId,

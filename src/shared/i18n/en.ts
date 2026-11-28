@@ -102,6 +102,7 @@ export const en: Messages = {
     updated: "Updated {time}",
     addPlace: "Add place…",
     searchPh: "Search for a city",
+    addFailed: "The city couldn't be added. Try again.",
   },
   note: {
     placeholder: "Write a note…",
@@ -246,7 +247,10 @@ export const en: Messages = {
     maximize: "Maximize",
     close: "Close",
   },
-  error: { widgetBoot: "The widget couldn't start. Try restarting Open Dock." },
+  error: {
+    widgetBoot: "The widget couldn't start. Try restarting Open Dock.",
+    actionFailed: "The action could not be completed",
+  },
   cluster: {
     title: "Widget group",
     more: "More",

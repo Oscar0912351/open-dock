@@ -55,13 +55,13 @@ jobs:
       - name: Check
         run: cargo check --locked
 
-      - name: Test (also regenerates ts-rs bindings)
+      - name: Test (also regenerates tauri-specta bindings)
         run: cargo test --locked
 
       - name: Verify generated bindings are committed
         shell: bash
         run: |
-          if ! git diff --exit-code -- ../src/shared/bindings; then
-            echo "::error::ts-rs bindings are out of sync. Run 'npm run bindings' and commit the result."
+          if ! git diff --exit-code -- ../src/shared/bindings.ts; then
+            echo "::error::tauri-specta bindings are out of sync. Run 'npm run bindings' and commit the result."
             exit 1
           fi

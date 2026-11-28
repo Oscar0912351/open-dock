@@ -8,14 +8,15 @@ use std::{
     thread,
     time::{Duration, UNIX_EPOCH},
 };
+use tauri_specta::Event as _;
 
 use image::{DynamicImage, ImageReader};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use windows::{
-    core::{PCWSTR, PWSTR},
+    core::PCWSTR,
     Win32::{
         Foundation::RECT,
-        System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL},
+        System::Com::{CoCreateInstance, CLSCTX_ALL},
         UI::Shell::{
             DesktopWallpaper, IDesktopWallpaper, DESKTOP_WALLPAPER_POSITION, DWPOS_CENTER,
             DWPOS_FILL, DWPOS_FIT, DWPOS_SPAN, DWPOS_STRETCH, DWPOS_TILE,
@@ -49,19 +50,7 @@ enum WallpaperCmd {
 
 static WORKER_TX: OnceLock<Sender<WallpaperCmd>> = OnceLock::new();
 
-struct CoTaskStr(PWSTR);
-
-impl Drop for CoTaskStr {
-    fn drop(&mut self) {
-        if !self.0 .0.is_null() {
-            unsafe {
-                CoTaskMemFree(Some(self.0 .0 as *const _));
-            }
-        }
-    }
-}
-
-
+use crate::util::CoTaskStr;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct DesktopMonitorWallpaper {
@@ -126,7 +115,7 @@ pub fn shutdown() {
 }
 
 fn worker_loop(app: AppHandle, rx: mpsc::Receiver<WallpaperCmd>) {
-    let _com = crate::util::ComAptGuard::init();
+    let _com = crate::util::ComGuard::init(windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
     let mut last_fingerprint: Option<ComposeFingerprint> = None;
     let mut desktop_wp: Option<IDesktopWallpaper> = None;
 
@@ -231,7 +220,7 @@ fn compose_if_changed(
         crate::wallpaper::notify_monitors_changed(app);
     }
 
-    if let Err(error) = app.emit("desktop://monitors", &infos) {
+    if let Err(error) = crate::events::DesktopMonitors(infos.clone()).emit(app) {
         log::warn!("Kunne ikke sende desktop://monitors: {error}");
     }
     if geometry_changed {
@@ -301,19 +290,22 @@ fn compose_entries(
     let sat_key = (sat * 100.0).round() as u32;
 
     for mon in tauri_monitors {
-        let (source, effective_pos) = if let Some(poster) = live_overrides.get(&mon.name).filter(|p| p.is_file()) {
-            (PlateSource::File(poster.clone()), WallpaperPosition::Fill)
-        } else {
-            let matched = match_desktop_monitor(mon.rect, &snapshot.monitors);
-            resolve_source_and_position(
-                matched.and_then(|m| m.path.as_deref()),
-                snapshot.position,
-                snapshot.bg,
-            )
-        };
+        let (source, effective_pos) =
+            if let Some(poster) = live_overrides.get(&mon.name).filter(|p| p.is_file()) {
+                (PlateSource::File(poster.clone()), WallpaperPosition::Fill)
+            } else {
+                let matched = match_desktop_monitor(mon.rect, &snapshot.monitors);
+                resolve_source_and_position(
+                    matched.and_then(|m| m.path.as_deref()),
+                    snapshot.position,
+                    snapshot.bg,
+                )
+            };
 
         let (source_tag, mtime_ns) = match &source {
-            PlateSource::File(path) => (path.to_string_lossy().into_owned(), file_mtime_nanos(path)),
+            PlateSource::File(path) => {
+                (path.to_string_lossy().into_owned(), file_mtime_nanos(path))
+            }
             PlateSource::Solid(rgb) => (format!("solid:{},{},{}", rgb[0], rgb[1], rgb[2]), 0),
         };
 
@@ -450,7 +442,10 @@ fn compose_and_save(
 
     let img = compose_plate_image(source_img, &spec);
     if let Err(error) = save_jpeg_82(&img, plate_file) {
-        log::error!("Kunne ikke gemme tapetplade {}: {error}", plate_file.display());
+        log::error!(
+            "Kunne ikke gemme tapetplade {}: {error}",
+            plate_file.display()
+        );
     }
     let luma = LumaGrid::from_rgb_image(&img);
     (luma, Some(img))
@@ -589,7 +584,11 @@ fn read_desktop_wallpaper_from(dw: &IDesktopWallpaper) -> Option<DesktopWallpape
     let bg = unsafe { dw.GetBackgroundColor() }
         .map(|c| {
             let v = c.0;
-            [(v & 0xff) as u8, ((v >> 8) & 0xff) as u8, ((v >> 16) & 0xff) as u8]
+            [
+                (v & 0xff) as u8,
+                ((v >> 8) & 0xff) as u8,
+                ((v >> 16) & 0xff) as u8,
+            ]
         })
         .unwrap_or([11, 26, 31]);
 

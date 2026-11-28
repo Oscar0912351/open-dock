@@ -3,17 +3,14 @@ use std::{
     fs,
     time::Duration,
 };
+use tauri_specta::Event as _;
 
-use serde_json::Value;
 use sysinfo::{CpuRefreshKind, Pid, ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::{
-    config::{
-        migrate,
-        schema::{Config, General, WallpaperConfig, WeatherConfig},
-    },
+    config::schema::{Config, General, WallpaperConfig, WeatherConfig},
     desktop::{drag, fullscreen},
     error::AppError,
     providers::scheduler::{ProviderKind, ProviderSnapshot, Scheduler},
@@ -21,7 +18,8 @@ use crate::{
     windows::{control, widget},
 };
 
-#[tauri::command]
+#[tauri::command(async)]
+#[specta::specta]
 pub fn provider_subscribe(
     window: tauri::Window,
     kind: ProviderKind,
@@ -31,7 +29,8 @@ pub fn provider_subscribe(
     Ok(scheduler.subscribe(window.label().to_string(), kind, key))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
+#[specta::specta]
 pub fn provider_unsubscribe(
     window: tauri::Window,
     kind: ProviderKind,
@@ -43,11 +42,13 @@ pub fn provider_unsubscribe(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn app_open_control(app: AppHandle, route: Option<String>) -> Result<(), AppError> {
     control::open(&app, route)
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn app_toggle_devtools(window: tauri::WebviewWindow) {
     if window.is_devtools_open() {
         window.close_devtools();
@@ -57,6 +58,7 @@ pub fn app_toggle_devtools(window: tauri::WebviewWindow) {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn app_quit(app: AppHandle) -> Result<(), AppError> {
     quit_app(&app);
     Ok(())
@@ -73,6 +75,7 @@ pub fn quit_app(app: &AppHandle) {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn app_set_visible(app: AppHandle, visible: bool) -> Result<(), AppError> {
     set_widgets_visible(&app, visible)
 }
@@ -87,7 +90,7 @@ pub fn set_widgets_visible(app: &AppHandle, visible: bool) -> Result<(), AppErro
         .store(visible, std::sync::atomic::Ordering::Release);
     widget::set_all_visible(app, visible);
     fullscreen::recompute_pause(app);
-    if let Err(error) = app.emit("app://visible", AppVisible { visible }) {
+    if let Err(error) = crate::events::AppVisibleEvent(AppVisible { visible }).emit(app) {
         log::warn!(target: "cmd", "Kunne ikke sende app://visible: {error}");
     }
     crate::tray::sync(app);
@@ -95,6 +98,7 @@ pub fn set_widgets_visible(app: &AppHandle, visible: bool) -> Result<(), AppErro
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn app_set_paused(app: AppHandle, paused: bool) -> Result<(), AppError> {
     set_manual_paused(&app, paused);
     Ok(())
@@ -109,6 +113,7 @@ pub fn set_manual_paused(app: &AppHandle, paused: bool) {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn app_status(app: AppHandle) -> Result<AppStatus, AppError> {
     let state = app.state::<AppState>();
     let eff = state.effective_pause.read().clone();
@@ -125,6 +130,7 @@ pub fn app_status(app: AppHandle) -> Result<AppStatus, AppError> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn app_stats(app: AppHandle) -> Result<AppStats, AppError> {
     let state = app.state::<AppState>();
     let needs_warmup = {
@@ -202,11 +208,12 @@ pub async fn app_stats(app: AppHandle) -> Result<AppStats, AppError> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn app_open_folder(app: AppHandle, kind: String) -> Result<(), AppError> {
     let dir = match kind.as_str() {
         "logs" => crate::paths::logs_dir(),
         "data" => crate::paths::data_root(),
-        _ => return Err(AppError::Other("Ukendt mappetype".into())),
+        _ => return Err(AppError::InvalidInput("Ukendt mappetype".into())),
     };
     fs::create_dir_all(&dir).map_err(AppError::ConfigWrite)?;
     app.opener()
@@ -216,63 +223,8 @@ pub fn app_open_folder(app: AppHandle, kind: String) -> Result<(), AppError> {
 }
 
 #[tauri::command]
-pub async fn layout_export(
-    window: tauri::Window,
-    app: AppHandle,
-    path: String,
-) -> Result<(), AppError> {
-    crate::commands::ensure_control_window(&window)?;
-    crate::commands::blocking("layout_export", move || {
-        let cfg = app.state::<AppState>().config.get();
-        let json = serde_json::to_string_pretty(&cfg)
-            .map_err(|err| AppError::Other(format!("JSON-serialisering fejlede: {err}")))?;
-        fs::write(&path, json).map_err(AppError::ConfigWrite)?;
-        Ok(())
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn layout_import(
-    window: tauri::Window,
-    app: AppHandle,
-    path: String,
-) -> Result<Config, AppError> {
-    crate::commands::ensure_control_window(&window)?;
-    let raw = fs::read_to_string(&path).map_err(AppError::ConfigWrite)?;
-    let value: Value = serde_json::from_str(&raw)
-        .map_err(|_| AppError::Other("Filen er ikke et Open Dock-layout.".into()))?;
-    let imported = migrate::migrate(value)
-        .map_err(|_| AppError::Other("Filen kunne ikke læses som et Open Dock-layout.".into()))?;
-
-    let state = app.state::<AppState>();
-    if state.edit_mode.load(std::sync::atomic::Ordering::Acquire) {
-        drag::set_edit_mode(&app, false)?;
-    }
-
-    widget::close_all(&app);
-    wait_for_widget_windows_closed(&app).await;
-    state.cluster_sizes.write().clear();
-
-    let next = state.config.mutate_and_flush(|cfg| {
-        *cfg = imported;
-        Ok(cfg.clone())
-    })?;
-
-    crate::commands::config::sync_autostart(&app, next.general.autostart);
-    crate::tray::sync(&app);
-
-    if let Err(error) = widget::spawn_all(&app) {
-        log::error!(target: "cmd", "Kunne ikke genskabe widgets efter import: {error:?}");
-    }
-    widget::reapply_glass_all(&app);
-    crate::wallpaper::sync_runtime(&app, &next);
-
-    Ok(next)
-}
-
-#[tauri::command]
-pub async fn app_reset(window: tauri::Window, app: AppHandle) -> Result<Config, AppError> {
+#[specta::specta]
+pub async fn app_reset(window: tauri::Window, app: AppHandle) -> Result<(), AppError> {
     crate::commands::ensure_control_window(&window)?;
     let state = app.state::<AppState>();
     if state.edit_mode.load(std::sync::atomic::Ordering::Acquire) {
@@ -303,9 +255,11 @@ pub async fn app_reset(window: tauri::Window, app: AppHandle) -> Result<Config, 
     state
         .manual_paused
         .store(false, std::sync::atomic::Ordering::Release);
-    let _ = app.emit("app://visible", AppVisible { visible: true });
+    if let Err(err) = crate::events::AppVisibleEvent(AppVisible { visible: true }).emit(&app) {
+        log::warn!("Kunne ikke sende app://visible: {err}");
+    }
 
-    let next = state.config.mutate_and_flush(|cfg| {
+    state.config.mutate_and_flush(|cfg| {
         *cfg = Config {
             version: crate::config::schema::CONFIG_VERSION,
             general: General::default(),
@@ -315,13 +269,14 @@ pub async fn app_reset(window: tauri::Window, app: AppHandle) -> Result<Config, 
             widgets: Vec::new(),
             onboarded: false,
         };
-        Ok(cfg.clone())
+        Ok(())
     })?;
+    let next = state.config.get();
     crate::commands::config::sync_autostart(&app, next.general.autostart);
     fullscreen::recompute_pause(&app);
     crate::tray::sync(&app);
 
-    Ok(next)
+    Ok(())
 }
 
 async fn wait_for_widget_windows_closed(app: &AppHandle) {

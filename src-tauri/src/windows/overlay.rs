@@ -1,13 +1,12 @@
-use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
-};
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
+use tauri_specta::Event as _;
 use windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
     UI::{
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::{
-            SetWindowPos, WINDOWPOS, HWND_BOTTOM, HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE,
-            SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, WM_MOUSEACTIVATE, WM_NCDESTROY,
+            SetWindowPos, HWND_BOTTOM, HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
+            SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, WINDOWPOS, WM_MOUSEACTIVATE, WM_NCDESTROY,
             WM_WINDOWPOSCHANGING,
         },
     },
@@ -106,25 +105,24 @@ pub fn open_all(app: &AppHandle) -> Result<(), AppError> {
         let log_w = (mon.work_area.width as f64 / mon.scale).max(64.0);
         let log_h = (mon.work_area.height as f64 / mon.scale).max(64.0);
 
-        let window = crate::windows::apply_webview_defaults(
-            WebviewWindowBuilder::new(app, &label, url),
-        )
-            .title("Open Dock Overlay")
-            .position(log_x, log_y)
-            .inner_size(log_w, log_h)
-            .decorations(false)
-            .transparent(true)
-            .shadow(false)
-            .resizable(false)
-            .maximizable(false)
-            .minimizable(false)
-            .skip_taskbar(true)
-            .focused(false)
-            .visible(false)
-            .always_on_top(false)
-            .drag_and_drop(false)
-            .background_color(tauri::window::Color(0, 0, 0, 0))
-            .build()?;
+        let window =
+            crate::windows::apply_webview_defaults(WebviewWindowBuilder::new(app, &label, url))
+                .title("Open Dock Overlay")
+                .position(log_x, log_y)
+                .inner_size(log_w, log_h)
+                .decorations(false)
+                .transparent(true)
+                .shadow(false)
+                .resizable(false)
+                .maximizable(false)
+                .minimizable(false)
+                .skip_taskbar(true)
+                .focused(false)
+                .visible(false)
+                .always_on_top(false)
+                .drag_and_drop(false)
+                .background_color(tauri::window::Color(0, 0, 0, 0))
+                .build()?;
 
         window.set_position(PhysicalPosition::new(mon.work_area.x, mon.work_area.y))?;
         window.set_size(PhysicalSize::new(
@@ -173,21 +171,21 @@ pub fn open_all(app: &AppHandle) -> Result<(), AppError> {
         "overlay-bar",
         WebviewUrl::App("overlay.html?mode=bar".into()),
     ))
-            .title("Open Dock Redigering")
-            .inner_size(BAR_LOGICAL_WIDTH, BAR_LOGICAL_HEIGHT)
-            .decorations(false)
-            .transparent(true)
-            .shadow(false)
-            .resizable(false)
-            .maximizable(false)
-            .minimizable(false)
-            .skip_taskbar(true)
-            .focused(false)
-            .visible(false)
-            .always_on_top(true)
-            .drag_and_drop(false)
-            .background_color(tauri::window::Color(0, 0, 0, 0))
-            .build()?;
+    .title("Open Dock Redigering")
+    .inner_size(BAR_LOGICAL_WIDTH, BAR_LOGICAL_HEIGHT)
+    .decorations(false)
+    .transparent(true)
+    .shadow(false)
+    .resizable(false)
+    .maximizable(false)
+    .minimizable(false)
+    .skip_taskbar(true)
+    .focused(false)
+    .visible(false)
+    .always_on_top(true)
+    .drag_and_drop(false)
+    .background_color(tauri::window::Color(0, 0, 0, 0))
+    .build()?;
 
     bar_window.set_position(PhysicalPosition::new(phys_x, phys_y))?;
     bar_window.set_size(PhysicalSize::new(phys_w as u32, phys_h as u32))?;
@@ -250,7 +248,7 @@ pub fn emit_guides(app: &AppHandle, monitor: &str, lines: Vec<Guide>) {
         monitor: monitor.to_string(),
         lines,
     };
-    if let Err(error) = app.emit("edit://guides", &payload) {
+    if let Err(error) = crate::events::EditGuidesEvent(payload.clone()).emit(app) {
         log::warn!("Kunne ikke sende edit://guides: {error}");
     }
 }

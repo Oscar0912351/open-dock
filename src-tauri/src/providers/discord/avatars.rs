@@ -97,11 +97,7 @@ pub async fn fetch_and_cache_avatar(
         return Some(existing);
     }
 
-    let url = avatar_cdn_url(
-        &user_id,
-        avatar_hash.as_deref(),
-        discriminator.as_deref(),
-    );
+    let url = avatar_cdn_url(&user_id, avatar_hash.as_deref(), discriminator.as_deref());
     let client = crate::util::http_client();
     let resp = client
         .get(&url)
@@ -112,7 +108,10 @@ pub async fn fetch_and_cache_avatar(
     if !resp.status().is_success() {
         return None;
     }
-    if resp.content_length().is_some_and(|len| len > MAX_AVATAR_BYTES as u64) {
+    if resp
+        .content_length()
+        .is_some_and(|len| len > MAX_AVATAR_BYTES as u64)
+    {
         return None;
     }
     let bytes = resp.bytes().await.ok()?;
@@ -127,21 +126,7 @@ pub async fn fetch_and_cache_avatar(
         avatar_hash.as_deref(),
         discriminator.as_deref(),
     );
-    let tmp = cache_dir.join(format!(
-        "{}.tmp",
-        avatar_cache_key(&user_id, avatar_hash.as_deref(), discriminator.as_deref())
-    ));
-    fs::write(&tmp, &bytes).ok()?;
-    if fs::rename(&tmp, &target).is_err() {
-        let _ = fs::remove_file(&target);
-        if fs::rename(&tmp, &target).is_err() {
-            let copy_ok = fs::copy(&tmp, &target).is_ok();
-            let _ = fs::remove_file(&tmp);
-            if !copy_ok {
-                return None;
-            }
-        }
-    }
+    crate::util::write_atomic(&target, &bytes).ok()?;
     evict_old_avatars(&cache_dir, MAX_AVATAR_FILES);
     Some(target.to_string_lossy().into_owned())
 }

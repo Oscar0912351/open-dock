@@ -267,9 +267,7 @@ pub fn project_from_path_str(raw: &str) -> Option<String> {
     if trimmed.is_empty() {
         return None;
     }
-    let seg = trimmed
-        .rsplit(['/', '\\'])
-        .find(|s| !s.is_empty())?;
+    let seg = trimmed.rsplit(['/', '\\']).find(|s| !s.is_empty())?;
     if seg.ends_with(':') {
         return None;
     }

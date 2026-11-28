@@ -14,13 +14,20 @@
 //! ringer igen hvert 10. sekund i op til 60 sekunder (REPEAT_INTERVAL_MS /
 //! REPEAT_WINDOW_MS).
 
-use std::{collections::HashMap, fs, path::PathBuf};
+use std::{
+    collections::HashMap,
+    fs,
+    path::PathBuf,
+    sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
+};
+use tauri_specta::Event as _;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager};
+use specta::Type;
+use tauri::{AppHandle, Manager};
 use tokio::sync::Notify;
-use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::{
@@ -45,18 +52,16 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum TimerStatus {
     Running,
     Paused,
     Finished,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct TimerItem {
     pub id: Uuid,
     pub label: String,
@@ -75,7 +80,7 @@ pub struct TimerItem {
     /// Antal gentag-ringer afspillet for en finished timer (intern, persisteres
     /// men sendes ikke til frontend).
     #[serde(default)]
-    #[ts(skip)]
+    #[specta(skip)]
     pub repeat_count: u8,
 }
 
@@ -96,17 +101,15 @@ impl TimerItem {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct RecentTimer {
     pub label: String,
     pub duration_ms: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct TimerListSnapshot {
     pub widget_id: Uuid,
     pub items: Vec<TimerItem>,
@@ -139,9 +142,7 @@ impl WidgetTimers {
             ));
         }
         if self.items.len() >= MAX_ITEMS {
-            return Err(AppError::Other(
-                "Du kan højst have 8 timere i gang".into(),
-            ));
+            return Err(AppError::Other("Du kan højst have 8 timere i gang".into()));
         }
         let id = Uuid::new_v4();
         self.items.push(TimerItem {
@@ -159,13 +160,7 @@ impl WidgetTimers {
         if !label.is_empty() {
             let key = label.to_lowercase();
             self.recents.retain(|r| r.label.to_lowercase() != key);
-            self.recents.insert(
-                0,
-                RecentTimer {
-                    label,
-                    duration_ms,
-                },
-            );
+            self.recents.insert(0, RecentTimer { label, duration_ms });
             self.recents.truncate(MAX_RECENTS);
         }
         Ok(id)
@@ -368,6 +363,9 @@ pub struct TimerManager {
     app: AppHandle,
     entries: Mutex<HashMap<Uuid, WidgetTimers>>,
     rearm: Notify,
+    save_seq: AtomicU64,
+    written_seq: AtomicU64,
+    write_lock: Mutex<()>,
 }
 
 impl TimerManager {
@@ -377,6 +375,9 @@ impl TimerManager {
             app,
             entries: Mutex::new(entries),
             rearm: Notify::new(),
+            save_seq: AtomicU64::new(0),
+            written_seq: AtomicU64::new(0),
+            write_lock: Mutex::new(()),
         }
     }
 
@@ -384,9 +385,13 @@ impl TimerManager {
         crate::paths::data_root().join(PERSIST_FILE)
     }
 
-    fn persist(&self) {
+    /// Skriver timers.json med det samme (serialized under write_lock, så
+    /// debouncede og flushede skrivninger ikke overlapper).
+    fn write_now(&self) {
+        let _guard = self.write_lock.lock();
+        let seq = self.save_seq.load(Ordering::Acquire);
         let entries = self.entries.lock();
-        let payload = match serde_json::to_vec_pretty(&TimerFile {
+        let payload = match serde_json::to_vec(&TimerFile {
             version: PERSIST_VERSION,
             widgets: entries.clone(),
         }) {
@@ -404,15 +409,65 @@ impl TimerManager {
                 return;
             }
         }
-        let tmp = path.with_extension("json.tmp");
-        if let Err(error) = fs::write(&tmp, payload).and_then(|_| fs::rename(&tmp, &path)) {
+        if let Err(error) = crate::util::write_atomic(&path, &payload) {
             log::warn!(target: "timer", "Kunne ikke gemme timers.json: {error}");
+            return;
+        }
+        self.written_seq.store(seq, Ordering::Release);
+    }
+
+    /// Debounced persist — samme mønster som ConfigStore::schedule_save:
+    /// hurtige commits (fx flere adjust i træk) samles til én skrivning.
+    fn persist(&self) {
+        let seq = self.save_seq.fetch_add(1, Ordering::AcqRel) + 1;
+        let app = self.app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let manager = app.state::<TimerManager>();
+            if manager.save_seq.load(Ordering::Acquire) != seq {
+                return;
+            }
+            let app2 = app.clone();
+            tokio::task::spawn_blocking(move || {
+                let manager = app2.state::<TimerManager>();
+                if manager.save_seq.load(Ordering::Acquire) == seq {
+                    manager.write_now();
+                }
+            });
+        });
+    }
+
+    /// Skriver straks hvis der er en udebleven debounced gem — bruges ved lukning.
+    pub fn flush(&self) {
+        if self.written_seq.load(Ordering::Acquire) != self.save_seq.load(Ordering::Acquire) {
+            self.write_now();
         }
     }
 
+    /// Finder vindues-labelen for ejeren af et timer-id: enten en fritstående
+    /// timer-widget eller klyngen hvis modul bærer id'et.
+    fn owner_label(&self, id: Uuid) -> Option<String> {
+        let config = self.app.state::<crate::state::AppState>().config.get();
+        for widget in &config.widgets {
+            if widget.id == id {
+                return Some(widget.window_label());
+            }
+            if let Some(cluster) = &widget.cluster {
+                if cluster.modules.iter().any(|module| module.id == id) {
+                    return Some(widget.window_label());
+                }
+            }
+        }
+        None
+    }
+
     fn emit(&self, id: Uuid) {
+        let Some(label) = self.owner_label(id) else {
+            log::debug!(target: "timer", "Ingen ejer-widget af timer-id {id} — springer emit over");
+            return;
+        };
         let snapshot = self.snapshot(id);
-        if let Err(error) = self.app.emit("timer://state", &snapshot) {
+        if let Err(error) = crate::events::TimerStateChanged(snapshot).emit_to(&self.app, label) {
             log::warn!(target: "timer", "Kunne ikke emit'e timer-state: {error}");
         }
     }
@@ -697,11 +752,9 @@ pub fn install(app: &AppHandle) {
             match wake_at {
                 Some(target) => {
                     let delay = (target - now_ms()).max(50) as u64;
-                    let _ = tokio::time::timeout(
-                        std::time::Duration::from_millis(delay),
-                        rearm_signal,
-                    )
-                    .await;
+                    let _ =
+                        tokio::time::timeout(std::time::Duration::from_millis(delay), rearm_signal)
+                            .await;
                 }
                 None => {
                     rearm_signal.await;
@@ -725,7 +778,7 @@ mod tests {
         timers.add(label, duration_ms, NOW).expect("add skal virke")
     }
 
-    fn item_mut<'a>(timers: &'a mut WidgetTimers, id: Uuid) -> &'a mut TimerItem {
+    fn item_mut(timers: &mut WidgetTimers, id: Uuid) -> &mut TimerItem {
         timers.items.iter_mut().find(|i| i.id == id).expect("item")
     }
 

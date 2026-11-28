@@ -1,5 +1,5 @@
 //! Krypteret lagring af Discord OAuth2-legitimationsoplysninger uden for `config.json`,
-//! så `layout_export` aldrig lækker hemmeligheder eller tokens.
+//! så en config-fil delt med andre aldrig lækker hemmeligheder eller tokens.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -73,19 +73,8 @@ pub fn save_credentials(config_dir: &Path, creds: &DiscordRpcCredentials) -> Res
     let protected = dpapi_protect(&json)?;
 
     let target = credentials_path(config_dir);
-    let tmp = config_dir.join(format!("{CREDENTIALS_FILE}.tmp"));
-    fs::write(&tmp, &protected)
-        .map_err(|err| format!("Kunne ikke skrive midlertidig Discord-fil: {err}"))?;
-    if let Err(rename_err) = fs::rename(&tmp, &target) {
-        let _ = fs::remove_file(&target);
-        if let Err(err2) = fs::rename(&tmp, &target) {
-            let copy_res = fs::copy(&tmp, &target);
-            let _ = fs::remove_file(&tmp);
-            copy_res.map_err(|_| {
-                format!("Kunne ikke gemme Discord-legitimation: {rename_err} / {err2}")
-            })?;
-        }
-    }
+    crate::util::write_atomic(&target, &protected)
+        .map_err(|err| format!("Kunne ikke gemme Discord-legitimation: {err}"))?;
     Ok(())
 }
 
@@ -147,7 +136,8 @@ fn dpapi_unprotect(cipher: &[u8]) -> Result<Vec<u8>, String> {
     };
 
     let input = CRYPT_INTEGER_BLOB {
-        cbData: u32::try_from(cipher.len()).map_err(|_| "Data er for stor til DPAPI".to_string())?,
+        cbData: u32::try_from(cipher.len())
+            .map_err(|_| "Data er for stor til DPAPI".to_string())?,
         pbData: cipher.as_ptr() as *mut u8,
     };
     let mut output = CRYPT_INTEGER_BLOB {

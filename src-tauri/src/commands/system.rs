@@ -11,11 +11,13 @@ use crate::{
 };
 
 #[tauri::command]
+#[specta::specta]
 pub fn system_history(app: AppHandle) -> Result<Vec<SystemSample>, AppError> {
     Ok(app.state::<Scheduler>().system().history())
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn system_caps(app: AppHandle) -> Result<SystemCaps, AppError> {
     crate::commands::blocking("system_caps", move || {
         Ok(app.state::<Scheduler>().system().caps())
@@ -24,6 +26,7 @@ pub async fn system_caps(app: AppHandle) -> Result<SystemCaps, AppError> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn cpu_sensor_status() -> Result<CpuSensorStatus, AppError> {
     tokio::task::spawn_blocking(cpu_sensor::service_status)
         .await
@@ -31,6 +34,7 @@ pub async fn cpu_sensor_status() -> Result<CpuSensorStatus, AppError> {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn cpu_sensor_install(window: tauri::Window) -> Result<CpuSensorStatus, AppError> {
     crate::commands::ensure_control_window(&window)?;
     tokio::task::spawn_blocking(cpu_sensor::install_service)
@@ -40,6 +44,7 @@ pub async fn cpu_sensor_install(window: tauri::Window) -> Result<CpuSensorStatus
 }
 
 #[tauri::command]
+#[specta::specta]
 pub async fn cpu_sensor_uninstall(window: tauri::Window) -> Result<CpuSensorStatus, AppError> {
     crate::commands::ensure_control_window(&window)?;
     tokio::task::spawn_blocking(cpu_sensor::uninstall_service)

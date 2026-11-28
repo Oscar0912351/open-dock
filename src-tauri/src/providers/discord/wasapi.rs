@@ -3,7 +3,7 @@
 //! Vi tjekker udelukkende `eCapture`-enheder (ikke video/musik i render-lyd), så
 //! afspillede klip i Discord ikke længere giver falske call-udslag.
 
-const DISCORD_EXES: [&str; 4] = [
+pub(crate) const DISCORD_EXES: [&str; 4] = [
     "discord.exe",
     "discordcanary.exe",
     "discordptb.exe",
@@ -45,7 +45,6 @@ impl CallDetector {
 
 #[cfg(windows)]
 pub fn discord_process_ids() -> Vec<u32> {
-    use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
         TH32CS_SNAPPROCESS,
@@ -53,7 +52,7 @@ pub fn discord_process_ids() -> Vec<u32> {
 
     let mut pids = Vec::new();
     let snapshot = match unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) } {
-        Ok(handle) => handle,
+        Ok(handle) => crate::util::WinHandle(handle),
         Err(err) => {
             log::warn!(target: "provider:discord", "CreateToolhelp32Snapshot fejlede: {err}");
             return pids;
@@ -63,20 +62,17 @@ pub fn discord_process_ids() -> Vec<u32> {
         dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
         ..Default::default()
     };
-    if unsafe { Process32FirstW(snapshot, &mut entry) }.is_ok() {
+    if unsafe { Process32FirstW(snapshot.0, &mut entry) }.is_ok() {
         loop {
             let wide = String::from_utf16_lossy(&entry.szExeFile);
             let name = wide.split('\0').next().unwrap_or("").to_ascii_lowercase();
             if DISCORD_EXES.contains(&name.as_str()) {
                 pids.push(entry.th32ProcessID);
             }
-            if unsafe { Process32NextW(snapshot, &mut entry) }.is_err() {
+            if unsafe { Process32NextW(snapshot.0, &mut entry) }.is_err() {
                 break;
             }
         }
-    }
-    unsafe {
-        let _ = CloseHandle(snapshot);
     }
     pids
 }
@@ -113,7 +109,9 @@ impl AudioSessionMonitor {
         }
 
         if self.enumerator.is_none() {
-            match unsafe { CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) } {
+            match unsafe {
+                CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+            } {
                 Ok(e) => self.enumerator = Some(e),
                 Err(err) => {
                     log::warn!(target: "provider:discord", "MMDeviceEnumerator fejlede: {err}");
@@ -128,7 +126,8 @@ impl AudioSessionMonitor {
             let Ok(device) = (unsafe { enumerator.GetDefaultAudioEndpoint(flow, role) }) else {
                 continue;
             };
-            let Ok(manager) = (unsafe { device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) })
+            let Ok(manager) =
+                (unsafe { device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) })
             else {
                 continue;
             };

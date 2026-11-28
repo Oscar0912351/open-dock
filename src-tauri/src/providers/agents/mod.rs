@@ -11,18 +11,18 @@ mod sqlite;
 use std::{
     collections::HashMap,
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, Ordering},
         Arc,
     },
-    thread::JoinHandle,
     time::Duration,
 };
 
-use parking_lot::{Condvar, Mutex};
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+use specta::Type;
 use tauri::{AppHandle, Manager};
-use ts_rs::TS;
 
+use super::worker::{StopToken, Worker};
 use crate::util::unix_now_ms;
 
 pub use process::focus_agent_window;
@@ -33,9 +33,8 @@ const ACTIVE_POLL_INTERVAL: Duration = Duration::from_secs(2);
 const IDLE_POLL_INTERVAL: Duration = Duration::from_secs(5);
 const OVERLAY_POLL_INTERVAL: Duration = Duration::from_secs(5);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum AgentStatus {
     /// Agenten kører et trin lige nu (tænker, redigerer, kører kommando).
     Working,
@@ -58,18 +57,16 @@ impl AgentStatus {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct AgentTodoProgress {
     pub done: u32,
     pub total: u32,
     pub current: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct AgentSession {
     /// Stabilt id (fx "devin:recondite-archduke") så UI kan bevare rækkefølge/animation.
     pub id: String,
@@ -102,9 +99,8 @@ impl AgentSession {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct AgentsSnapshot {
     pub sessions: Vec<AgentSession>,
     pub updated_at: i64,
@@ -113,13 +109,7 @@ pub struct AgentsSnapshot {
 pub struct AgentsProvider {
     running: AtomicBool,
     worker: Mutex<Option<Worker>>,
-    latest: Arc<Mutex<Option<AgentsSnapshot>>>,
-    generation: Arc<AtomicU64>,
-}
-
-struct Worker {
-    stop_signal: Arc<(Mutex<bool>, Condvar)>,
-    join: Option<JoinHandle<()>>,
+    latest: Arc<Mutex<Option<Arc<AgentsSnapshot>>>>,
 }
 
 impl Default for AgentsProvider {
@@ -134,12 +124,11 @@ impl AgentsProvider {
             running: AtomicBool::new(false),
             worker: Mutex::new(None),
             latest: Arc::new(Mutex::new(None)),
-            generation: Arc::new(AtomicU64::new(0)),
         }
     }
 
     pub fn snapshot(&self) -> Option<AgentsSnapshot> {
-        self.latest.lock().clone()
+        self.latest.lock().as_deref().cloned()
     }
 
     pub fn start(&self, app: &AppHandle) {
@@ -147,43 +136,30 @@ impl AgentsProvider {
             return;
         }
         log::info!(target: "provider:agents", "Starter agents-provider v2 (SQLite + fil-haler)");
-        let stop_signal = Arc::new((Mutex::new(false), Condvar::new()));
-        let stop_thread = Arc::clone(&stop_signal);
         let latest = Arc::clone(&self.latest);
         let app_handle = app.clone();
-        let my_gen = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
-        let generation = Arc::clone(&self.generation);
-        let join = std::thread::Builder::new()
-            .name("od-agents".into())
-            .spawn(move || run_agents_thread(app_handle, stop_thread, latest, my_gen, generation))
-            .ok();
-        if join.is_none() {
-            log::warn!(target: "provider:agents", "Kunne ikke starte od-agents-tråd");
-            self.running.store(false, Ordering::Release);
-            return;
+        match Worker::spawn("od-agents", "provider:agents", move |stop| {
+            run_agents_thread(app_handle, stop, latest);
+        }) {
+            Some(worker) => {
+                *self.worker.lock() = Some(worker);
+            }
+            None => {
+                self.running.store(false, Ordering::Release);
+            }
         }
-        *self.worker.lock() = Some(Worker { stop_signal, join });
     }
 
     pub fn stop(&self) {
         let was_running = self.running.swap(false, Ordering::AcqRel);
-        self.generation.fetch_add(1, Ordering::AcqRel);
         if !was_running {
             return;
         }
         log::info!(target: "provider:agents", "Stopper agents-provider");
-        if let Some(mut worker) = self.worker.lock().take() {
-            let (lock, cvar) = &*worker.stop_signal;
-            *lock.lock() = true;
-            cvar.notify_all();
-            if let Some(join) = worker.join.take() {
-                drop(join);
-            }
-            drop(worker);
-        }
+        // Workerens Drop stopper tokenet; tråden joines bevidst ikke (se worker.rs).
+        drop(self.worker.lock().take());
     }
 }
-
 
 #[derive(Default)]
 struct SessionOrderMemory {
@@ -228,38 +204,55 @@ impl SessionOrderMemory {
 }
 
 fn same_session_for_ui(a: &AgentSession, b: &AgentSession) -> bool {
-    a.id == b.id
-        && a.agent == b.agent
-        && a.agent_label == b.agent_label
-        && a.title == b.title
-        && a.project == b.project
-        && a.status == b.status
-        && a.detail == b.detail
-        && a.subagent_count == b.subagent_count
-        && a.todo == b.todo
-        && a.pid == b.pid
-        && a.process_running == b.process_running
+    // Ekshaustiv destrukturering (uden ..): et nyt felt på AgentSession er en
+    // compile-fejl her, så sammenligningen aldrig kan blive ufuldstændig.
+    // last_active_ms springes bevidst over som volatil.
+    let AgentSession {
+        id,
+        agent,
+        agent_label,
+        title,
+        project,
+        status,
+        last_active_ms: _,
+        detail,
+        subagent_count,
+        todo,
+        pid,
+        process_running,
+    } = a;
+    *id == b.id
+        && *agent == b.agent
+        && *agent_label == b.agent_label
+        && *title == b.title
+        && *project == b.project
+        && *status == b.status
+        && *detail == b.detail
+        && *subagent_count == b.subagent_count
+        && *todo == b.todo
+        && *pid == b.pid
+        && *process_running == b.process_running
 }
 
 fn same_sessions_for_ui(a: &[AgentSession], b: &[AgentSession]) -> bool {
-    a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| same_session_for_ui(x, y))
+    a.len() == b.len()
+        && a.iter()
+            .zip(b.iter())
+            .all(|(x, y)| same_session_for_ui(x, y))
 }
 
 fn run_agents_thread(
     app: AppHandle,
-    stop_signal: Arc<(Mutex<bool>, Condvar)>,
-    latest: Arc<Mutex<Option<AgentsSnapshot>>>,
-    my_gen: u64,
-    gen_ref: Arc<AtomicU64>,
+    stop: StopToken,
+    latest: Arc<Mutex<Option<Arc<AgentsSnapshot>>>>,
 ) {
     let paths = AgentPaths::from_env();
     let mut cache = SourceCache::default();
     let mut order_memory = SessionOrderMemory::default();
     let mut last_emitted_sessions: Option<Vec<AgentSession>> = None;
 
-    let (stop_lock, stop_cvar) = &*stop_signal;
     loop {
-        if *stop_lock.lock() || gen_ref.load(Ordering::Acquire) != my_gen {
+        if stop.is_stopped() {
             break;
         }
         let now = unix_now_ms();
@@ -269,21 +262,23 @@ fn run_agents_thread(
         let any_active = sessions
             .iter()
             .any(|s| matches!(s.status, AgentStatus::Working | AgentStatus::Waiting));
-        let snapshot = AgentsSnapshot {
+        // Ét Arc deles mellem latest-lageret og emit-sitet, så snapshotet kun
+        // klones én gang pr. scan (sessions ind i snapshotet).
+        let snapshot = Arc::new(AgentsSnapshot {
             sessions: sessions.clone(),
             updated_at: now,
-        };
-        if *stop_lock.lock() || gen_ref.load(Ordering::Acquire) != my_gen {
+        });
+        if stop.is_stopped() {
             break;
         }
-        *latest.lock() = Some(snapshot.clone());
+        *latest.lock() = Some(Arc::clone(&snapshot));
 
         let changed_for_ui = last_emitted_sessions
             .as_deref()
             .map(|prev| !same_sessions_for_ui(prev, sessions.as_slice()))
             .unwrap_or(true);
         if changed_for_ui {
-            if *stop_lock.lock() || gen_ref.load(Ordering::Acquire) != my_gen {
+            if stop.is_stopped() {
                 break;
             }
             last_emitted_sessions = Some(sessions);
@@ -291,8 +286,7 @@ fn run_agents_thread(
                 &app,
                 super::scheduler::ProviderKind::Agents,
                 None,
-                "provider://agents",
-                &snapshot,
+                &crate::events::ProviderAgents((*snapshot).clone()),
             );
         }
 
@@ -307,11 +301,9 @@ fn run_agents_thread(
         } else {
             IDLE_POLL_INTERVAL
         };
-        let mut stopped = stop_lock.lock();
-        if *stopped {
+        if stop.wait(wait) {
             break;
         }
-        stop_cvar.wait_for(&mut stopped, wait);
     }
 }
 
@@ -319,12 +311,12 @@ fn run_agents_thread(
 mod tests {
     use super::*;
     use rusqlite::Connection;
-    use sysinfo::{ProcessRefreshKind, RefreshKind, System};
     use std::{
         fs,
         path::{Path, PathBuf},
         time::{SystemTime, UNIX_EPOCH},
     };
+    use sysinfo::{ProcessRefreshKind, RefreshKind, System};
 
     struct TestDir {
         root: PathBuf,
@@ -497,7 +489,10 @@ mod tests {
         .unwrap();
 
         let sessions = scan_all_sessions(&paths, &procs, now, None);
-        assert!(sessions.is_empty(), "Forventede 0 ghost-sessioner, fik: {sessions:?}");
+        assert!(
+            sessions.is_empty(),
+            "Forventede 0 ghost-sessioner, fik: {sessions:?}"
+        );
     }
 
     #[test]
@@ -535,7 +530,9 @@ mod tests {
         .unwrap();
 
         write_file(
-            &paths.agy_brain.join("c1/.system_generated/logs/transcript.jsonl"),
+            &paths
+                .agy_brain
+                .join("c1/.system_generated/logs/transcript.jsonl"),
             concat!(
                 r#"{"step_index":1,"type":"USER_INPUT","status":"DONE"}"#,
                 "\n",
@@ -565,7 +562,9 @@ mod tests {
 
         // Når ask_question kaldes sidst, vises Waiting
         write_file(
-            &paths.agy_brain.join("c1/.system_generated/logs/transcript.jsonl"),
+            &paths
+                .agy_brain
+                .join("c1/.system_generated/logs/transcript.jsonl"),
             r#"{"step_index":3,"type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"ask_question"}]}"#,
         );
         let waiting = sources::scan_antigravity(&paths, &procs_live, now);
@@ -723,7 +722,10 @@ mod tests {
         let done = res.iter().find(|s| s.id == "devin:s-done").unwrap();
         assert_eq!(done.status, AgentStatus::Ready);
         assert_eq!(done.detail.as_deref(), Some("Klar til svar"));
-        assert!(done.todo.is_none(), "Stale færdig todo før ny prompt skal ignoreres");
+        assert!(
+            done.todo.is_none(),
+            "Stale færdig todo før ny prompt skal ignoreres"
+        );
     }
 
     #[test]
@@ -1132,7 +1134,9 @@ mod tests {
     fn claude_code_fixes_inverted_semantics_and_reads_todos() {
         let td = TestDir::new("claude");
         let paths = td.paths();
-        let proj = paths.claude_projects.join("C--Users-oscar-Desktop-Open_Dock");
+        let proj = paths
+            .claude_projects
+            .join("C--Users-oscar-Desktop-Open_Dock");
 
         // 1. Bruger har lige sendt besked / tool_result -> agent TÆNKER (Working) + TodoWrite i hale
         let f_think = proj.join("sess-think.jsonl");
@@ -1169,7 +1173,10 @@ mod tests {
             r#"[{"content":"1","status":"completed"},{"content":"2","status":"completed"},{"content":"3","status":"in_progress","activeForm":"Tester C"}]"#,
         );
         let r_file = sources::scan_claude_code(&paths, &procs, now);
-        assert_eq!(r_file[0].todo.as_ref().map(|t| (t.done, t.total)), Some((2, 3)));
+        assert_eq!(
+            r_file[0].todo.as_ref().map(|t| (t.done, t.total)),
+            Some((2, 3))
+        );
         assert_eq!(
             r_file[0].todo.as_ref().and_then(|t| t.current.as_deref()),
             Some("Tester C")
@@ -1393,13 +1400,19 @@ mod tests {
         let out = sources::scan_hermes(root, &procs, now_ms);
         assert_eq!(out.len(), 2, "skjult + subagent filtreres fra: {out:?}");
 
-        let live = out.iter().find(|s| s.id == "hermes:ossi-research:s-live").unwrap();
+        let live = out
+            .iter()
+            .find(|s| s.id == "hermes:ossi-research:s-live")
+            .unwrap();
         assert_eq!(live.status, AgentStatus::Working);
         assert_eq!(live.detail.as_deref(), Some("Kører kommando"));
         assert_eq!(live.project.as_deref(), Some("Open_Dock"));
         assert_eq!(live.subagent_count, 1);
 
-        let ready = out.iter().find(|s| s.id == "hermes:ossi-research:s-ready").unwrap();
+        let ready = out
+            .iter()
+            .find(|s| s.id == "hermes:ossi-research:s-ready")
+            .unwrap();
         assert_eq!(ready.status, AgentStatus::Ready);
         assert_eq!(ready.project.as_deref(), Some("ossi-research"));
 
@@ -1551,8 +1564,9 @@ mod tests {
         // Turn-buffer: s1 kører Edit, s3 venter med AskUserQuestion.
         let tdb = paths.qoder_turn_db.as_ref().unwrap();
         let tconn = Connection::open(tdb).unwrap();
-        tconn.execute_batch(
-            "CREATE TABLE active_turn_projection_items (
+        tconn
+            .execute_batch(
+                "CREATE TABLE active_turn_projection_items (
                 session_id TEXT NOT NULL,
                 turn_id TEXT NOT NULL,
                 item_id TEXT NOT NULL,
@@ -1569,8 +1583,8 @@ mod tests {
                 created_at INTEGER NOT NULL,
                 PRIMARY KEY (session_id, message_id)
             );",
-        )
-        .unwrap();
+            )
+            .unwrap();
         tconn.execute(
             "INSERT INTO active_turn_projection_items \
              (session_id, turn_id, item_id, ordinal, parent_tool_use_id, item_type, item_json, created_at) \
@@ -1785,10 +1799,16 @@ mod tests {
         let sessions = sources::scan_opencode(&paths, &procs, now);
 
         let ids: Vec<&str> = sessions.iter().map(|s| s.id.as_str()).collect();
-        assert!(!ids.contains(&"opencode:c8"), "underagent-session må ikke vises: {ids:?}");
+        assert!(
+            !ids.contains(&"opencode:c8"),
+            "underagent-session må ikke vises: {ids:?}"
+        );
         assert!(!ids.contains(&"opencode:s5"), "arkiveret udelades: {ids:?}");
         assert!(!ids.contains(&"opencode:s6"), "gammel udelades: {ids:?}");
-        assert!(!ids.contains(&"opencode:s7"), "frisk time_updated men gammel aktivitet udelades: {ids:?}");
+        assert!(
+            !ids.contains(&"opencode:s7"),
+            "frisk time_updated men gammel aktivitet udelades: {ids:?}"
+        );
 
         let s1 = sessions.iter().find(|s| s.id == "opencode:s1").unwrap();
         assert_eq!(s1.status, AgentStatus::Working);
@@ -1828,7 +1848,10 @@ mod tests {
         setup_opencode_db(&paths.opencode_db, now);
 
         let dead = sources::scan_opencode(&paths, &ProcessIndex::empty(), now);
-        assert!(dead.is_empty(), "ingen sessioner uden kørende proces: {dead:?}");
+        assert!(
+            dead.is_empty(),
+            "ingen sessioner uden kørende proces: {dead:?}"
+        );
     }
 
     #[test]
@@ -1840,7 +1863,10 @@ mod tests {
 
         let procs = ProcessIndex::from_exes(&["opencode-cli.exe"]);
         let sessions = sources::scan_opencode(&paths, &procs, now);
-        assert!(sessions.is_empty(), "orphanet sidecar tæller ikke som kørende: {sessions:?}");
+        assert!(
+            sessions.is_empty(),
+            "orphanet sidecar tæller ikke som kørende: {sessions:?}"
+        );
     }
 
     #[test]

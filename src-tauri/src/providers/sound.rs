@@ -139,9 +139,11 @@ fn scaled_copy(name: &str, source: &PathBuf, volume: u8) -> Option<PathBuf> {
     let gain = (volume as f32 / 100.0).powi(2);
     let mut out = bytes.clone();
     let data_end = parts.data_start + parts.data_len;
-    for chunk in out[parts.data_start..data_end].chunks_exact_mut(2) {
+    for chunk in out[parts.data_start..data_end].as_chunks_mut::<2>().0 {
         let sample = i16::from_le_bytes([chunk[0], chunk[1]]);
-        let scaled = (sample as f32 * gain).round().clamp(i16::MIN as f32, i16::MAX as f32);
+        let scaled = (sample as f32 * gain)
+            .round()
+            .clamp(i16::MIN as f32, i16::MAX as f32);
         chunk.copy_from_slice(&(scaled as i16).to_le_bytes());
     }
     let _ = parts.header_end;
@@ -149,8 +151,7 @@ fn scaled_copy(name: &str, source: &PathBuf, volume: u8) -> Option<PathBuf> {
         log::warn!(target: "sound", "Kunne ikke oprette lyd-cache: {error}");
         return Some(source.clone());
     }
-    let tmp = cache_dir().join(format!("{name}-{step}.wav.tmp"));
-    match fs::write(&tmp, &out).and_then(|_| fs::rename(&tmp, &target)) {
+    match crate::util::write_atomic(&target, &out) {
         Ok(()) => Some(target),
         Err(error) => {
             log::warn!(target: "sound", "Kunne ikke skrive skaleret wav: {error}");

@@ -1,5 +1,5 @@
-use std::path::Path;
 use std::fs;
+use std::path::Path;
 
 use serde_json::Value;
 
@@ -97,7 +97,11 @@ fn scan_grok_bot_cached(
         let age = now - mtime_ms;
         let allow_working = age <= WORKING_TIMEOUT_MS && (running || age <= SHORT_ACTIVE_MS);
 
-        if let Some(cached) = cache.as_deref().and_then(|c| c.get_file(&path, fp)).cloned() {
+        if let Some(cached) = cache
+            .as_deref()
+            .and_then(|c| c.get_file(&path, fp))
+            .cloned()
+        {
             let mut session = cached.session;
             if cached.raw_working_status == Some(AgentStatus::Working) && !allow_working {
                 session.status = AgentStatus::Idle;
@@ -196,10 +200,7 @@ fn parse_grok_blob(path: &Path, file_len: u64) -> Option<GrokTail> {
         .take(8)
         .filter_map(|e| e.get("timestampMs").and_then(Value::as_i64))
         .max()
-        .or_else(|| {
-            val.pointer("/value/persistedAt")
-                .and_then(Value::as_i64)
-        })
+        .or_else(|| val.pointer("/value/persistedAt").and_then(Value::as_i64))
         .unwrap_or(0);
     if last_ts <= 0 {
         return None;

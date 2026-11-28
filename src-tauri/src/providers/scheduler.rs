@@ -5,8 +5,8 @@ use std::{
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager};
-use ts_rs::TS;
+use specta::Type;
+use tauri::{AppHandle, Manager};
 
 use super::{
     agents::{AgentsProvider, AgentsSnapshot},
@@ -16,9 +16,8 @@ use super::{
     weather::{WeatherProvider, WeatherSnapshot},
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum ProviderKind {
     Media,
     System,
@@ -47,9 +46,8 @@ impl SubKey {
     }
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize, Type)]
 #[serde(untagged)]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum ProviderSnapshot {
     Media(MediaSnapshot),
     System(SystemSample),
@@ -105,12 +103,11 @@ impl Scheduler {
         &self.agents
     }
 
-    pub fn emit_to_subscribers<S: Serialize + Clone>(
+    pub fn emit_to_subscribers<E: tauri_specta::Event + Serialize + Clone>(
         &self,
         kind: ProviderKind,
         key: Option<&str>,
-        event: &str,
-        payload: &S,
+        event: &E,
     ) {
         let labels: HashSet<String> = {
             let subs = self.subs.lock();
@@ -136,10 +133,10 @@ impl Scheduler {
         if labels.is_empty() {
             return;
         }
-        if let Err(err) = self.app.emit_filter(event, payload, |target| {
+        if let Err(err) = event.emit_filter(&self.app, |target| {
             crate::util::event_target_label(target).is_some_and(|label| labels.contains(label))
         }) {
-            log::debug!(target: "scheduler", "Kunne ikke sende {event} til abonnenter: {err}");
+            log::debug!(target: "scheduler", "Kunne ikke sende {} til abonnenter: {err}", E::NAME);
         }
     }
 
@@ -283,7 +280,10 @@ impl Scheduler {
     ) -> Vec<SubKey> {
         match removed.kind {
             ProviderKind::Weather => vec![removed.clone()],
-            ProviderKind::Media | ProviderKind::System | ProviderKind::Discord | ProviderKind::Agents => {
+            ProviderKind::Media
+            | ProviderKind::System
+            | ProviderKind::Discord
+            | ProviderKind::Agents => {
                 let any_remaining = subs.keys().any(|k| k.kind == removed.kind);
                 if !any_remaining {
                     vec![SubKey {
@@ -334,14 +334,13 @@ impl Scheduler {
     }
 }
 
-pub fn emit_provider<S: Serialize + Clone>(
+pub fn emit_provider<E: tauri_specta::Event + Serialize + Clone>(
     app: &AppHandle,
     kind: ProviderKind,
     key: Option<&str>,
-    event: &str,
-    payload: &S,
+    event: &E,
 ) {
     if let Some(scheduler) = app.try_state::<Scheduler>() {
-        scheduler.emit_to_subscribers(kind, key, event, payload);
+        scheduler.emit_to_subscribers(kind, key, event);
     }
 }

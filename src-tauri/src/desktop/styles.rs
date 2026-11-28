@@ -1,5 +1,5 @@
 use windows::Win32::{
-    Foundation::{GetLastError, HWND, SetLastError, WIN32_ERROR},
+    Foundation::{GetLastError, SetLastError, HWND, WIN32_ERROR},
     UI::WindowsAndMessaging::{
         GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, SWP_FRAMECHANGED,
         SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_EX_APPWINDOW, WS_EX_LAYERED,

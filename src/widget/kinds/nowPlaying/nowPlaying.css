@@ -22,6 +22,12 @@
   animation: none;
   transform: scaleY(var(--h));
 }
+/* Live-spektrum: animationen står stille, niveauet styres af --lv. */
+.eq.is-live i {
+  animation: none;
+  transform: scaleY(var(--lv, .12));
+  transition: transform 80ms linear;
+}
 
 .prog-hit {
   position: relative;

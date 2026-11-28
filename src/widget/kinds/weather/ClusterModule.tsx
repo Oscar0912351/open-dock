@@ -1,16 +1,16 @@
 import type { ClusterModuleRenderProps } from "../../cluster/clusterModuleShared";
 import { MapPin } from "@phosphor-icons/react";
 import { memo, type MouseEvent } from "react";
-import type { ClusterModule } from "../../../shared/bindings/ClusterModule";
-import type { Location } from "../../../shared/bindings/Location";
-import type { ThemeId } from "../../../shared/bindings/ThemeId";
-import type { WeatherSnapshot } from "../../../shared/bindings/WeatherSnapshot";
+import type { ClusterModule } from "../../../shared/bindings";
+import type { Location } from "../../../shared/bindings";
+import type { ThemeId } from "../../../shared/bindings";
+import type { WeatherSnapshot } from "../../../shared/bindings";
 import { formatTemperature, formatTime } from "../../../shared/format";
 import { t, useLocale } from "../../../shared/i18n";
 import { WeatherIcon } from "../../../shared/icons/WeatherSprite";
 import { resolveWmo } from "../../../shared/wmo";
 import { WaveChart } from "./WaveChart";
-import { resolveWeatherSettings } from "./Weather";
+import { resolveWeatherSettings } from "./settings";
 import { shouldIgnoreExpand, viewTransitionStyle, HintBadge } from "../../cluster/clusterModuleShared";
 
 const WeatherClusterMod = memo(function WeatherClusterMod({

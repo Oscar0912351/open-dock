@@ -134,12 +134,7 @@ pub(crate) fn app_handle() -> Option<&'static AppHandle> {
     APP_HANDLE.get()
 }
 
-unsafe extern "system" fn watcher_proc(
-    hwnd: HWND,
-    msg: u32,
-    wp: WPARAM,
-    lp: LPARAM,
-) -> LRESULT {
+unsafe extern "system" fn watcher_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg != 0 && msg == TASKBAR_CREATED.load(Ordering::Acquire) {
         log::info!("Explorer genstartet; genanvender widgets på skrivebordet");
         zorder::reapply_all();

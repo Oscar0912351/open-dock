@@ -6,9 +6,9 @@ use uuid::Uuid;
 use crate::desktop::monitors::MonitorInfo;
 
 use super::schema::{
-    Appearance, AutoRule, ClusterConfig, ClusterModule, Config, General, Layer,
-    ModuleMode, MonitorKey, Placement, RectI, ResizeBehavior, VerticalAnchor, WallpaperConfig,
-    WeatherConfig, WidgetInstance, WidgetKind, CONFIG_VERSION,
+    Appearance, AutoRule, ClusterConfig, ClusterModule, Config, General, Layer, ModuleMode,
+    MonitorKey, Placement, RectI, ResizeBehavior, VerticalAnchor, WallpaperConfig, WeatherConfig,
+    WidgetInstance, WidgetKind, CONFIG_VERSION,
 };
 
 pub fn unix_now() -> i64 {
@@ -84,17 +84,16 @@ pub fn default_placement(monitor: Option<&MonitorInfo>, base_size: (f64, f64)) -
     let (work_w, _work_h) = match monitor {
         Some(m) => {
             let scale = m.scale.max(0.5);
-            (m.work_area.width as f64 / scale, m.work_area.height as f64 / scale)
+            (
+                m.work_area.width as f64 / scale,
+                m.work_area.height as f64 / scale,
+            )
         }
         None => (1920.0, 1040.0),
     };
     let x = (work_w - base_size.0 - 48.0).max(20.0);
     let y = 48.0;
-    Placement {
-        monitor: key,
-        x,
-        y,
-    }
+    Placement { monitor: key, x, y }
 }
 
 pub fn default_widget(kind: WidgetKind, monitor: Option<&MonitorInfo>) -> WidgetInstance {

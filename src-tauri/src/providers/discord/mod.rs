@@ -5,6 +5,9 @@ pub mod avatars;
 pub mod call_timer;
 pub mod credentials;
 pub mod ipc;
+mod levels;
+
+pub use levels::DiscordLevels;
 pub mod wasapi;
 
 use std::collections::HashSet;
@@ -15,15 +18,16 @@ use std::sync::{
     Arc,
 };
 use std::time::{Duration, Instant};
+use tauri_specta::Event as _;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tauri::{AppHandle, Emitter, Manager};
-use ts_rs::TS;
+use specta::Type;
+use tauri::{AppHandle, Manager};
 
-use crate::{error::AppError, util::unix_now_ms};
 use super::worker::{StopToken, Worker};
+use crate::{error::AppError, util::unix_now_ms};
 use call_timer::CallTimer;
 use credentials::{DiscordRpcCredentials, DEFAULT_REDIRECT_URI};
 use ipc::{DiscordIpcPipe, PipeError, RawParticipant, SelfUserProfile, OP_PONG};
@@ -43,18 +47,16 @@ const RPC_CHANNEL_EVENTS: [&str; 5] = [
     "SPEAKING_STOP",
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum DiscordConnectionMode {
     Rpc,
     Audio,
     Disconnected,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct DiscordParticipant {
     pub id: String,
     pub username: String,
@@ -66,9 +68,8 @@ pub struct DiscordParticipant {
     pub is_self: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct DiscordSnapshot {
     pub running: bool,
     pub in_call: bool,
@@ -82,9 +83,8 @@ pub struct DiscordSnapshot {
     pub updated_at: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub struct DiscordRpcStatus {
     pub configured: bool,
     pub connected: bool,
@@ -119,9 +119,8 @@ impl Default for DiscordRpcStatus {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../src/shared/bindings/")]
 pub enum DiscordVoiceAction {
     ToggleMute,
     ToggleDeafen,
@@ -131,7 +130,9 @@ pub enum DiscordVoiceAction {
 enum WorkerMsg {
     PauseForAuth,
     AttachPipe {
-        pipe: DiscordIpcPipe,
+        // Boxed: varianten er sjælden (ét opkald pr. pipe-forbindelse),
+        // men ville ellers dominere hele enum-størrelsen.
+        pipe: Box<DiscordIpcPipe>,
         can_write: bool,
         profile: SelfUserProfile,
     },
@@ -231,6 +232,7 @@ impl SnapshotKey {
 
 pub struct DiscordProvider {
     worker: Mutex<Option<Worker>>,
+    levels: levels::DiscordLevelsController,
     latest: Arc<Mutex<Option<DiscordSnapshot>>>,
     config_dir: Mutex<Option<PathBuf>>,
     avatar_cache_dir: Mutex<Option<PathBuf>>,
@@ -262,6 +264,7 @@ impl DiscordProvider {
     pub fn new() -> Self {
         Self {
             worker: Mutex::new(None),
+            levels: levels::DiscordLevelsController::new(),
             latest: Arc::new(Mutex::new(None)),
             config_dir: Mutex::new(None),
             avatar_cache_dir: Mutex::new(None),
@@ -269,6 +272,10 @@ impl DiscordProvider {
             cmd_tx: Arc::new(Mutex::new(None)),
             auth_in_progress: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    pub fn levels(&self) -> &levels::DiscordLevelsController {
+        &self.levels
     }
 
     pub fn configure(&self, app: &AppHandle) {
@@ -358,14 +365,18 @@ impl DiscordProvider {
     }
 
     pub fn stop(&self) {
-        let Some(worker) = self.worker.lock().take() else {
-            return;
-        };
-        log::info!(target: "provider:discord", "Stopper discord-provider");
-        if let Some(tx) = self.cmd_tx.lock().take() {
-            let _ = tx.send(WorkerMsg::Stop);
+        // Workeren droppes FØR levels-controlleren: først da er providerens
+        // stop-token sat, og et sent snapshot kan ikke nå at starte en ny
+        // niveau-tråd efter levels.stop().
+        let worker = self.worker.lock().take();
+        if let Some(worker) = worker {
+            log::info!(target: "provider:discord", "Stopper discord-provider");
+            if let Some(tx) = self.cmd_tx.lock().take() {
+                let _ = tx.send(WorkerMsg::Stop);
+            }
+            drop(worker);
         }
-        drop(worker);
+        self.levels.stop();
     }
 
     pub async fn connect_rpc(
@@ -415,8 +426,7 @@ impl DiscordProvider {
 
         let cid_auth = clean_id.clone();
         let (code, _, initial_profile, mut pipe) =
-            match tokio::task::spawn_blocking(move || ipc::request_authorize_code(&cid_auth))
-                .await
+            match tokio::task::spawn_blocking(move || ipc::request_authorize_code(&cid_auth)).await
             {
                 Ok(Ok(res)) => res,
                 Ok(Err(msg)) => {
@@ -522,7 +532,7 @@ impl DiscordProvider {
 
         let handed_off = if let Some(tx) = self.cmd_tx.lock().as_ref() {
             tx.send(WorkerMsg::AttachPipe {
-                pipe,
+                pipe: Box::new(pipe),
                 can_write,
                 profile,
             })
@@ -559,8 +569,7 @@ impl DiscordProvider {
 
         let cid_auth = client_id.clone();
         let (code, _, initial_profile, mut pipe) =
-            match tokio::task::spawn_blocking(move || ipc::request_authorize_code(&cid_auth))
-                .await
+            match tokio::task::spawn_blocking(move || ipc::request_authorize_code(&cid_auth)).await
             {
                 Ok(Ok(res)) => res,
                 Ok(Err(msg)) => {
@@ -659,7 +668,7 @@ impl DiscordProvider {
 
         let handed_off = if let Some(tx) = self.cmd_tx.lock().as_ref() {
             tx.send(WorkerMsg::AttachPipe {
-                pipe,
+                pipe: Box::new(pipe),
                 can_write,
                 profile,
             })
@@ -699,16 +708,17 @@ impl DiscordProvider {
     pub fn voice_action(&self, action: DiscordVoiceAction) -> Result<(), AppError> {
         let st = self.rpc_status.lock().clone();
         if !st.connected {
-            return Err(AppError::Other(
-                "Discord er ikke forbundet lige nu".into(),
-            ));
+            return Err(AppError::Other("Discord er ikke forbundet lige nu".into()));
         }
         let guard = self.cmd_tx.lock();
         let Some(tx) = guard.as_ref() else {
-            return Err(AppError::Other("Forbindelsen til Discord er afbrudt".into()));
+            return Err(AppError::Other(
+                "Forbindelsen til Discord er afbrudt".into(),
+            ));
         };
-        tx.send(WorkerMsg::VoiceAction(action))
-            .map_err(|_| AppError::Other("Kunne ikke sende kommandoen til Discord. Prøv igen".into()))
+        tx.send(WorkerMsg::VoiceAction(action)).map_err(|_| {
+            AppError::Other("Kunne ikke sende kommandoen til Discord. Prøv igen".into())
+        })
     }
 
     fn record_rpc_error(
@@ -733,17 +743,24 @@ impl DiscordProvider {
 
 fn emit_rpc_status(app: &AppHandle, status: &DiscordRpcStatus) {
     if app.get_webview_window("control").is_some() {
-        let _ = app.emit_to("control", "discord://rpc-status", status);
+        if let Err(err) =
+            crate::events::DiscordRpcStatusEvent(status.clone()).emit_to(app, "control")
+        {
+            log::warn!("Kunne ikke sende discord://rpc-status: {err}");
+        }
     }
 }
-
 
 fn authenticate_pipe(
     pipe: &mut DiscordIpcPipe,
     access_token: &str,
 ) -> Result<(bool, serde_json::Value), AuthPipeError> {
     let nonce = pipe
-        .send_command("AUTHENTICATE", json!({ "access_token": access_token }), None)
+        .send_command(
+            "AUTHENTICATE",
+            json!({ "access_token": access_token }),
+            None,
+        )
         .map_err(|e| AuthPipeError::Transport(e.to_string()))?;
     let resp = pipe
         .wait_for_nonce(&nonce, IPC_AUTH_TIMEOUT)
@@ -990,13 +1007,18 @@ impl RpcSessionState {
                 self.call_started_at = Some(self.call_timer_value(timer, now_ms));
                 let active_ids: HashSet<&str> =
                     self.participants.iter().map(|p| p.id.as_str()).collect();
-                self.speaking_ids.retain(|id| active_ids.contains(id.as_str()));
+                self.speaking_ids
+                    .retain(|id| active_ids.contains(id.as_str()));
             }
         }
     }
 
     fn upsert_participant(&mut self, participant: RawParticipant) {
-        if let Some(existing) = self.participants.iter_mut().find(|p| p.id == participant.id) {
+        if let Some(existing) = self
+            .participants
+            .iter_mut()
+            .find(|p| p.id == participant.id)
+        {
             *existing = participant;
         } else {
             self.participants.push(participant);
@@ -1075,7 +1097,11 @@ impl RpcSessionState {
             running: true,
             in_call,
             mode: DiscordConnectionMode::Rpc,
-            channel_name: if in_call { self.channel_name.clone() } else { None },
+            channel_name: if in_call {
+                self.channel_name.clone()
+            } else {
+                None
+            },
             participants: if in_call { out } else { Vec::new() },
             self_mute: self.self_mute,
             self_deaf: self.self_deaf,
@@ -1103,7 +1129,11 @@ fn subscribe_channel(pipe: &mut DiscordIpcPipe, channel_id: &str) {
 
 fn unsubscribe_channel(pipe: &mut DiscordIpcPipe, channel_id: &str) {
     for evt in RPC_CHANNEL_EVENTS {
-        let _ = pipe.send_command("UNSUBSCRIBE", json!({ "channel_id": channel_id }), Some(evt));
+        let _ = pipe.send_command(
+            "UNSUBSCRIBE",
+            json!({ "channel_id": channel_id }),
+            Some(evt),
+        );
     }
 }
 
@@ -1143,8 +1173,9 @@ fn try_open_and_auth_rpc(
                         creds.refresh_token = Some(rt);
                     }
                     if new_tok.expires_in > 0 {
-                        creds.expires_at_ms =
-                            Some(unix_now_ms().saturating_add(new_tok.expires_in.saturating_mul(1000)));
+                        creds.expires_at_ms = Some(
+                            unix_now_ms().saturating_add(new_tok.expires_in.saturating_mul(1000)),
+                        );
                     }
                     let _ = credentials::save_credentials(config_dir, creds);
                 }
@@ -1155,12 +1186,12 @@ fn try_open_and_auth_rpc(
         }
     }
 
-    let token = creds
-        .access_token
-        .clone()
-        .ok_or_else(|| AuthPipeError::TokenRejected("Mangler access token til Discord RPC".into()))?;
+    let token = creds.access_token.clone().ok_or_else(|| {
+        AuthPipeError::TokenRejected("Mangler access token til Discord RPC".into())
+    })?;
 
-    let mut pipe = ipc::connect_and_handshake(&creds.client_id).map_err(AuthPipeError::Transport)?;
+    let mut pipe =
+        ipc::connect_and_handshake(&creds.client_id).map_err(AuthPipeError::Transport)?;
     match authenticate_pipe(&mut pipe, &token) {
         Ok((can_write, data)) => {
             let auth_profile = apply_auth_user_to_pipe(&mut pipe, &data);
@@ -1204,9 +1235,6 @@ fn try_open_and_auth_rpc(
     }
 }
 
-
-
-
 #[allow(clippy::too_many_arguments)]
 fn run_discord_thread(
     app: AppHandle,
@@ -1219,13 +1247,14 @@ fn run_discord_thread(
     tx: Sender<WorkerMsg>,
     rx: Receiver<WorkerMsg>,
 ) {
-    let _com = crate::util::ComMtaGuard::init();
+    let _com = crate::util::ComGuard::init(windows::Win32::System::Com::COINIT_MULTITHREADED);
     let mut detector = CallDetector::default();
     let mut audio_monitor = AudioSessionMonitor::default();
     let mut call_timer = CallTimer::load(&config_dir);
     let mut last_key: Option<SnapshotKey> = None;
     let mut active_pipe: Option<(DiscordIpcPipe, RpcSessionState)> = None;
-    let mut cached_creds: Option<DiscordRpcCredentials> = credentials::load_credentials(&config_dir);
+    let mut cached_creds: Option<DiscordRpcCredentials> =
+        credentials::load_credentials(&config_dir);
     let mut next_rpc_attempt = Instant::now();
     let mut next_audio_poll = Instant::now();
     let mut consecutive_transport_errors: u32 = 0;
@@ -1233,6 +1262,24 @@ fn run_discord_thread(
 
     let emit_snapshot = |snapshot: DiscordSnapshot, last_key: &mut Option<SnapshotKey>| {
         *latest.lock() = Some(snapshot.clone());
+        // Speak-bars niveauer: capture-session for en selv, render for de andre.
+        let self_speaking = snapshot
+            .participants
+            .iter()
+            .any(|p| p.is_self && p.speaking);
+        let others_speaking = snapshot
+            .participants
+            .iter()
+            .any(|p| !p.is_self && p.speaking);
+        if let Some(scheduler) = app.try_state::<super::scheduler::Scheduler>() {
+            scheduler.discord().levels().update(
+                &app,
+                snapshot.in_call,
+                self_speaking,
+                others_speaking,
+                &stop,
+            );
+        }
         let key = SnapshotKey::from_snapshot(&snapshot);
         if last_key.as_ref() != Some(&key) {
             *last_key = Some(key);
@@ -1240,8 +1287,7 @@ fn run_discord_thread(
                 &app,
                 super::scheduler::ProviderKind::Discord,
                 None,
-                "provider://discord",
-                &snapshot,
+                &crate::events::ProviderDiscord(snapshot.clone()),
             );
         }
     };
@@ -1250,8 +1296,8 @@ fn run_discord_thread(
                              can_control_voice: bool,
                              profile: Option<&SelfUserProfile>,
                              last_error: Option<String>| {
-        let avatar_path = profile
-            .and_then(|p| ensure_self_avatar_cached(&app, &rpc_status, &cache_dir, p));
+        let avatar_path =
+            profile.and_then(|p| ensure_self_avatar_cached(&app, &rpc_status, &cache_dir, p));
         let mut st = rpc_status.lock();
         let next_uid = profile
             .and_then(|p| p.user_id.clone())
@@ -1304,7 +1350,8 @@ fn run_discord_thread(
                     can_write,
                     profile,
                 } => {
-                    if let Some((mut prev, _, _)) = attached_pipe.replace((pipe, can_write, profile))
+                    if let Some((mut prev, _, _)) =
+                        attached_pipe.replace((*pipe, can_write, profile))
                     {
                         prev.close();
                     }
@@ -1520,7 +1567,9 @@ fn run_discord_thread(
             }
         } else if Instant::now() >= next_audio_poll {
             // 4. WASAPI mikrofon-fallback når RPC ikke er aktiv.
-            let pids = cached_pids.take().unwrap_or_else(wasapi::discord_process_ids);
+            let pids = cached_pids
+                .take()
+                .unwrap_or_else(wasapi::discord_process_ids);
             let running = !pids.is_empty();
             next_audio_poll = Instant::now()
                 + if running {
@@ -1620,7 +1669,9 @@ fn process_rpc_frame(
             state.apply_voice_channel(pipe, parsed, timer, unix_now_ms());
             true
         }
-        ("GET_VOICE_SETTINGS", _) | ("SET_VOICE_SETTINGS", _) | ("DISPATCH", "VOICE_SETTINGS_UPDATE") => {
+        ("GET_VOICE_SETTINGS", _)
+        | ("SET_VOICE_SETTINGS", _)
+        | ("DISPATCH", "VOICE_SETTINGS_UPDATE") => {
             if let Some((mute, deaf)) = ipc::parse_voice_settings(data) {
                 state.self_mute = mute;
                 state.self_deaf = deaf;
@@ -1652,8 +1703,7 @@ fn process_rpc_frame(
                     }
                     if p.session_id.is_some() {
                         state.self_session_id = p.session_id.clone();
-                        state.call_started_at =
-                            Some(state.call_timer_value(timer, unix_now_ms()));
+                        state.call_started_at = Some(state.call_timer_value(timer, unix_now_ms()));
                     }
                 }
                 state.upsert_participant(p);

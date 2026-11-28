@@ -64,7 +64,12 @@ pub fn shutdown() {
 }
 
 pub fn notify_pause_changed(app: &AppHandle) {
-    let reason = app.state::<AppState>().effective_pause.read().reason.clone();
+    let reason = app
+        .state::<AppState>()
+        .effective_pause
+        .read()
+        .reason
+        .clone();
     send_cmd(EngineCmd::SetGlobalPause(reason));
 }
 
@@ -132,11 +137,10 @@ async fn sync_specs_and_wait(
         return Err(AppError::Other("Baggrundsmotoren kører ikke".into()));
     }
 
-    let res = tokio::task::spawn_blocking(move || {
-        ack_rx.recv_timeout(std::time::Duration::from_secs(6))
-    })
-    .await
-    .map_err(|e| AppError::Other(format!("Venten på baggrundsmotor afbrudt: {e}")))?;
+    let res =
+        tokio::task::spawn_blocking(move || ack_rx.recv_timeout(std::time::Duration::from_secs(6)))
+            .await
+            .map_err(|e| AppError::Other(format!("Venten på baggrundsmotor afbrudt: {e}")))?;
 
     match res {
         Ok(Ok(())) => Ok(()),
@@ -152,7 +156,7 @@ pub async fn apply_wallpaper(
     wallpaper_id: String,
     monitor: Option<String>,
     fit: Option<WallpaperFit>,
-) -> Result<Config, AppError> {
+) -> Result<(), AppError> {
     let target_key = monitor
         .as_deref()
         .map(str::trim)
@@ -276,7 +280,7 @@ pub async fn apply_wallpaper(
         }
     }
 
-    let updated = state.config.mutate(|cfg| {
+    state.config.mutate(|cfg| {
         let mut assignment = cfg
             .wallpaper
             .assignments
@@ -290,19 +294,22 @@ pub async fn apply_wallpaper(
         if target_key == "*" {
             cfg.wallpaper.assignments.clear();
         }
-        cfg.wallpaper.assignments.insert(target_key.clone(), assignment);
-        Ok(cfg.clone())
+        cfg.wallpaper
+            .assignments
+            .insert(target_key.clone(), assignment);
+        Ok(())
     })?;
 
+    let updated = state.config.get();
     sync_glass_plate_overrides(app, &updated, &specs);
-    Ok(updated)
+    Ok(())
 }
 
 pub fn update_assignment(
     app: &AppHandle,
     monitor: Option<String>,
     patch: MonitorWallpaperPatch,
-) -> Result<Config, AppError> {
+) -> Result<(), AppError> {
     let target_key = monitor
         .as_deref()
         .map(str::trim)
@@ -311,7 +318,7 @@ pub fn update_assignment(
         .to_string();
 
     let state = app.state::<AppState>();
-    let updated = state.config.mutate(|cfg| {
+    state.config.mutate(|cfg| {
         if let Some(entry) = cfg.wallpaper.assignments.get_mut(&target_key) {
             entry.apply_patch(patch.clone());
         } else if target_key != "*" {
@@ -320,8 +327,9 @@ pub fn update_assignment(
                 cfg.wallpaper.assignments.insert(target_key.clone(), base);
             }
         }
-        Ok(cfg.clone())
+        Ok(())
     })?;
+    let updated = state.config.get();
 
     // If active target is a static photo and fit changed, re-apply static wallpaper cleanly.
     if patch.fit.is_some() {
@@ -351,18 +359,17 @@ pub fn update_assignment(
                 };
                 tauri::async_runtime::spawn(async move {
                     let path_res = if find_photo(&wp_id).is_some() {
-                        library::ensure_photo_downloaded(&app_clone, &wp_id).await.ok()
+                        library::ensure_photo_downloaded(&app_clone, &wp_id)
+                            .await
+                            .ok()
                     } else {
-                        app_clone
-                            .state::<AppState>()
-                            .config
-                            .read_with(|cfg| {
-                                cfg.wallpaper
-                                    .custom_items
-                                    .iter()
-                                    .find(|c| c.id == wp_id)
-                                    .map(|c| PathBuf::from(c.file_path.as_str()))
-                            })
+                        app_clone.state::<AppState>().config.read_with(|cfg| {
+                            cfg.wallpaper
+                                .custom_items
+                                .iter()
+                                .find(|c| c.id == wp_id)
+                                .map(|c| PathBuf::from(c.file_path.as_str()))
+                        })
                     };
                     if let Some(p) = path_res {
                         let app_for_block = app_clone.clone();
@@ -379,7 +386,9 @@ pub fn update_assignment(
                         {
                             Ok(Ok(())) => {}
                             Ok(Err(err)) => {
-                                log::warn!("Kunne ikke opdatere statisk baggrundstilpasning: {err}");
+                                log::warn!(
+                                    "Kunne ikke opdatere statisk baggrundstilpasning: {err}"
+                                );
                             }
                             Err(err) => {
                                 log::warn!("Statisk baggrundsopgave afbrudt: {err}");
@@ -392,23 +401,24 @@ pub fn update_assignment(
     }
 
     sync_runtime(app, &updated);
-    Ok(updated)
+    Ok(())
 }
 
 pub fn update_engine_settings(
     app: &AppHandle,
     patch: WallpaperEngineSettingsPatch,
-) -> Result<Config, AppError> {
+) -> Result<(), AppError> {
     let state = app.state::<AppState>();
-    let updated = state.config.mutate(|cfg| {
+    state.config.mutate(|cfg| {
         cfg.wallpaper.engine.apply_patch(patch);
-        Ok(cfg.clone())
+        Ok(())
     })?;
+    let updated = state.config.get();
     sync_runtime(app, &updated);
-    Ok(updated)
+    Ok(())
 }
 
-pub fn stop_live(app: &AppHandle, monitor: Option<String>) -> Result<Config, AppError> {
+pub fn stop_live(app: &AppHandle, monitor: Option<String>) -> Result<(), AppError> {
     let target_key = monitor
         .as_deref()
         .map(str::trim)
@@ -416,7 +426,7 @@ pub fn stop_live(app: &AppHandle, monitor: Option<String>) -> Result<Config, App
         .map(str::to_string);
 
     let state = app.state::<AppState>();
-    let updated = state.config.mutate(|cfg| {
+    state.config.mutate(|cfg| {
         let custom_items = cfg.wallpaper.custom_items.clone();
         match target_key.as_deref() {
             None | Some("*") => {
@@ -436,14 +446,18 @@ pub fn stop_live(app: &AppHandle, monitor: Option<String>) -> Result<Config, App
                 }
             }
         }
-        Ok(cfg.clone())
+        Ok(())
     })?;
 
+    let updated = state.config.get();
     sync_runtime(app, &updated);
-    Ok(updated)
+    Ok(())
 }
 
-pub async fn import_and_save(app: &AppHandle, source_path: &Path) -> Result<WallpaperItem, AppError> {
+pub async fn import_and_save(
+    app: &AppHandle,
+    source_path: &Path,
+) -> Result<WallpaperItem, AppError> {
     let custom = library::import_local_file(app, source_path).await?;
     let id = custom.id.clone();
     let state = app.state::<AppState>();
@@ -459,25 +473,28 @@ pub async fn import_and_save(app: &AppHandle, source_path: &Path) -> Result<Wall
         .ok_or_else(|| AppError::Other("Baggrunden findes ikke længere".into()))
 }
 
-pub fn delete_custom(app: &AppHandle, id: &str) -> Result<Config, AppError> {
+pub fn delete_custom(app: &AppHandle, id: &str) -> Result<(), AppError> {
     let state = app.state::<AppState>();
     let mut removed_item = None;
-    let updated = state.config.mutate(|cfg| {
+    state.config.mutate(|cfg| {
         if let Some(idx) = cfg.wallpaper.custom_items.iter().position(|c| c.id == id) {
             removed_item = Some(cfg.wallpaper.custom_items.remove(idx));
         }
-        cfg.wallpaper.assignments.retain(|_, a| a.wallpaper_id != id);
-        Ok(cfg.clone())
+        cfg.wallpaper
+            .assignments
+            .retain(|_, a| a.wallpaper_id != id);
+        Ok(())
     })?;
 
     if let Some(item) = removed_item {
         let app_clone = app.clone();
-        let _ = tauri::async_runtime::spawn_blocking(move || {
+        std::mem::drop(tauri::async_runtime::spawn_blocking(move || {
             library::delete_custom_assets(&app_clone, &item);
-        });
+        }));
     }
+    let updated = state.config.get();
     sync_runtime(app, &updated);
-    Ok(updated)
+    Ok(())
 }
 
 pub fn reapply_static_assignments(app: &AppHandle) {
@@ -497,18 +514,17 @@ pub fn reapply_static_assignments(app: &AppHandle) {
         };
         tauri::async_runtime::spawn(async move {
             let path_opt = if find_photo(&wp_id).is_some() {
-                library::ensure_photo_downloaded(&app_clone, &wp_id).await.ok()
+                library::ensure_photo_downloaded(&app_clone, &wp_id)
+                    .await
+                    .ok()
             } else {
-                app_clone
-                    .state::<AppState>()
-                    .config
-                    .read_with(|cfg| {
-                        cfg.wallpaper
-                            .custom_items
-                            .iter()
-                            .find(|c| c.id == wp_id)
-                            .map(|c| PathBuf::from(c.file_path.as_str()))
-                    })
+                app_clone.state::<AppState>().config.read_with(|cfg| {
+                    cfg.wallpaper
+                        .custom_items
+                        .iter()
+                        .find(|c| c.id == wp_id)
+                        .map(|c| PathBuf::from(c.file_path.as_str()))
+                })
             };
             if let Some(path) = path_opt {
                 let app_for_block = app_clone.clone();
@@ -557,11 +573,7 @@ pub fn sync_runtime(app: &AppHandle, cfg: &Config) {
     sync_glass_plate_overrides(app, cfg, &specs);
 }
 
-fn sync_glass_plate_overrides(
-    app: &AppHandle,
-    cfg: &Config,
-    live_specs: &[ResolvedSurfaceSpec],
-) {
+fn sync_glass_plate_overrides(app: &AppHandle, cfg: &Config, live_specs: &[ResolvedSurfaceSpec]) {
     let state = app.state::<AppState>();
     if !cfg.wallpaper.engine.sync_glass_plates || live_specs.is_empty() {
         let had_any = {
@@ -595,7 +607,9 @@ fn sync_glass_plate_overrides(
                 }
                 WallpaperKind::Video => {
                     if let Some(ref d) = dirs {
-                        let poster = d.posters.join(format!("{}.png", spec.assignment.wallpaper_id));
+                        let poster = d
+                            .posters
+                            .join(format!("{}.png", spec.assignment.wallpaper_id));
                         if poster.is_file() {
                             next_overrides.insert(spec.monitor_name.clone(), poster);
                         }
