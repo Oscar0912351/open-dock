@@ -74,15 +74,30 @@ fn to_immutable_uri(path: &Path) -> Option<String> {
     let trimmed = slash.trim_start_matches('/');
     let mut encoded = String::with_capacity(trimmed.len() + 32);
     encoded.push_str("file:///");
-    for byte in trimmed.bytes() {
-        match byte {
-            b'%' => encoded.push_str("%25"),
-            b'?' => encoded.push_str("%3F"),
-            b'#' => encoded.push_str("%23"),
-            b' ' => encoded.push_str("%20"),
-            _ => encoded.push(byte as char),
+    for ch in trimmed.chars() {
+        match ch {
+            '%' => encoded.push_str("%25"),
+            '?' => encoded.push_str("%3F"),
+            '#' => encoded.push_str("%23"),
+            ' ' => encoded.push_str("%20"),
+            _ => encoded.push(ch),
         }
     }
     encoded.push_str("?mode=ro&immutable=1");
     Some(encoded)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn immutable_uri_preserves_utf8_and_escapes_reserved_chars() {
+        let p = Path::new(r"C:\Users\Søren Østergård\App Data\50%#1?\test.db");
+        let uri = to_immutable_uri(p).expect("uri");
+        assert_eq!(
+            uri,
+            "file:///C:/Users/Søren%20Østergård/App%20Data/50%25%231%3F/test.db?mode=ro&immutable=1"
+        );
+    }
 }

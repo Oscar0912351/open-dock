@@ -2,7 +2,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::AtomicBool,
     time::{Duration, Instant},
 };
 use tauri_specta::Event as _;
@@ -29,6 +29,8 @@ const STARTUP_CHECK_DELAY: Duration = Duration::from_secs(15);
 /// Installeren er lille nok til at downloade på under et sekund — hold
 /// download-staten synlig lidt, så indikatoren ikke blinker forbi uset.
 const MIN_DOWNLOAD_DISPLAY: Duration = Duration::from_millis(1800);
+/// Øvre grænse for en downloadet installer (beskytter mod ubegrænset RAM-forbrug).
+const MAX_INSTALLER_BYTES: u64 = 200 * 1024 * 1024;
 
 /// Offentlig ed25519-nøgle (hex) som opdateringssignaturer verificeres mod.
 /// Indlejret ved compile-time — en angriber der kun kontrollerer GitHub-
@@ -239,6 +241,45 @@ fn verify_installer_bytes(bytes: &[u8], manifest: &ReleaseManifest) -> Result<()
     Ok(())
 }
 
+fn validate_download_url(raw: &str) -> Result<(), AppError> {
+    let parsed = reqwest::Url::parse(raw.trim())
+        .map_err(|_| AppError::Other("Manifestets download-URL er ugyldig".into()))?;
+    if parsed.scheme() != "https" {
+        return Err(AppError::Other(
+            "Opdateringer må kun hentes over HTTPS".into(),
+        ));
+    }
+    let host = parsed
+        .host_str()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let allowed = host == "github.com"
+        || host.ends_with(".github.com")
+        || host == "githubusercontent.com"
+        || host.ends_with(".githubusercontent.com");
+    if !allowed {
+        return Err(AppError::Other(
+            "Opdateringens download-adresse peger på en ukendt vært".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn staged_installer_dir() -> PathBuf {
+    crate::paths::data_root().join("update")
+}
+
+fn powershell_exe_path() -> PathBuf {
+    let system_root = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    system_root
+        .join("System32")
+        .join("WindowsPowerShell")
+        .join("v1.0")
+        .join("powershell.exe")
+}
+
 /// Downloader installeren fra manifestet, verificerer SHA-256 + ed25519-signatur
 /// og returnerer stien. Bytesene holdes i memory under download og skrives FØRST
 /// til disk efter fuld verificering — der eksisterer aldrig en uverificeret
@@ -252,7 +293,18 @@ async fn download_installer(
             "Manifestet mangler url, sha256 eller signatur".into(),
         ));
     }
-    let path = std::env::temp_dir().join(format!("open-dock-update-{}.exe", manifest.build_id));
+    validate_download_url(&manifest.url)?;
+    if manifest.size > MAX_INSTALLER_BYTES {
+        return Err(AppError::Other(
+            "Opdateringsfilen overstiger den tilladte størrelse".into(),
+        ));
+    }
+
+    let update_dir = staged_installer_dir();
+    fs::create_dir_all(&update_dir).map_err(|err| {
+        AppError::Other(format!("Kunne ikke oprette opdateringsmappe: {err}"))
+    })?;
+    let path = update_dir.join(format!("open-dock-update-{}.exe", manifest.build_id));
     // En tidligere session kan have hentet samme build — genbrug hvis den
     // stadig verificerer (hash + signatur) mod manifestet.
     if path.exists() {
@@ -265,8 +317,8 @@ async fn download_installer(
         }
         let _ = fs::remove_file(&path);
     }
-    // Ryd ældre builds op — filnavnet er per build-id og ellers hobles de op i TEMP.
-    if let Ok(entries) = fs::read_dir(std::env::temp_dir()) {
+    // Ryd ældre builds op — filnavnet er per build-id og ellers hobles de op.
+    if let Ok(entries) = fs::read_dir(&update_dir) {
         for entry in entries.flatten() {
             let name = entry.file_name();
             let s = name.to_string_lossy();
@@ -290,6 +342,14 @@ async fn download_installer(
             response.status()
         )));
     }
+    if response
+        .content_length()
+        .is_some_and(|len| len > MAX_INSTALLER_BYTES)
+    {
+        return Err(AppError::Other(
+            "Opdateringsfilen overstiger den tilladte størrelse".into(),
+        ));
+    }
 
     let total = manifest.size.max(response.content_length().unwrap_or(0));
     let mut bytes: Vec<u8> = Vec::with_capacity(total.min(64 * 1024 * 1024) as usize);
@@ -297,8 +357,13 @@ async fn download_installer(
     let mut last_emit: u64 = 0;
 
     while let Some(chunk) = response.chunk().await.map_err(AppError::Network)? {
+        downloaded = downloaded.saturating_add(chunk.len() as u64);
+        if downloaded > MAX_INSTALLER_BYTES {
+            return Err(AppError::Other(
+                "Opdateringsfilen overstiger den tilladte størrelse".into(),
+            ));
+        }
         bytes.extend_from_slice(&chunk);
-        downloaded += chunk.len() as u64;
         if downloaded - last_emit > 256 * 1024 || downloaded == total {
             last_emit = downloaded;
             if let Err(err) =
@@ -310,7 +375,7 @@ async fn download_installer(
     }
 
     verify_installer_bytes(&bytes, manifest)?;
-    fs::write(&path, &bytes)
+    crate::util::write_atomic(&path, &bytes)
         .map_err(|err| AppError::Other(format!("Kunne ikke færdiggøre opdateringsfilen: {err}")))?;
     Ok(path)
 }
@@ -336,15 +401,13 @@ pub async fn check_and_stage(app: &AppHandle) -> Result<UpdateStatus, AppError> 
     let Some(tracker) = app.try_state::<UpdateTracker>() else {
         return check().await;
     };
-    if tracker.working.swap(true, Ordering::SeqCst) {
+    let Some(_guard) = crate::util::AtomicFlagGuard::try_acquire(&tracker.working) else {
         if let Some(last) = tracker.last.lock().clone() {
             return Ok(last);
         }
         return check().await;
-    }
-    let result = run_cycle(app).await;
-    tracker.working.store(false, Ordering::SeqCst);
-    result
+    };
+    run_cycle(app).await
 }
 
 async fn run_cycle(app: &AppHandle) -> Result<UpdateStatus, AppError> {
@@ -454,37 +517,50 @@ pub async fn install(app: &AppHandle) -> Result<(), AppError> {
         ));
     }
     let tracker = app.try_state::<UpdateTracker>();
-    if let Some(t) = &tracker {
-        if t.working.swap(true, Ordering::SeqCst) {
-            return Err(AppError::Other("Vent, til opdateringen er hentet".into()));
-        }
-    }
+    let _working_guard = match &tracker {
+        Some(t) => match crate::util::AtomicFlagGuard::try_acquire(&t.working) {
+            Some(guard) => Some(guard),
+            None => return Err(AppError::Other("Vent, til opdateringen er hentet".into())),
+        },
+        None => None,
+    };
     let staged = tracker.as_ref().and_then(|t| t.staged.lock().clone());
     let cached_manifest = tracker
         .as_ref()
         .and_then(|t| t.last.lock().clone())
         .and_then(|s| s.latest);
 
-    let result = async {
-        let (installer, manifest) = match staged {
-            Some((_, path)) if path.exists() => (path, cached_manifest),
-            _ => {
-                let manifest = fetch_manifest(crate::util::http_client()).await?;
-                let path = download_installer(app, &manifest).await?;
+    let (installer, manifest) = match (staged, cached_manifest) {
+        (Some((staged_build_id, path)), Some(manifest))
+            if staged_build_id == manifest.build_id && path.exists() =>
+        {
+            // Re-verificér altid SHA-256 + Ed25519 lige før eksekvering (TOCTOU-beskyttelse).
+            let verified = fs::read(&path)
+                .ok()
+                .is_some_and(|bytes| verify_installer_bytes(&bytes, &manifest).is_ok());
+            if verified {
                 (path, Some(manifest))
+            } else {
+                log::warn!(target: "update", "Staged installer fejlede re-verificering — henter på ny");
+                let _ = fs::remove_file(&path);
+                if let Some(t) = &tracker {
+                    *t.staged.lock() = None;
+                }
+                let fresh_manifest = fetch_manifest(crate::util::http_client()).await?;
+                let fresh_path = download_installer(app, &fresh_manifest).await?;
+                (fresh_path, Some(fresh_manifest))
             }
-        };
-        let meta = collect_splash_meta(app, manifest.as_ref());
-        spawn_silent_install(&installer, &meta)?;
-        crate::commands::app::quit_app(app);
-        Ok(())
-    }
-    .await;
-
-    if let Some(t) = &tracker {
-        t.working.store(false, Ordering::SeqCst);
-    }
-    result
+        }
+        _ => {
+            let manifest = fetch_manifest(crate::util::http_client()).await?;
+            let path = download_installer(app, &manifest).await?;
+            (path, Some(manifest))
+        }
+    };
+    let meta = collect_splash_meta(app, manifest.as_ref());
+    spawn_silent_install(&installer, &meta)?;
+    crate::commands::app::quit_app(app);
+    Ok(())
 }
 
 /// Starter den frakoblede opdateringskæde: status-splashen startes direkte
@@ -555,8 +631,9 @@ fn spawn_silent_install(installer: &Path, meta: &SplashMeta) -> Result<(), AppEr
         relaunch
     );
 
+    let ps_exe = powershell_exe_path();
     let ps_args = |script: &Path| -> Command {
-        let mut cmd = Command::new("powershell");
+        let mut cmd = Command::new(&ps_exe);
         cmd.args([
             "-NoProfile",
             "-ExecutionPolicy",
@@ -864,5 +941,21 @@ mod tests {
         let mut bytes = REAL_VEC_BYTES.to_vec();
         bytes[0] ^= 0xff;
         assert!(verify_installer_bytes(&bytes, &real_vec_manifest()).is_err());
+    }
+
+    #[test]
+    fn validate_download_url_kraever_https_og_github() {
+        assert!(validate_download_url(
+            "https://github.com/Oscar0912351/open-dock/releases/download/v0.1.0/setup.exe"
+        )
+        .is_ok());
+        assert!(validate_download_url(
+            "https://objects.githubusercontent.com/github-production-release-asset/foo.exe"
+        )
+        .is_ok());
+        assert!(validate_download_url("http://github.com/Oscar0912351/open-dock/x.exe").is_err());
+        assert!(validate_download_url("https://evil.example.com/setup.exe").is_err());
+        assert!(validate_download_url("https://notgithub.com/setup.exe").is_err());
+        assert!(validate_download_url("file:///C:/Windows/calc.exe").is_err());
     }
 }

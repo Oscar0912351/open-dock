@@ -50,6 +50,9 @@ pub fn app_open_control(app: AppHandle, route: Option<String>) -> Result<(), App
 #[tauri::command]
 #[specta::specta]
 pub fn app_toggle_devtools(window: tauri::WebviewWindow) {
+    if !cfg!(debug_assertions) {
+        return;
+    }
     if window.is_devtools_open() {
         window.close_devtools();
     } else {
@@ -59,7 +62,8 @@ pub fn app_toggle_devtools(window: tauri::WebviewWindow) {
 
 #[tauri::command]
 #[specta::specta]
-pub fn app_quit(app: AppHandle) -> Result<(), AppError> {
+pub fn app_quit(window: tauri::Window, app: AppHandle) -> Result<(), AppError> {
+    crate::commands::ensure_control_window(&window)?;
     quit_app(&app);
     Ok(())
 }
@@ -76,7 +80,12 @@ pub fn quit_app(app: &AppHandle) {
 
 #[tauri::command]
 #[specta::specta]
-pub fn app_set_visible(app: AppHandle, visible: bool) -> Result<(), AppError> {
+pub fn app_set_visible(
+    window: tauri::Window,
+    app: AppHandle,
+    visible: bool,
+) -> Result<(), AppError> {
+    crate::commands::ensure_control_window(&window)?;
     set_widgets_visible(&app, visible)
 }
 
@@ -99,7 +108,12 @@ pub fn set_widgets_visible(app: &AppHandle, visible: bool) -> Result<(), AppErro
 
 #[tauri::command]
 #[specta::specta]
-pub fn app_set_paused(app: AppHandle, paused: bool) -> Result<(), AppError> {
+pub fn app_set_paused(
+    window: tauri::Window,
+    app: AppHandle,
+    paused: bool,
+) -> Result<(), AppError> {
+    crate::commands::ensure_control_window(&window)?;
     set_manual_paused(&app, paused);
     Ok(())
 }
@@ -132,8 +146,9 @@ pub fn app_status(app: AppHandle) -> Result<AppStatus, AppError> {
 #[tauri::command]
 #[specta::specta]
 pub async fn app_stats(app: AppHandle) -> Result<AppStats, AppError> {
-    let state = app.state::<AppState>();
-    let needs_warmup = {
+    let warmup_app = app.clone();
+    let needs_warmup = crate::commands::blocking("app_stats_warmup", move || {
+        let state = warmup_app.state::<AppState>();
         let mut guard = state.process_monitor.lock();
         if guard.is_none() {
             let mut sys = System::new_with_specifics(
@@ -146,70 +161,80 @@ pub async fn app_stats(app: AppHandle) -> Result<AppStats, AppError> {
                 ProcessRefreshKind::nothing().with_cpu().with_memory(),
             );
             *guard = Some(sys);
-            true
+            Ok(true)
         } else {
-            false
+            Ok(false)
         }
-    };
+    })
+    .await?;
 
     if needs_warmup {
         tokio::time::sleep(Duration::from_millis(120)).await;
     }
 
-    let mut guard = state.process_monitor.lock();
-    let sys = guard
-        .as_mut()
-        .ok_or_else(|| AppError::Other("Procesovervågning ikke initialiseret".into()))?;
-    sys.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing().with_cpu().with_memory(),
-    );
+    crate::commands::blocking("app_stats_sample", move || {
+        let state = app.state::<AppState>();
+        let mut guard = state.process_monitor.lock();
+        let sys = guard
+            .as_mut()
+            .ok_or_else(|| AppError::Other("Procesovervågning ikke initialiseret".into()))?;
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing().with_cpu().with_memory(),
+        );
 
-    let root_pid = Pid::from_u32(std::process::id());
-    let processes = sys.processes();
-    let mut children: HashMap<Pid, Vec<Pid>> = HashMap::new();
-    for (&pid, proc_info) in processes {
-        if let Some(parent_pid) = proc_info.parent() {
-            children.entry(parent_pid).or_default().push(pid);
+        let root_pid = Pid::from_u32(std::process::id());
+        let processes = sys.processes();
+        let mut children: HashMap<Pid, Vec<Pid>> = HashMap::new();
+        for (&pid, proc_info) in processes {
+            if let Some(parent_pid) = proc_info.parent() {
+                children.entry(parent_pid).or_default().push(pid);
+            }
         }
-    }
 
-    let mut tree: HashSet<Pid> = HashSet::new();
-    let mut queue = VecDeque::new();
-    tree.insert(root_pid);
-    queue.push_back(root_pid);
-    while let Some(cur) = queue.pop_front() {
-        if let Some(kids) = children.get(&cur) {
-            for &kid in kids {
-                if tree.insert(kid) {
-                    queue.push_back(kid);
+        let mut tree: HashSet<Pid> = HashSet::new();
+        let mut queue = VecDeque::new();
+        tree.insert(root_pid);
+        queue.push_back(root_pid);
+        while let Some(cur) = queue.pop_front() {
+            if let Some(kids) = children.get(&cur) {
+                for &kid in kids {
+                    if tree.insert(kid) {
+                        queue.push_back(kid);
+                    }
                 }
             }
         }
-    }
 
-    let mut total_mem: u64 = 0;
-    let mut total_cpu: f32 = 0.0;
-    for pid in tree {
-        if let Some(proc_info) = processes.get(&pid) {
-            total_mem = total_mem.saturating_add(proc_info.memory());
-            total_cpu += proc_info.cpu_usage();
+        let mut total_mem: u64 = 0;
+        let mut total_cpu: f32 = 0.0;
+        for pid in tree {
+            if let Some(proc_info) = processes.get(&pid) {
+                total_mem = total_mem.saturating_add(proc_info.memory());
+                total_cpu += proc_info.cpu_usage();
+            }
         }
-    }
 
-    let core_count = sys.cpus().len().max(1) as f32;
-    let cpu_pct = (total_cpu / core_count).clamp(0.0, 100.0);
+        let core_count = sys.cpus().len().max(1) as f32;
+        let cpu_pct = (total_cpu / core_count).clamp(0.0, 100.0);
 
-    Ok(AppStats {
-        cpu_pct,
-        mem_bytes: total_mem,
+        Ok(AppStats {
+            cpu_pct,
+            mem_bytes: total_mem,
+        })
     })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn app_open_folder(app: AppHandle, kind: String) -> Result<(), AppError> {
+pub fn app_open_folder(
+    window: tauri::Window,
+    app: AppHandle,
+    kind: String,
+) -> Result<(), AppError> {
+    crate::commands::ensure_control_window(&window)?;
     let dir = match kind.as_str() {
         "logs" => crate::paths::logs_dir(),
         "data" => crate::paths::data_root(),
@@ -247,6 +272,7 @@ pub async fn app_reset(window: tauri::Window, app: AppHandle) -> Result<(), AppE
     }
 
     crate::wallpaper::stop_all(&app);
+    crate::desktop::backdrop::clear_cached_state();
     state.cluster_sizes.write().clear();
     state.removed_history.lock().clear();
     state

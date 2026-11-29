@@ -345,6 +345,11 @@ pub(super) fn remove_widget_from_worker_locked(coord: &mut CaptureCoordinator, w
         let mut st = worker.state.lock();
         st.targets.remove(&widget_hwnd);
         let empty = st.targets.is_empty();
+        if empty {
+            // Marker eksplicit shutdown så den gamle DXGI-tråd afslutter med
+            // det samme og ikke konkurrerer med en evt. ny worker på samme skærm.
+            st.shutdown = true;
+        }
         worker.cv.notify_all();
         drop(st);
         if empty {
@@ -389,14 +394,16 @@ pub fn register_sync(spec: CaptureTargetSpec) -> Result<Option<SendSwapChain>, S
 
     let (phys_w, phys_h) = rect_dims(spec.rect);
     let (reply_tx, reply_rx) = mpsc::sync_channel::<Result<SendSwapChain, String>>(1);
-    // Læses før COORDINATOR/state-låsene tages for at undgå låse-inversion.
+    // Læses før COORDINATOR/state-låsene tages for at undgå låse-inversion
+    // og lange DXGI-opkald under mutex.
     let game_overlay = crate::desktop::zorder::is_widget_game_overlay(
         windows::Win32::Foundation::HWND(spec.widget_hwnd as _),
     );
+    let fresh_monitors = enumerate_dxgi_monitor_keys();
 
     let (ctrl, need_wait) = {
         let mut coord = COORDINATOR.lock();
-        coord.monitors = enumerate_dxgi_monitor_keys();
+        coord.monitors = fresh_monitors;
         let Some(mon_key) = select_monitor_for_rect(&mut coord, spec.rect) else {
             return Err("Ingen aktiv DXGI-skærm fundet".into());
         };
@@ -654,9 +661,10 @@ pub fn unregister(widget_hwnd: isize) {
 }
 
 pub fn notify_display_change() {
+    let fresh_monitors = enumerate_dxgi_monitor_keys();
     let workers: Vec<Arc<WorkerControl>> = {
         let mut coord = COORDINATOR.lock();
-        coord.monitors = enumerate_dxgi_monitor_keys();
+        coord.monitors = fresh_monitors;
         coord.workers.values().cloned().collect()
     };
     for w in workers {
@@ -679,9 +687,14 @@ pub fn notify_color_change() {
     }
 }
 
+pub fn clear_cached_state() {
+    LATEST_GEN.lock().clear();
+    LIVE_LUMA.lock().clear();
+}
+
 pub fn shutdown_all() {
     SHUTTING_DOWN.store(true, Ordering::Release);
-    LATEST_GEN.lock().clear();
+    clear_cached_state();
 
     let workers: Vec<Arc<WorkerControl>> = {
         let mut coord = COORDINATOR.lock();

@@ -254,6 +254,11 @@ impl Drop for ClearCmdTxOnExit {
     }
 }
 
+enum RpcAuthMode {
+    OwnApp { client_secret: String },
+    Central { proxy_url: String },
+}
+
 impl Default for DiscordProvider {
     fn default() -> Self {
         Self::new()
@@ -424,129 +429,17 @@ impl DiscordProvider {
             tokio::time::sleep(Duration::from_millis(60)).await;
         }
 
-        let cid_auth = clean_id.clone();
-        let (code, _, initial_profile, mut pipe) =
-            match tokio::task::spawn_blocking(move || ipc::request_authorize_code(&cid_auth)).await
-            {
-                Ok(Ok(res)) => res,
-                Ok(Err(msg)) => {
-                    self.record_rpc_error(app, Some(clean_id), effective_redirect, msg.clone());
-                    return Err(AppError::Other(msg));
-                }
-                Err(join_err) => {
-                    let msg = format!("Intern opgavefejl under Discord-godkendelse: {join_err}");
-                    self.record_rpc_error(app, Some(clean_id), effective_redirect, msg.clone());
-                    return Err(AppError::Other(msg));
-                }
-            };
-
-        let token = match ipc::exchange_code_for_token(
-            &clean_id,
-            &clean_secret,
-            &effective_redirect,
-            &code,
+        self.complete_rpc_auth(
+            app,
+            cfg_dir,
+            auth_guard,
+            clean_id,
+            effective_redirect,
+            RpcAuthMode::OwnApp {
+                client_secret: clean_secret,
+            },
         )
         .await
-        {
-            Ok(t) => t,
-            Err(msg) => {
-                pipe.close();
-                self.record_rpc_error(app, Some(clean_id), effective_redirect, msg.clone());
-                return Err(AppError::Other(msg));
-            }
-        };
-
-        let cid_verify = clean_id.clone();
-        let access_tok_verify = token.access_token.clone();
-        let (mut pipe, can_write, auth_profile) = match tokio::task::spawn_blocking(move || {
-            authenticate_or_reopen_pipe(pipe, &cid_verify, &access_tok_verify)
-        })
-        .await
-        {
-            Ok(Ok(res)) => res,
-            Ok(Err(msg)) => {
-                self.record_rpc_error(app, Some(clean_id), effective_redirect, msg.clone());
-                return Err(AppError::Other(msg));
-            }
-            Err(join_err) => {
-                let msg = format!("Intern opgavefejl under Discord-bekræftelse: {join_err}");
-                self.record_rpc_error(app, Some(clean_id), effective_redirect, msg.clone());
-                return Err(AppError::Other(msg));
-            }
-        };
-
-        let profile = auth_profile.merged_with(&initial_profile);
-        let now = unix_now_ms();
-        let expires_at_ms = if token.expires_in > 0 {
-            Some(now.saturating_add(token.expires_in.saturating_mul(1000)))
-        } else {
-            None
-        };
-
-        let creds = DiscordRpcCredentials {
-            client_id: clean_id.clone(),
-            client_secret: clean_secret,
-            redirect_uri: effective_redirect.clone(),
-            access_token: Some(token.access_token),
-            refresh_token: token.refresh_token,
-            expires_at_ms,
-            user_id: profile.user_id.clone(),
-            username: profile.username.clone(),
-            display_name: profile.display_name.clone(),
-            avatar_hash: profile.avatar_hash.clone(),
-            discriminator: profile.discriminator.clone(),
-            auth_via_central: false,
-            proxy_url: None,
-        };
-
-        if let Err(err) = credentials::save_credentials(&cfg_dir, &creds) {
-            pipe.close();
-            return Err(AppError::Other(err));
-        }
-
-        auth_guard.finish_attached();
-
-        let cache_dir = self
-            .avatar_cache_dir
-            .lock()
-            .clone()
-            .unwrap_or_else(|| cfg_dir.join("discord-avatars"));
-        let avatar_path = ensure_self_avatar_cached(app, &self.rpc_status, &cache_dir, &profile);
-
-        let status = {
-            let mut st = self.rpc_status.lock();
-            st.configured = true;
-            st.connected = true;
-            st.via_central = false;
-            st.client_id = Some(clean_id);
-            st.redirect_uri = effective_redirect;
-            st.has_secret = true;
-            st.user_id = profile.user_id.clone();
-            st.username = profile.username.clone();
-            st.display_name = profile.display_name.clone();
-            st.avatar_path = avatar_path;
-            st.can_control_voice = can_write;
-            st.last_error = None;
-            st.clone()
-        };
-
-        let handed_off = if let Some(tx) = self.cmd_tx.lock().as_ref() {
-            tx.send(WorkerMsg::AttachPipe {
-                pipe: Box::new(pipe),
-                can_write,
-                profile,
-            })
-            .is_ok()
-        } else {
-            pipe.close();
-            false
-        };
-        log::info!(
-            target: "provider:discord",
-            "Discord RPC forbundet (egen app, handoff={handed_off})"
-        );
-        emit_rpc_status(app, &status);
-        Ok(status)
     }
 
     pub async fn connect_rpc_central(&self, app: &AppHandle) -> Result<DiscordRpcStatus, AppError> {
@@ -567,6 +460,26 @@ impl DiscordProvider {
             }
         };
 
+        self.complete_rpc_auth(
+            app,
+            cfg_dir,
+            auth_guard,
+            client_id,
+            redirect_uri,
+            RpcAuthMode::Central { proxy_url: base },
+        )
+        .await
+    }
+
+    async fn complete_rpc_auth(
+        &self,
+        app: &AppHandle,
+        cfg_dir: PathBuf,
+        auth_guard: AuthInProgressGuard,
+        client_id: String,
+        redirect_uri: String,
+        mode: RpcAuthMode,
+    ) -> Result<DiscordRpcStatus, AppError> {
         let cid_auth = client_id.clone();
         let (code, _, initial_profile, mut pipe) =
             match tokio::task::spawn_blocking(move || ipc::request_authorize_code(&cid_auth)).await
@@ -583,7 +496,15 @@ impl DiscordProvider {
                 }
             };
 
-        let token = match ipc::exchange_code_via_central(&base, &code).await {
+        let token_res = match &mode {
+            RpcAuthMode::OwnApp { client_secret } => {
+                ipc::exchange_code_for_token(&client_id, client_secret, &redirect_uri, &code).await
+            }
+            RpcAuthMode::Central { proxy_url } => {
+                ipc::exchange_code_via_central(proxy_url, &code).await
+            }
+        };
+        let token = match token_res {
             Ok(t) => t,
             Err(msg) => {
                 pipe.close();
@@ -619,9 +540,18 @@ impl DiscordProvider {
             None
         };
 
+        let (via_central, has_secret, client_secret, proxy_url, mode_label) = match mode {
+            RpcAuthMode::OwnApp { client_secret } => {
+                (false, true, client_secret, None, "(egen app")
+            }
+            RpcAuthMode::Central { proxy_url } => {
+                (true, false, String::new(), Some(proxy_url), "via OSSI Central (")
+            }
+        };
+
         let creds = DiscordRpcCredentials {
             client_id: client_id.clone(),
-            client_secret: String::new(),
+            client_secret,
             redirect_uri: redirect_uri.clone(),
             access_token: Some(token.access_token),
             refresh_token: token.refresh_token,
@@ -631,8 +561,8 @@ impl DiscordProvider {
             display_name: profile.display_name.clone(),
             avatar_hash: profile.avatar_hash.clone(),
             discriminator: profile.discriminator.clone(),
-            auth_via_central: true,
-            proxy_url: Some(base),
+            auth_via_central: via_central,
+            proxy_url,
         };
 
         if let Err(err) = credentials::save_credentials(&cfg_dir, &creds) {
@@ -653,10 +583,10 @@ impl DiscordProvider {
             let mut st = self.rpc_status.lock();
             st.configured = true;
             st.connected = true;
-            st.via_central = true;
+            st.via_central = via_central;
             st.client_id = Some(client_id);
             st.redirect_uri = redirect_uri;
-            st.has_secret = false;
+            st.has_secret = has_secret;
             st.user_id = profile.user_id.clone();
             st.username = profile.username.clone();
             st.display_name = profile.display_name.clone();
@@ -679,7 +609,7 @@ impl DiscordProvider {
         };
         log::info!(
             target: "provider:discord",
-            "Discord RPC forbundet via OSSI Central (handoff={handed_off})"
+            "Discord RPC forbundet {mode_label}handoff={handed_off})"
         );
         emit_rpc_status(app, &status);
         Ok(status)

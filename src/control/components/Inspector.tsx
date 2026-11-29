@@ -121,26 +121,28 @@ function autoRulesForKind(kind: FreeWidgetKind): SelectOption<AutoRule>[] {
 
 export function Inspector() {
   useControlStore((s) => s.locale);
-  const config = useControlStore((s) => s.config);
-  const monitors = useControlStore((s) => s.monitors);
-  const placements = useControlStore((s) => s.placements);
   const selectedId = useControlStore((s) => s.selectedWidgetId);
+  const instance = useControlStore((s) =>
+    selectedId ? (s.config?.widgets.find((w) => w.id === selectedId) ?? null) : null,
+  );
+  const appearance = useControlStore((s) => s.config?.appearance ?? null);
+  const locations = useControlStore((s) => s.config?.weather.locations ?? null);
+  const monitors = useControlStore((s) => s.monitors);
+  const livePlacement = useControlStore((s) =>
+    selectedId ? (s.placements[selectedId] ?? null) : null,
+  );
   const setSelectedWidgetId = useControlStore((s) => s.setSelectedWidgetId);
 
-  const instance = useMemo(
-    () => config?.widgets.find((w) => w.id === selectedId) ?? null,
-    [config, selectedId],
-  );
-
-  if (!config || !instance) return null;
+  if (!appearance || !locations || !instance) return null;
 
   return (
     <WidgetEditorDrawer
       key={instance.id}
       instance={instance}
-      config={config}
+      appearance={appearance}
+      locations={locations}
       monitors={monitors}
-      livePlacement={placements[instance.id] ?? null}
+      livePlacement={livePlacement}
       onClose={() => setSelectedWidgetId(null)}
       onSelect={setSelectedWidgetId}
     />
@@ -149,14 +151,16 @@ export function Inspector() {
 
 function WidgetEditorDrawer({
   instance,
-  config,
+  appearance,
+  locations,
   monitors,
   livePlacement,
   onClose,
   onSelect,
 }: {
   instance: WidgetInstance;
-  config: NonNullable<ReturnType<typeof useControlStore.getState>["config"]>;
+  appearance: NonNullable<ReturnType<typeof useControlStore.getState>["config"]>["appearance"];
+  locations: NonNullable<ReturnType<typeof useControlStore.getState>["config"]>["weather"]["locations"];
   monitors: ReturnType<typeof useControlStore.getState>["monitors"];
   livePlacement: ReturnType<typeof useControlStore.getState>["placements"][string] | null;
   onClose: () => void;
@@ -170,7 +174,7 @@ function WidgetEditorDrawer({
       ? scaleOverride.pct
       : Math.round(instance.scale * 100);
 
-  const baseGlass = instance.glassOverride ?? config.appearance.glassStrength;
+  const baseGlass = instance.glassOverride ?? appearance.glassStrength;
   const [glassOverride, setGlassOverride] = useState<{ base: number; pct: number } | null>(null);
   const glassDraft =
     glassOverride && glassOverride.base === baseGlass
@@ -216,7 +220,7 @@ function WidgetEditorDrawer({
   const themeOptions: SelectOption<string>[] = [
     {
       value: "",
-      label: t("theme.asApp", { name: t(`theme.${config.appearance.themeId}`) }),
+      label: t("theme.asApp", { name: t(`theme.${appearance.themeId}`) }),
     },
     { value: "aurora", label: t("theme.aurora") },
     { value: "laerk", label: t("theme.laerk") },
@@ -312,9 +316,9 @@ function WidgetEditorDrawer({
           size={instance.size}
           settings={instance.settings}
           cluster={instance.cluster}
-          appearance={config.appearance}
+          appearance={appearance}
           monitors={monitors}
-          locations={config.weather.locations}
+          locations={locations}
           livePlacement={livePlacement}
           maxWidth={320}
           maxHeight={156}

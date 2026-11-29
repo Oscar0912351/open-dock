@@ -20,7 +20,12 @@ pub async fn weather_search(app: AppHandle, query: String) -> Result<Vec<GeoResu
 
 #[tauri::command]
 #[specta::specta]
-pub fn weather_location_add(app: AppHandle, result: GeoResult) -> Result<Location, AppError> {
+pub fn weather_location_add(
+    window: tauri::Window,
+    app: AppHandle,
+    result: GeoResult,
+) -> Result<Location, AppError> {
+    crate::commands::ensure_control_window(&window)?;
     let res = app.state::<AppState>().config.mutate(|cfg| {
         let existing = cfg
             .weather
@@ -81,7 +86,12 @@ fn assign_weather_location_if_empty(cfg: &mut Config, location_id: &str) {
 
 #[tauri::command]
 #[specta::specta]
-pub fn weather_location_remove(app: AppHandle, id: Uuid) -> Result<(), AppError> {
+pub fn weather_location_remove(
+    window: tauri::Window,
+    app: AppHandle,
+    id: Uuid,
+) -> Result<(), AppError> {
+    crate::commands::ensure_control_window(&window)?;
     let id_str = id.to_string();
     let res = app.state::<AppState>().config.mutate(|cfg| {
         cfg.weather.locations.retain(|loc| loc.id != id);

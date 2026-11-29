@@ -851,23 +851,34 @@ mod service_mgmt {
     }
 
     // Bundlet, hash-pinned officiel PawnIO-installer (må redistribueres uændret).
-    // Kører silent i samme eleverede session som tjeneste-installationen.
+    // Kopieres først til det administrator-beskyttede Program Files-bibliotek
+    // og køres derfra, så eventuelle fremmede DLL'er i en bruger-skrivbar
+    // source_dir aldrig kan side-loades under den eleverede installation.
     fn install_pawnio_driver(source_dir: &Path) -> i32 {
         let (setup_name, setup_hash) = match pawnio_installer() {
             Ok(pair) => pair,
             Err(_) => return EXIT_HELPER_MISSING,
         };
-        let setup = source_dir.join(&setup_name);
-        let Ok(_guard) = worker::checked_file(&setup, &setup_hash) else {
+        let setup_src = source_dir.join(&setup_name);
+        let Ok(_guard) = worker::checked_file(&setup_src, &setup_hash) else {
             return EXIT_INTEGRITY_FAILED;
         };
-        let ran = Command::new(&setup)
+        let target_dir = install_directory();
+        if fs::create_dir_all(&target_dir).is_err() {
+            return EXIT_DRIVER_FAILED;
+        }
+        let staged_setup = target_dir.join(&setup_name);
+        if !copy_with_retry(&setup_src, &staged_setup) {
+            return EXIT_DRIVER_FAILED;
+        }
+        let ran = Command::new(&staged_setup)
             .args(["-install", "-silent"])
-            .current_dir(source_dir)
+            .current_dir(&target_dir)
             .creation_flags(CREATE_NO_WINDOW)
             .status()
             .map(|s| s.success())
             .unwrap_or(false);
+        let _ = fs::remove_file(&staged_setup);
         if !ran {
             return EXIT_DRIVER_FAILED;
         }
