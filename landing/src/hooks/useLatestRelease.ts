@@ -1,43 +1,18 @@
 import { useEffect, useState } from "react";
 
 export const REPO_URL = "https://github.com/Oscar0912351/open-dock";
+export const RELEASE_URL = `${REPO_URL}/releases/latest`;
+const INSTALLER_NAME = "Open-Dock-Setup.exe";
+export const DOWNLOAD_URL = `${RELEASE_URL}/download/${INSTALLER_NAME}`;
 
-export interface ReleaseInfo {
-  version: string;
-  downloadUrl: string;
-  releaseUrl: string;
-  assetSizeLabel: string | null;
-  live: boolean;
-}
+const formatSize = new Intl.NumberFormat("en", {
+  style: "unit",
+  unit: "megabyte",
+  maximumFractionDigits: 1,
+});
 
-const FALLBACK: ReleaseInfo = {
-  version: "0.1.0",
-  downloadUrl:
-    "https://github.com/Oscar0912351/open-dock/releases/latest/download/Open-Dock-Setup.exe",
-  releaseUrl: "https://github.com/Oscar0912351/open-dock/releases/latest",
-  assetSizeLabel: null,
-  live: false,
-};
-
-interface GitHubAsset {
-  name: string;
-  size: number;
-  browser_download_url: string;
-}
-
-interface GitHubRelease {
-  tag_name: string;
-  html_url: string;
-  assets: GitHubAsset[];
-}
-
-function formatSize(bytes: number): string {
-  const mb = bytes / (1024 * 1024);
-  return `${mb.toFixed(1)} MB`;
-}
-
-export function useLatestRelease(): ReleaseInfo {
-  const [release, setRelease] = useState<ReleaseInfo>(FALLBACK);
+export function useLatestRelease(): string | null {
+  const [label, setLabel] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -49,18 +24,18 @@ export function useLatestRelease(): ReleaseInfo {
           { signal: controller.signal, headers: { Accept: "application/vnd.github+json" } },
         );
         if (!res.ok) return;
-        const data = (await res.json()) as GitHubRelease;
-        const installer =
-          data.assets.find((a) => a.name.endsWith(".exe")) ?? data.assets[0] ?? null;
-        setRelease({
-          version: data.tag_name.replace(/^v/, "").replace(/-b\d+$/, "") || FALLBACK.version,
-          downloadUrl: installer?.browser_download_url ?? FALLBACK.downloadUrl,
-          releaseUrl: data.html_url || FALLBACK.releaseUrl,
-          assetSizeLabel: installer ? formatSize(installer.size) : null,
-          live: true,
-        });
+        const data = (await res.json()) as {
+          tag_name?: unknown;
+          assets?: { name?: unknown; size?: unknown }[];
+        } | null;
+        if (typeof data?.tag_name !== "string" || !Array.isArray(data.assets)) return;
+        const version = /^v\d+\.\d+\.\d+(?=-b\d+$|$)/.exec(data.tag_name)?.[0];
+        const size = data.assets.find((asset) => asset?.name === INSTALLER_NAME)?.size;
+        if (!version || typeof size !== "number" || !Number.isFinite(size) || size <= 0) return;
+
+        setLabel(`${version} \u00b7 ${formatSize.format(size / 1_000_000)}`);
       } catch {
-        // Network or rate-limit failure: keep the honest fallback.
+        // Release metadata is optional; the stable installer link works without the API.
       }
     }
 
@@ -68,5 +43,5 @@ export function useLatestRelease(): ReleaseInfo {
     return () => controller.abort();
   }, []);
 
-  return release;
+  return label;
 }
