@@ -33,7 +33,12 @@ pub fn appearance_get(app: AppHandle) -> Result<Appearance, AppError> {
 
 #[tauri::command]
 #[specta::specta]
-pub fn appearance_patch(app: AppHandle, patch: AppearancePatch) -> Result<(), AppError> {
+pub fn appearance_patch(
+    window: tauri::Window,
+    app: AppHandle,
+    patch: AppearancePatch,
+) -> Result<(), AppError> {
+    crate::commands::ensure_control_window(&window)?;
     let glass_plate_affected = patch.theme_id.is_some() || patch.glass_strength.is_some();
     app.state::<AppState>().config.mutate(|cfg| {
         cfg.appearance.apply_patch(patch);
@@ -63,7 +68,12 @@ pub fn sync_autostart(app: &AppHandle, enabled: bool) {
 
 #[tauri::command(async)]
 #[specta::specta]
-pub fn general_patch(app: AppHandle, patch: GeneralPatch) -> Result<(), AppError> {
+pub fn general_patch(
+    window: tauri::Window,
+    app: AppHandle,
+    patch: GeneralPatch,
+) -> Result<(), AppError> {
+    crate::commands::ensure_control_window(&window)?;
     let autostart_change = patch.autostart;
     let control_theme_change = patch.control_theme;
     let state = app.state::<AppState>();
@@ -91,7 +101,8 @@ pub fn general_patch(app: AppHandle, patch: GeneralPatch) -> Result<(), AppError
 
 #[tauri::command(async)]
 #[specta::specta]
-pub fn onboarding_complete(app: AppHandle) -> Result<(), AppError> {
+pub fn onboarding_complete(window: tauri::Window, app: AppHandle) -> Result<(), AppError> {
+    crate::commands::ensure_control_window(&window)?;
     let state = app.state::<AppState>();
     state.config.mutate(|cfg| {
         cfg.onboarded = true;

@@ -120,46 +120,38 @@ export function useClusterWindowResize({
       // Udvidelse: udvid Win32-vindue FØR CSS-animation
       const seq = ++resizeSeqRef.current;
       const fromH = currentBoxH;
+      const prevWinH = currentWinH;
       winHeightRef.current = targetHeightU;
       const frame = window.requestAnimationFrame(() => {
         setTransitionKind("expand");
       });
 
-      if (shouldReduceMotion(motion)) {
-        void ipc
-          .clusterSetWindowSize(instanceId, cluster.width, targetHeightU, cluster.anchor)
-          .catch((reason: unknown) =>
-            reportFailure(`cluster_set_window_size (${instanceId})`, reason),
-          )
-          .finally(() => {
-            if (resizeSeqRef.current === seq) {
-              updateBoxHeight(targetHeightU);
-            }
-          });
-        return () => window.cancelAnimationFrame(frame);
-      }
-
+      const reduce = shouldReduceMotion(motion);
       void ipc
         .clusterSetWindowSize(instanceId, cluster.width, targetHeightU, cluster.anchor)
-        .catch((reason: unknown) =>
-          reportFailure(`cluster_set_window_size (${instanceId})`, reason),
-        )
-        .finally(() => {
-          if (resizeSeqRef.current === seq) {
-            updateBoxHeight(targetHeightU);
-            if (liveBackdrop && Math.abs(fromH - targetHeightU) >= 0.25) {
-              fireIpc(
-                ipc.widgetAnimateBackdropBox(instanceId, fromH, targetHeightU, cluster.anchor, 340),
-                `widget_animate_backdrop_box (${instanceId})`,
-              );
-            }
+        .then(() => {
+          if (resizeSeqRef.current !== seq) return;
+          updateBoxHeight(targetHeightU);
+          if (!reduce && liveBackdrop && Math.abs(fromH - targetHeightU) >= 0.25) {
+            fireIpc(
+              ipc.widgetAnimateBackdropBox(instanceId, fromH, targetHeightU, cluster.anchor, 340),
+              `widget_animate_backdrop_box (${instanceId})`,
+            );
           }
+        })
+        .catch((reason: unknown) => {
+          if (resizeSeqRef.current === seq) {
+            winHeightRef.current = prevWinH;
+            setTransitionKind("idle");
+          }
+          reportFailure(`cluster_set_window_size (${instanceId})`, reason);
         });
       return () => window.cancelAnimationFrame(frame);
     }
 
     if (targetHeightU < currentWinH) {
       // Kollaps: start CSS-overgang først, krymp Win32 efter transitionend / 300ms fallback
+      const seq = ++resizeSeqRef.current;
       if (shouldReduceMotion(motion)) {
         const frame = window.requestAnimationFrame(() => {
           setTransitionKind("idle");
@@ -181,6 +173,7 @@ export function useClusterWindowResize({
           );
         }
         collapseTimerRef.current = window.setTimeout(() => {
+          if (resizeSeqRef.current !== seq) return;
           const target = pendingCollapseTargetRef.current;
           if (target !== null) {
             commitWinSize(target);

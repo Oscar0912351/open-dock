@@ -1,7 +1,7 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::AtomicBool,
     time::Duration,
 };
 use tauri_specta::Event as _;
@@ -29,6 +29,11 @@ use super::{
 use super::catalog::WallpaperItem;
 
 static THUMBS_RUNNING: AtomicBool = AtomicBool::new(false);
+
+const MAX_IMPORT_IMAGE_BYTES: u64 = 50 * 1024 * 1024;
+const MAX_IMPORT_VIDEO_BYTES: u64 = 500 * 1024 * 1024;
+const MAX_IMPORT_IMAGE_DIM: u32 = 16_384;
+const MAX_IMPORT_IMAGE_PIXELS: u64 = 100_000_000;
 
 pub struct WallpaperDirs {
     pub root: PathBuf,
@@ -145,13 +150,13 @@ pub fn build_catalog(app: &AppHandle) -> Result<Vec<WallpaperItem>, AppError> {
 }
 
 pub fn spawn_thumbnail_hydration(app: AppHandle) {
-    if THUMBS_RUNNING.swap(true, Ordering::AcqRel) {
+    let Some(guard) = crate::util::AtomicFlagGuard::try_acquire(&THUMBS_RUNNING) else {
         return;
-    }
+    };
 
     tauri::async_runtime::spawn(async move {
+        let _guard = guard;
         let result = hydrate_missing_thumbnails(&app).await;
-        THUMBS_RUNNING.store(false, Ordering::Release);
         match result {
             Ok(true) => {
                 if let Err(err) = crate::events::WallpaperThumbsReady.emit(&app) {
@@ -300,11 +305,42 @@ pub async fn import_local_file(
     let poster_clone = poster.clone();
 
     let (width, height, file_size_bytes) = tokio::task::spawn_blocking(move || {
-        fs::copy(&src_clone, &dest_clone).map_err(AppError::ConfigWrite)?;
-        let size_bytes = fs::metadata(&dest_clone).map(|m| m.len()).unwrap_or(0);
+        let meta = fs::metadata(&src_clone).map_err(AppError::ConfigWrite)?;
+        let size_bytes = meta.len();
+        let max_bytes = match kind {
+            WallpaperKind::Video => MAX_IMPORT_VIDEO_BYTES,
+            _ => MAX_IMPORT_IMAGE_BYTES,
+        };
+        if size_bytes == 0 || size_bytes > max_bytes {
+            return Err(AppError::InvalidInput(format!(
+                "Filen er for stor til import (maks {} MB)",
+                max_bytes / (1024 * 1024)
+            )));
+        }
 
-        let (w, h) = match kind {
-            WallpaperKind::Photo => {
+        if kind == WallpaperKind::Photo {
+            let (dim_w, dim_h) = ImageReader::open(&src_clone)
+                .map_err(|e| AppError::Other(format!("Kunne ikke åbne billede: {e}")))?
+                .with_guessed_format()
+                .map_err(|e| AppError::Other(format!("Ukendt billedformat: {e}")))?
+                .into_dimensions()
+                .map_err(|e| AppError::Other(format!("Kunne ikke læse billedstørrelse: {e}")))?;
+            if dim_w == 0
+                || dim_h == 0
+                || dim_w > MAX_IMPORT_IMAGE_DIM
+                || dim_h > MAX_IMPORT_IMAGE_DIM
+                || (dim_w as u64).saturating_mul(dim_h as u64) > MAX_IMPORT_IMAGE_PIXELS
+            {
+                return Err(AppError::InvalidInput(
+                    "Billedets opløsning er for stor til at blive importeret".into(),
+                ));
+            }
+        }
+
+        fs::copy(&src_clone, &dest_clone).map_err(AppError::ConfigWrite)?;
+
+        let decode_res = match kind {
+            WallpaperKind::Photo => (|| {
                 let img = ImageReader::open(&dest_clone)
                     .map_err(|e| AppError::Other(format!("Kunne ikke åbne billede: {e}")))?
                     .with_guessed_format()
@@ -315,12 +351,21 @@ pub async fn import_local_file(
                 let (w, h) = rgb.dimensions();
                 let thumb_rgb = cover_resize_rgb(&rgb, 640, 360);
                 save_png_atomic(&thumb_rgb, &thumb_clone)?;
-                (w, h)
-            }
+                Ok::<_, AppError>((w, h))
+            })(),
             WallpaperKind::Video => {
-                extract_video_poster(&dest_clone, &thumb_clone, Some(&poster_clone))?
+                extract_video_poster(&dest_clone, &thumb_clone, Some(&poster_clone))
             }
-            WallpaperKind::Shader => (0, 0),
+            WallpaperKind::Shader => Ok((0, 0)),
+        };
+        let (w, h) = match decode_res {
+            Ok(dims) => dims,
+            Err(err) => {
+                let _ = fs::remove_file(&dest_clone);
+                let _ = fs::remove_file(&thumb_clone);
+                let _ = fs::remove_file(&poster_clone);
+                return Err(err);
+            }
         };
         Ok::<_, AppError>((w, h, size_bytes))
     })
@@ -348,11 +393,29 @@ pub async fn import_local_file(
     })
 }
 
+fn remove_if_inside(root: &Path, target: &Path) {
+    let Ok(canon_root) = fs::canonicalize(root) else {
+        return;
+    };
+    let Ok(canon_target) = fs::canonicalize(target) else {
+        return;
+    };
+    if canon_target.starts_with(&canon_root) && canon_target.is_file() {
+        let _ = fs::remove_file(canon_target);
+    } else {
+        log::warn!(
+            target: "security",
+            "Afviste sletning af fil uden for wallpaper-mappen: {:?}",
+            target
+        );
+    }
+}
+
 pub fn delete_custom_assets(app: &AppHandle, item: &CustomWallpaper) {
-    let _ = fs::remove_file(&item.file_path);
-    let _ = fs::remove_file(&item.thumb_path);
     if let Ok(dirs) = wallpaper_dirs(app) {
-        let _ = fs::remove_file(dirs.posters.join(format!("{}.png", item.id)));
+        remove_if_inside(&dirs.root, Path::new(&item.file_path));
+        remove_if_inside(&dirs.root, Path::new(&item.thumb_path));
+        remove_if_inside(&dirs.root, &dirs.posters.join(format!("{}.png", item.id)));
     }
 }
 
@@ -384,7 +447,28 @@ async fn download_image_atomic(
             "Uventet indholdstype fra billedserver: {content_type}"
         )));
     }
-    let bytes = resp.bytes().await.map_err(AppError::Network)?;
+    if resp
+        .content_length()
+        .is_some_and(|len| len > MAX_IMPORT_IMAGE_BYTES)
+    {
+        return Err(AppError::Other(
+            "Billedfilen overstiger den tilladte størrelse".into(),
+        ));
+    }
+    let mut resp = resp;
+    let mut bytes = Vec::with_capacity(
+        resp.content_length()
+            .unwrap_or(0)
+            .min(8 * 1024 * 1024) as usize,
+    );
+    while let Some(chunk) = resp.chunk().await.map_err(AppError::Network)? {
+        if (bytes.len() as u64).saturating_add(chunk.len() as u64) > MAX_IMPORT_IMAGE_BYTES {
+            return Err(AppError::Other(
+                "Billedfilen overstiger den tilladte størrelse".into(),
+            ));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
     if bytes.len() < 1024 {
         return Err(AppError::Other(
             "Billedfilen er tom eller ufuldstændig. Prøv igen".into(),

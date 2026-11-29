@@ -2,7 +2,7 @@ use std::{
     io::Write,
     path::Path,
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         LazyLock,
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -76,6 +76,27 @@ impl Drop for CoTaskStr {
                 CoTaskMemFree(Some(self.0 .0 as *const _));
             }
         }
+    }
+}
+
+/// RAII-guard for et `AtomicBool`-flag der forhindrer samtidig kørsel.
+/// Nulstiller altid flaget til `false` ved drop (også ved panic eller
+/// annulleret async-opgave), så en feature aldrig kan låses permanent.
+pub struct AtomicFlagGuard<'a>(&'a AtomicBool);
+
+impl<'a> AtomicFlagGuard<'a> {
+    pub fn try_acquire(flag: &'a AtomicBool) -> Option<Self> {
+        if flag.swap(true, Ordering::AcqRel) {
+            None
+        } else {
+            Some(Self(flag))
+        }
+    }
+}
+
+impl Drop for AtomicFlagGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
     }
 }
 
@@ -241,5 +262,17 @@ mod tests {
             .collect();
         assert!(leftovers.is_empty(), "tmp-filer tilbage: {leftovers:?}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn atomic_flag_guard_resets_on_drop_and_blocks_reentry() {
+        let flag = AtomicBool::new(false);
+        {
+            let _guard = AtomicFlagGuard::try_acquire(&flag).expect("første acquire skal lykkes");
+            assert!(flag.load(Ordering::Acquire));
+            assert!(AtomicFlagGuard::try_acquire(&flag).is_none());
+        }
+        assert!(!flag.load(Ordering::Acquire));
+        assert!(AtomicFlagGuard::try_acquire(&flag).is_some());
     }
 }
