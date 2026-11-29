@@ -64,9 +64,11 @@ use super::hdr::{
     device_name_display, ensure_hdr_input_cache, query_monitor_color_info, HdrInputCache,
     HdrToSdrConverter, MonitorColorInfo,
 };
+use super::timer::PreciseTimer;
 
 pub(super) struct TargetRuntime {
     pub(super) spec: CaptureTargetSpec,
+    pub(super) game_overlay: bool,
     pub(super) phys_w: u32,
     pub(super) phys_h: u32,
     pub(super) swapchain_gen: u64,
@@ -87,6 +89,13 @@ pub(super) struct TargetRuntime {
 
 const LUMA_MIN_INTERVAL: Duration = Duration::from_millis(250);
 const LUMA_EMIT_DELTA: f32 = 0.02;
+
+/// 144 fps-loft for spil-overlay-widgets (brugerens skærm kører op til 360 Hz,
+/// men glas over 144 fps er spild af GPU).
+pub(super) const GAME_FRAME_INTERVAL: Duration = Duration::from_micros(6_944);
+/// Slack trukket fra redraw-grænsen så måle-skævhed ikke halverer raten —
+/// selve loftet håndhæves af acquire-gaten.
+pub(super) const REDRAW_SLACK: Duration = Duration::from_millis(1);
 
 struct MonitorGpuPipeline {
     mon_rect: RECT,
@@ -859,7 +868,14 @@ fn post_swapchain_to_ui(widget_hwnd: isize, gen_id: u64, swap_chain: IDXGISwapCh
     }
 }
 
-pub(super) fn target_min_interval(rect_changed_at: Instant, now: Instant) -> Duration {
+pub(super) fn target_min_interval(
+    rect_changed_at: Instant,
+    game_overlay: bool,
+    now: Instant,
+) -> Duration {
+    if game_overlay {
+        return GAME_FRAME_INTERVAL;
+    }
     if now.saturating_duration_since(rect_changed_at) < Duration::from_millis(120) {
         Duration::from_millis(8)
     } else {
@@ -870,13 +886,17 @@ pub(super) fn target_min_interval(rect_changed_at: Instant, now: Instant) -> Dur
 pub(super) fn acquire_min_interval(
     drag_recent: bool,
     last_rect_change: Option<Instant>,
+    any_game_overlay: bool,
     now: Instant,
 ) -> Duration {
+    if any_game_overlay {
+        return GAME_FRAME_INTERVAL;
+    }
     if drag_recent {
         return Duration::from_millis(8);
     }
     match last_rect_change {
-        Some(at) => target_min_interval(at, now),
+        Some(at) => target_min_interval(at, false, now),
         None => Duration::from_millis(16),
     }
 }
@@ -924,6 +944,14 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
     let mut last_color_poll = Instant::now();
     let mut initial_acquire_attempted = false;
     let mut last_acquire_at: Option<Instant> = None;
+    // High-resolution waitable timer til acquire-pacing — Condvar::wait_for
+    // runder op til 15,6 ms timer-ticket og gav jitteret ~32-60 fps.
+    let precise_timer = PreciseTimer::create();
+    if precise_timer.is_none() {
+        log::warn!(
+            "High-resolution timer kunne ikke oprettes — capture-pacing bruger thread::sleep"
+        );
+    }
 
     'outer: loop {
         // 1. Check lifecycle, pause, and display/color changes.
@@ -935,6 +963,7 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
             min_redraw_wait_ms,
             drag_recent,
             latest_rect_change,
+            any_game_overlay,
         ) = {
             let mut st = ctrl.state.lock();
             if st.shutdown || st.targets.is_empty() {
@@ -944,7 +973,7 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
             if st.display_dirty {
                 st.display_dirty = false;
                 st.color_dirty = false;
-                (true, false, false, false, None, false, None)
+                (true, false, false, false, None, false, None, false)
             } else {
                 let any_active = st.targets.values().any(|t| !t.spec.paused);
                 let any_sc = st.targets.values().any(|t| t.needs_swapchain);
@@ -969,8 +998,13 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
                     .values()
                     .filter(|t| !t.spec.paused && t.needs_redraw && t.swap_chain.is_some())
                     .map(|t| {
-                        let min_int = target_min_interval(t.rect_changed_at, now);
-                        redraw_wait_ms(t.first_drawn, t.last_redraw_at, min_int, now)
+                        let min_int = target_min_interval(t.rect_changed_at, t.game_overlay, now);
+                        redraw_wait_ms(
+                            t.first_drawn,
+                            t.last_redraw_at,
+                            min_int.saturating_sub(REDRAW_SLACK),
+                            now,
+                        )
                     })
                     .min();
                 let drag_recent = st
@@ -983,6 +1017,10 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
                     .filter(|t| !t.spec.paused)
                     .map(|t| t.rect_changed_at)
                     .max();
+                let any_game_overlay = st
+                    .targets
+                    .values()
+                    .any(|t| !t.spec.paused && t.game_overlay);
                 (
                     false,
                     color_dirty,
@@ -991,6 +1029,7 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
                     min_wait,
                     drag_recent,
                     latest_rect_change,
+                    any_game_overlay,
                 )
             }
         };
@@ -1117,13 +1156,22 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
         // DXGI akkumulerer dirty-rects paa tvaers af u-afhentede frames, saa
         // at begraense afhentningshastigheden mister ikke noget indhold.
         if has_desktop_frame && !any_need_swapchain {
-            let min_int = acquire_min_interval(drag_recent, latest_rect_change, Instant::now());
+            let min_int = acquire_min_interval(
+                drag_recent,
+                latest_rect_change,
+                any_game_overlay,
+                Instant::now(),
+            );
             if let Some(last) = last_acquire_at {
                 let rem = min_int.saturating_sub(last.elapsed());
                 if !rem.is_zero() {
-                    let mut st = ctrl.state.lock();
-                    let _ = ctrl.cv.wait_for(&mut st, rem);
-                    drop(st);
+                    // Præcis sleep uden at holde state-låsen — wait_for ville
+                    // runde op til 15,6 ms-ticket.
+                    if let Some(ref timer) = precise_timer {
+                        timer.sleep(rem);
+                    } else {
+                        std::thread::sleep(rem);
+                    }
                     continue 'outer;
                 }
             }
@@ -1380,8 +1428,14 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
                             return None;
                         }
                         let sc = t.swap_chain.as_ref()?;
-                        let min_interval = target_min_interval(t.rect_changed_at, now);
-                        if redraw_wait_ms(t.first_drawn, t.last_redraw_at, min_interval, now) > 0 {
+                        let min_interval = target_min_interval(t.rect_changed_at, t.game_overlay, now);
+                        if redraw_wait_ms(
+                            t.first_drawn,
+                            t.last_redraw_at,
+                            min_interval.saturating_sub(REDRAW_SLACK),
+                            now,
+                        ) > 0
+                        {
                             return None;
                         }
                         Some((
@@ -1410,7 +1464,9 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
                                 t.first_drawn = true;
                                 t.luma_dirty = true;
                                 t.last_draw_err = None;
-                                t.last_redraw_at = Some(Instant::now());
+                                // Step-6-starttidspunktet (før tegning), så
+                                // måle-skævhed ikke halverer redraw-raten.
+                                t.last_redraw_at = Some(now);
                                 if !t.logged_first_present {
                                     t.logged_first_present = true;
                                     log::info!(

@@ -3,6 +3,7 @@ mod duplication;
 mod effects;
 mod hdr;
 mod squircle;
+mod timer;
 mod window;
 
 use std::{
@@ -52,7 +53,7 @@ use window::{
     set_exclude_from_capture, widget_is_topmost,
 };
 
-pub use capture::{notify_color_change, notify_display_change};
+pub use capture::{notify_color_change, notify_display_change, set_game_overlay};
 pub use squircle::{build_squircle_points, compute_blur_and_saturation, compute_corner_geometry};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]

@@ -53,7 +53,7 @@ export function useLatestRelease(): ReleaseInfo {
         const installer =
           data.assets.find((a) => a.name.endsWith(".exe")) ?? data.assets[0] ?? null;
         setRelease({
-          version: data.tag_name.replace(/^v/, "") || FALLBACK.version,
+          version: data.tag_name.replace(/^v/, "").replace(/-b\d+$/, "") || FALLBACK.version,
           downloadUrl: installer?.browser_download_url ?? FALLBACK.downloadUrl,
           releaseUrl: data.html_url || FALLBACK.releaseUrl,
           assetSizeLabel: installer ? formatSize(installer.size) : null,

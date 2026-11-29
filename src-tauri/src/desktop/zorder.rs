@@ -249,6 +249,7 @@ pub fn set_widget_game_overlay(hwnd: HWND, active: bool) -> bool {
                 state.label
             );
         }
+        super::backdrop::set_game_overlay(hwnd.0 as isize, active);
         return true;
     }
     false

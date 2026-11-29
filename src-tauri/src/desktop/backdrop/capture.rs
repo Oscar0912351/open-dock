@@ -389,6 +389,10 @@ pub fn register_sync(spec: CaptureTargetSpec) -> Result<Option<SendSwapChain>, S
 
     let (phys_w, phys_h) = rect_dims(spec.rect);
     let (reply_tx, reply_rx) = mpsc::sync_channel::<Result<SendSwapChain, String>>(1);
+    // Læses før COORDINATOR/state-låsene tages for at undgå låse-inversion.
+    let game_overlay = crate::desktop::zorder::is_widget_game_overlay(
+        windows::Win32::Foundation::HWND(spec.widget_hwnd as _),
+    );
 
     let (ctrl, need_wait) = {
         let mut coord = COORDINATOR.lock();
@@ -431,6 +435,7 @@ pub fn register_sync(spec: CaptureTargetSpec) -> Result<Option<SendSwapChain>, S
                 spec.widget_hwnd,
                 TargetRuntime {
                     spec,
+                    game_overlay,
                     phys_w,
                     phys_h,
                     swapchain_gen: gen_id,
@@ -484,6 +489,10 @@ pub fn update_nonblocking(spec: CaptureTargetSpec) {
     }
     let (phys_w, phys_h) = rect_dims(spec.rect);
     let now = Instant::now();
+    // Læses før COORDINATOR/state-låsene tages for at undgå låse-inversion.
+    let game_overlay = crate::desktop::zorder::is_widget_game_overlay(
+        windows::Win32::Foundation::HWND(spec.widget_hwnd as _),
+    );
 
     let mut coord = COORDINATOR.lock();
     let Some(mon_key) = select_monitor_for_rect(&mut coord, spec.rect) else {
@@ -504,6 +513,7 @@ pub fn update_nonblocking(spec: CaptureTargetSpec) {
             spec.widget_hwnd,
             TargetRuntime {
                 spec,
+                game_overlay,
                 phys_w,
                 phys_h,
                 swapchain_gen: gen_id,
@@ -587,6 +597,26 @@ pub fn set_paused(widget_hwnd: isize, paused: bool) {
                 t.rect_changed_at = Instant::now();
                 st.last_drag_at = Some(Instant::now());
             }
+            ctrl.cv.notify_all();
+        }
+    }
+}
+
+pub fn set_game_overlay(widget_hwnd: isize, active: bool) {
+    let coord = COORDINATOR.lock();
+    let Some(&mon_key) = coord.widget_monitor.get(&widget_hwnd) else {
+        return;
+    };
+    let Some(ctrl) = coord.workers.get(&mon_key).cloned() else {
+        return;
+    };
+    drop(coord);
+
+    let mut st = ctrl.state.lock();
+    if let Some(t) = st.targets.get_mut(&widget_hwnd) {
+        if t.game_overlay != active {
+            t.game_overlay = active;
+            t.needs_redraw = true;
             ctrl.cv.notify_all();
         }
     }
@@ -812,11 +842,11 @@ mod tests {
         let old_rect = now - Duration::from_secs(1);
         let recent_rect = now - Duration::from_millis(40);
         assert_eq!(
-            target_min_interval(old_rect, now),
+            target_min_interval(old_rect, false, now),
             Duration::from_millis(16)
         );
         assert_eq!(
-            target_min_interval(recent_rect, now),
+            target_min_interval(recent_rect, false, now),
             Duration::from_millis(8)
         );
 
@@ -841,25 +871,54 @@ mod tests {
     fn acquire_min_interval_uses_drag_and_rect_change() {
         let now = Instant::now();
         assert_eq!(
-            acquire_min_interval(true, None, now),
+            acquire_min_interval(true, None, false, now),
             Duration::from_millis(8)
         );
         assert_eq!(
-            acquire_min_interval(false, None, now),
+            acquire_min_interval(false, None, false, now),
             Duration::from_millis(16)
         );
         assert_eq!(
-            acquire_min_interval(false, Some(now - Duration::from_millis(40)), now),
+            acquire_min_interval(false, Some(now - Duration::from_millis(40)), false, now),
             Duration::from_millis(8)
         );
         assert_eq!(
-            acquire_min_interval(false, Some(now - Duration::from_millis(500)), now),
+            acquire_min_interval(false, Some(now - Duration::from_millis(500)), false, now),
             Duration::from_millis(16)
         );
         // Drag vinder altid over gammel rect-aendring
         assert_eq!(
-            acquire_min_interval(true, Some(now - Duration::from_secs(2)), now),
+            acquire_min_interval(true, Some(now - Duration::from_secs(2)), false, now),
             Duration::from_millis(8)
+        );
+    }
+
+    #[test]
+    fn game_overlay_intervals_are_144fps() {
+        let now = Instant::now();
+        let expected = Duration::from_micros(6_944);
+        // Overlay vinder over både drag og rect-aendring for begge hjælpere.
+        assert_eq!(
+            target_min_interval(now - Duration::from_secs(1), true, now),
+            expected
+        );
+        assert_eq!(
+            target_min_interval(now - Duration::from_millis(40), true, now),
+            expected
+        );
+        assert_eq!(acquire_min_interval(true, None, true, now), expected);
+        assert_eq!(
+            acquire_min_interval(false, Some(now - Duration::from_millis(40)), true, now),
+            expected
+        );
+        // Uden overlay er desktop-værdierne uændrede.
+        assert_eq!(
+            acquire_min_interval(false, None, false, now),
+            Duration::from_millis(16)
+        );
+        assert_eq!(
+            target_min_interval(now - Duration::from_secs(1), false, now),
+            Duration::from_millis(16)
         );
     }
 

@@ -1,0 +1,159 @@
+name: Deploy Landing Page
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'landing/**'
+      - '.github/workflows/deploy-landing.yml'
+  pull_request:
+    paths:
+      - 'landing/**'
+      - '.github/workflows/deploy-landing.yml'
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: Verify (typecheck + build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: landing
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: landing/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Upload dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-dock-landing-dist
+          path: landing/dist
+          retention-days: 1
+
+  deploy:
+    name: Deploy to Contabo
+    needs: [verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: deploy-open-dock-landing
+      cancel-in-progress: false
+    env:
+      SSH_HOST: ${{ secrets.TRADER_SSH_HOST || '207.180.234.72' }}
+      SSH_USER: ${{ secrets.TRADER_SSH_USER || 'root' }}
+      SSH_KEY: ${{ secrets.TRADER_SSH_KEY }}
+      SSH_HOST_KEY: ${{ secrets.TRADER_SSH_HOST_KEY }}
+    steps:
+      - name: Check required secrets
+        run: |
+          if [ -z "$SSH_KEY" ]; then
+            echo "::error::TRADER_SSH_KEY secret is not set — cannot deploy."
+            exit 1
+          fi
+          if [ -z "$SSH_HOST_KEY" ]; then
+            echo "::error::TRADER_SSH_HOST_KEY secret is not set — pinned host key verification is required."
+            exit 1
+          fi
+
+      - name: Setup SSH
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%b' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          sed -i -e '$a\' ~/.ssh/deploy_key
+          ssh-keygen -y -f ~/.ssh/deploy_key > /dev/null || {
+            echo "::error::SSH private key failed ssh-keygen -y validation."
+            exit 1
+          }
+          printf '%s\n' "$SSH_HOST_KEY" | tr -d '\r' | sed -e '/^[[:space:]]*$/d' > ~/.ssh/known_hosts
+          if [ ! -s ~/.ssh/known_hosts ]; then
+            echo "::error::TRADER_SSH_HOST_KEY is empty after stripping whitespace."
+            exit 1
+          fi
+          chmod 600 ~/.ssh/deploy_key ~/.ssh/known_hosts
+
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: open-dock-landing-dist
+          path: dist
+
+      - name: Verify and pack artifact
+        run: |
+          test -f dist/index.html || {
+            echo "::error::dist/index.html missing — artifact is incomplete."
+            exit 1
+          }
+          tar -czf "/tmp/open-dock-landing-${GITHUB_SHA}.tar.gz" -C dist .
+
+      - name: Upload tarball
+        run: |
+          SSH_OPTS="-i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o ConnectTimeout=30"
+          scp $SSH_OPTS \
+            "/tmp/open-dock-landing-${GITHUB_SHA}.tar.gz" \
+            "$SSH_USER@$SSH_HOST:/tmp/open-dock-landing-${GITHUB_SHA}.tar.gz"
+
+      - name: Atomic remote deploy
+        run: |
+          SSH_OPTS="-i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o ConnectTimeout=30"
+          ssh $SSH_OPTS "$SSH_USER@$SSH_HOST" bash -s -- "$GITHUB_SHA" <<'EOF'
+          set -euo pipefail
+          SHA="$1"
+          TARBALL="/tmp/open-dock-landing-${SHA}.tar.gz"
+          RELEASES=/var/www/open-dock-releases
+          TARGET="$RELEASES/$SHA"
+
+          mkdir -p "$TARGET"
+          tar -xzf "$TARBALL" -C "$TARGET"
+          chmod a+rx /var/www "$RELEASES"
+          chmod -R a+rX "$TARGET"
+
+          if [ -e /var/www/open-dock ] && [ ! -L /var/www/open-dock ]; then
+            mv /var/www/open-dock "/var/www/open-dock-backup-$(date +%s)"
+          fi
+
+          ln -sfn "$TARGET" /var/www/open-dock-next
+          mv -Tf /var/www/open-dock-next /var/www/open-dock
+
+          ls -1dt "$RELEASES"/* | tail -n +4 | xargs -r rm -rf
+          rm -f "$TARBALL"
+
+          if ! grep -qE '^dock\.ossidev\.dk \{' /etc/caddy/Caddyfile; then
+            BACKUP="/etc/caddy/Caddyfile.bak-$(date +%s)"
+            cp /etc/caddy/Caddyfile "$BACKUP"
+            echo "CiMjIE9wZW4gRG9jayBMYW5kaW5nIChDb250YWJvIHN0YXRpYyBmaWxlcykKZG9jay5vc3NpZGV2LmRrIHsKCWVuY29kZSB6c3RkIGd6aXAKCXJvb3QgKiAvdmFyL3d3dy9vcGVuLWRvY2sKCWhlYWRlciB7CgkJU3RyaWN0LVRyYW5zcG9ydC1TZWN1cml0eSAibWF4LWFnZT0zMTUzNjAwMDsgaW5jbHVkZVN1YkRvbWFpbnM7IHByZWxvYWQiCgkJWC1Db250ZW50LVR5cGUtT3B0aW9ucyBub3NuaWZmCgkJWC1GcmFtZS1PcHRpb25zIERFTlkKCQlSZWZlcnJlci1Qb2xpY3kgc3RyaWN0LW9yaWdpbi13aGVuLWNyb3NzLW9yaWdpbgoJCVBlcm1pc3Npb25zLVBvbGljeSAiY2FtZXJhPSgpLCBtaWNyb3Bob25lPSgpLCBnZW9sb2NhdGlvbj0oKSIKCQlDb250ZW50LVNlY3VyaXR5LVBvbGljeSAiZGVmYXVsdC1zcmMgJ3NlbGYnOyBzY3JpcHQtc3JjICdzZWxmJzsgc3R5bGUtc3JjICdzZWxmJyAndW5zYWZlLWlubGluZSc7IGZvbnQtc3JjICdzZWxmJzsgaW1nLXNyYyAnc2VsZicgZGF0YTo7IGNvbm5lY3Qtc3JjICdzZWxmJyBodHRwczovL2FwaS5naXRodWIuY29tOyBmcmFtZS1hbmNlc3RvcnMgJ25vbmUnOyBiYXNlLXVyaSAnc2VsZic7IGZvcm0tYWN0aW9uICdub25lJyIKCX0KCUBhc3NldHMgcGF0aCAvYXNzZXRzLyoKCWhlYWRlciBAYXNzZXRzIENhY2hlLUNvbnRyb2wgInB1YmxpYywgbWF4LWFnZT0zMTUzNjAwMCwgaW1tdXRhYmxlIgoJQGh0bWwgcGF0aCAvIC9pbmRleC5odG1sCgloZWFkZXIgQGh0bWwgQ2FjaGUtQ29udHJvbCAibm8tY2FjaGUiCgl0cnlfZmlsZXMge3BhdGh9IC9pbmRleC5odG1sCglmaWxlX3NlcnZlcgp9Cg==" | base64 -d >> /etc/caddy/Caddyfile
+            if caddy validate --config /etc/caddy/Caddyfile; then
+              systemctl reload caddy
+              echo "Caddyfile updated and reloaded."
+            else
+              cp "$BACKUP" /etc/caddy/Caddyfile
+              echo "::error::caddy validate failed — restored backup."
+              exit 1
+            fi
+          fi
+          EOF
+
+      - name: Health check
+        run: |
+          body=$(curl -fsSL --retry 4 --retry-delay 5 --retry-all-errors --max-time 20 https://dock.ossidev.dk/)
+          echo "$body" | grep -q "Open Dock" || {
+            echo "::error::Health check failed — response does not contain 'Open Dock'."
+            exit 1
+          }
+          echo "Health check passed — dock.ossidev.dk is live."
