@@ -90,10 +90,10 @@ All system, media, voice, and weather feeds flow through [`src-tauri/src/provide
 
 ### 4. Native D3D11 & DirectComposition Wallpaper Engine
 
-[`src-tauri/src/wallpaper/`](src-tauri/src/wallpaper/mod.rs) powers both animated desktop scenes and lossless static backgrounds without extra Chromium/WebView2 processes:
+[`src-tauri/src/wallpaper/`](src-tauri/src/wallpaper/mod.rs) powers imported video wallpapers and lossless static backgrounds without extra Chromium/WebView2 processes:
 
 - **Dual Desktop Host Topology (`host.rs`):** Sends `0x052C` to `Progman` and detects both **Windows 11 24H2/25H2 Raised Desktop** (`Progman` with `WS_EX_NOREDIRECTIONBITMAP`, parenting a layered child HWND below `SHELLDLL_DefView`) and classic **`WorkerW`** via `SetParent` + `ScreenToClient`.
-- **Direct3D 11 + DirectComposition (`engine.rs`, `shader_compiler.rs`):** Matches an `ID3D11Device` per monitor DXGI adapter LUID, drives 8 compiled HLSL 5.0 pixel shaders (`D3DCompile`, ACES filmic tonemapping, triangular-PDF sub-LSB dithering against 8-bit dark banding) via `IDXGISwapChain1` (`DXGI_SWAP_EFFECT_FLIP_DISCARD`) and `DCompositionCreateDevice`, paced by `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`.
+- **Direct3D 11 + DirectComposition (`engine.rs`):** Matches an `ID3D11Device` per monitor DXGI adapter LUID and presents frames via `IDXGISwapChain1` (`DXGI_SWAP_EFFECT_FLIP_DISCARD`) and `DCompositionCreateDevice`, paced by `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`.
 - **Zero-Copy Hardware Video (`video.rs`):** Decodes `.mp4` / `.webm` / `.mkv` / `.mov` / `.wmv` via Media Foundation `IMFMediaEngine` + `IMFDXGIDeviceManager` (`TransferVideoFrame` directly into the swap chain texture on `OnVideoStreamTick`).
 - **Occlusion Culling & Lossless Static Tweak (`occlusion.rs`, `quality.rs`, `static_apply.rs`):** Automatically throttles to **0% GPU** when a monitor is covered by maximized/fullscreen windows (`DWMWA_EXTENDED_FRAME_BOUNDS` + `IsZoomed`) or workstation lock (`OpenInputDesktop`). Static images use Lanczos3 resampling + lossless PNG via `IDesktopWallpaper`, plus an optional toggle for Windows' `HKCU\Control Panel\Desktop\JPEGImportQuality = 100` registry setting.
 
@@ -106,9 +106,8 @@ All system, media, voice, and weather feeds flow through [`src-tauri/src/provide
 - **Themes & Control Center:** **Aurora** (frosted light glass), **Lærk** (warm ceramic stone glass), and **Grafit** (smoked obsidian + `#7FE3C1` mint), configured in a Dark/Light Control Center (`Gallery`, `Desktop`, `Wallpapers`, `Themes`, `Settings`) with dot-grid drag snapping (~120 Hz Rust drag loop).
 
 <p align="center">
-  <img src="docs/assets/control-center-gallery.jpg" alt="Control Center gallery with live widget cluster previews" width="32%" />
-  <img src="docs/assets/control-center-desktop.jpg" alt="Control Center desktop page with theme picker and live widget preview" width="32%" />
-  <img src="docs/assets/control-center-wallpapers.jpg" alt="Control Center wallpaper catalog" width="32%" />
+  <img src="docs/assets/control-center-gallery.jpg" alt="Control Center gallery with live widget cluster previews" width="48%" />
+  <img src="docs/assets/control-center-desktop.jpg" alt="Control Center desktop page with theme picker and live widget preview" width="48%" />
 </p>
 
 ---

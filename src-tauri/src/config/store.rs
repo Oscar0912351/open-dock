@@ -17,7 +17,7 @@ use crate::{desktop::monitors::MonitorInfo, error::AppError};
 
 use super::{
     defaults, migrate,
-    schema::{Config, WidgetConfigChanged, CONFIG_VERSION, WIDGET_LABEL_PREFIX},
+    schema::{Config, WidgetConfigChanged, WIDGET_LABEL_PREFIX},
 };
 
 const CONFIG_FILE: &str = "config.json";
@@ -337,11 +337,7 @@ fn read_config_file(path: &Path) -> Result<Option<(Config, bool)>, String> {
         Ok(raw) => {
             let value: serde_json::Value =
                 serde_json::from_str(&raw).map_err(|error| error.to_string())?;
-            let raw_version = value
-                .get("version")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(CONFIG_VERSION as u64) as u32;
-            migrate::migrate(value).map(|cfg| Some((cfg, raw_version < CONFIG_VERSION)))
+            migrate::migrate(value).map(Some)
         }
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.to_string()),

@@ -4,7 +4,7 @@ use super::schema::{
     CONFIG_VERSION,
 };
 
-pub fn migrate(value: serde_json::Value) -> Result<Config, String> {
+pub fn migrate(value: serde_json::Value) -> Result<(Config, bool), String> {
     if !value.is_object() {
         return Err("Konfigurationen skal være et JSON-objekt".into());
     }
@@ -29,8 +29,13 @@ pub fn migrate(value: serde_json::Value) -> Result<Config, String> {
         migrate_v3_timer_show_on_hover(&mut config);
     }
 
+    let assignments = &mut config.wallpaper.assignments;
+    let previous_count = assignments.len();
+    assignments.retain(|_, assignment| assignment.wallpaper_id != "scene-amber-dunes");
+    let needs_save = version < CONFIG_VERSION || assignments.len() != previous_count;
+
     sanitize(&mut config);
-    Ok(config)
+    Ok((config, needs_save))
 }
 
 /// I v1 startede Discord-modulet i klynger som `compact` + `none`, hvilket holdt
@@ -179,6 +184,7 @@ pub fn sanitize(config: &mut Config) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{defaults::default_config, schema::WallpaperFit};
 
     #[test]
     fn backfill_reveal_on_hover_giver_timer_true_og_bevarer_explicitte_vaerdier() {
@@ -264,14 +270,35 @@ mod tests {
 
     #[test]
     fn migraterer_v3_timer_compact_til_show_on_hover_og_bevarer_v4_explicit() {
-        let v3 = migrate(timer_cluster_json(3)).unwrap();
+        let (v3, _) = migrate(timer_cluster_json(3)).unwrap();
         let timer_v3 = &v3.widgets[0].cluster.as_ref().unwrap().modules[0];
         assert_eq!(timer_v3.default_mode, ModuleMode::Hidden);
         assert_eq!(timer_v3.auto_rule, AutoRule::ShowOnHover);
 
-        let v4 = migrate(timer_cluster_json(4)).unwrap();
+        let (v4, _) = migrate(timer_cluster_json(4)).unwrap();
         let timer_v4 = &v4.widgets[0].cluster.as_ref().unwrap().modules[0];
         assert_eq!(timer_v4.default_mode, ModuleMode::Compact);
         assert_eq!(timer_v4.auto_rule, AutoRule::None);
+    }
+
+    #[test]
+    fn removes_retired_wallpaper_assignments_without_changing_other_displays() {
+        let cfg = default_config(None);
+        let mut value = serde_json::to_value(cfg).unwrap();
+        value["wallpaper"]["assignments"] = serde_json::json!({
+            "*": { "wallpaperId": "scene-amber-dunes", "fit": "fill" },
+            "Display 1": { "wallpaperId": "scene-amber-dunes", "fit": "fit" },
+            "Display 2": { "wallpaperId": "photo-alpine-valley", "fit": "center" }
+        });
+
+        let (config, needs_save) = migrate(value).unwrap();
+        assert!(needs_save);
+        assert_eq!(config.wallpaper.assignments.len(), 1);
+        let remaining = &config.wallpaper.assignments["Display 2"];
+        assert_eq!(remaining.wallpaper_id, "photo-alpine-valley");
+        assert_eq!(remaining.fit, WallpaperFit::Center);
+
+        let (_, needs_save) = migrate(serde_json::to_value(config).unwrap()).unwrap();
+        assert!(!needs_save);
     }
 }

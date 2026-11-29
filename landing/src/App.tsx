@@ -1,11 +1,19 @@
 import { ArrowUpRight, DownloadSimple } from "@phosphor-icons/react";
-import amberDunes from "./assets/amber-dunes.webp";
+import alpineValley from "./assets/alpine-valley.webp";
+import curvedFacade from "./assets/curved-facade.webp";
+import deepNightSky from "./assets/deep-night-sky.webp";
 import desktopWaves from "./assets/desktop-waves.webp";
 import logo from "./assets/logo.png";
 import widgetGallery from "./assets/widget-gallery.webp";
 import { DOWNLOAD_URL, RELEASE_URL, REPO_URL, useLatestRelease } from "./hooks/useLatestRelease";
 
 const PLATFORM = "Windows 10 & 11 (64-bit)";
+
+const WALLPAPERS = [
+  { title: "Alpine Valley", image: alpineValley, width: 1440, height: 810, alt: "A forested valley between mountain ranges" },
+  { title: "Curved Facade", image: curvedFacade, width: 640, height: 360, alt: "Curved red brick walls against a blue sky" },
+  { title: "Deep Night Sky (OLED)", image: deepNightSky, width: 640, height: 360, alt: "A field of stars on a deep black sky" },
+];
 
 function DownloadLink() {
   return (
@@ -87,46 +95,39 @@ export default function App() {
           </figure>
         </section>
 
-        <section className="wallpapers" id="wallpapers" aria-labelledby="wallpapers-title">
-          <div className="wallpapers-copy wrap">
-            <h2 id="wallpapers-title">A wallpaper<br />that moves.</h2>
+        <section className="wallpapers wrap" id="wallpapers" aria-labelledby="wallpapers-title">
+          <div className="wallpapers-copy">
+            <h2 id="wallpapers-title">Wallpapers</h2>
             <p>
-              Pick a built-in scene or use your own video.
-              Open Dock pauses the wallpaper when a fullscreen app covers it.
+              Pick a photo from the collection, or import your own video as a live wallpaper.
             </p>
           </div>
-          <figure className="wallpaper-shot">
-            <img
-              src={amberDunes}
-              width={1280}
-              height={720}
-              loading="lazy"
-              decoding="async"
-              alt="Soft layers of golden sand with a pale sky above"
-            />
-            <figcaption className="image-note wrap">Amber Dunes &middot; still from a built-in scene</figcaption>
-          </figure>
+          <div className="wallpaper-gallery">
+            {WALLPAPERS.map(({ title, image, width, height, alt }) => (
+              <figure className="wallpaper-shot" key={title}>
+                <div className="wallpaper-frame">
+                  <img src={image} width={width} height={height} loading="lazy" decoding="async" alt={alt} />
+                </div>
+                <figcaption className="image-note">{title}</figcaption>
+              </figure>
+            ))}
+          </div>
         </section>
       </main>
 
-      <footer className="site-footer">
-        <div className="wrap">
-          <div className="footer-main">
-            <div>
-              <h2>Get Open Dock.</h2>
-              <p>Free and open source. No account or analytics.</p>
-            </div>
-            <div className="footer-download">
-              <DownloadLink />
-              <span className="meta">{release ?? PLATFORM}</span>
-            </div>
-          </div>
-          <div className="footer-links">
-            <a href={`${REPO_URL}/blob/main/LICENSE`}>MIT License</a>
-            <a href={RELEASE_URL}>Release notes <ArrowUpRight size={14} aria-hidden="true" /></a>
-            <a href={REPO_URL}>Source code <ArrowUpRight size={14} aria-hidden="true" /></a>
+      <footer className="site-footer wrap">
+        <div className="footer-download">
+          <DownloadLink />
+          <div className="footer-meta meta">
+            <span>{PLATFORM}</span>
+            {release && <span>{release}</span>}
           </div>
         </div>
+        <nav className="footer-links" aria-label="Project links">
+          <a href={`${REPO_URL}/blob/main/LICENSE`}>MIT License</a>
+          <a href={RELEASE_URL}>Releases <ArrowUpRight size={14} aria-hidden="true" /></a>
+          <a href={REPO_URL}>Source code <ArrowUpRight size={14} aria-hidden="true" /></a>
+        </nav>
       </footer>
     </>
   );

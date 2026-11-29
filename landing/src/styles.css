@@ -1,10 +1,7 @@
 :root {
   --paper: #f4f0e9;
-  --paper-deep: #eae6de;
   --ink: #2e2d2a;
   --night: #121216;
-  --light: #f4f5f6;
-  --mint: #7fe3c1;
   --white: #fff;
   --muted: rgba(46, 45, 42, 0.74);
   --rule: rgba(46, 45, 42, 0.17);
@@ -159,15 +156,11 @@ img {
   font-size: clamp(1rem, 1.45vw, 1.25rem);
 }
 
-.hero-download,
-.footer-download {
+.hero-download {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 10px;
-}
-
-.hero-download {
   margin-top: 32px;
 }
 
@@ -240,8 +233,7 @@ img {
   text-wrap: pretty;
 }
 
-.widgets-copy p,
-.wallpapers-copy p {
+.widgets-copy p {
   max-width: 34ch;
   margin-top: 20px;
 }
@@ -271,79 +263,82 @@ kbd {
 }
 
 .wallpapers {
-  position: relative;
-  display: grid;
-  background: var(--paper-deep);
-}
-
-.wallpapers-copy,
-.wallpaper-shot {
-  grid-area: 1 / 1;
+  padding-block: clamp(40px, 5vw, 72px);
+  border-top: 1px solid var(--rule);
 }
 
 .wallpapers-copy {
-  z-index: 1;
-  align-self: start;
-  padding-top: clamp(48px, 7vw, 112px);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: end;
+  gap: 12px 32px;
+  margin-bottom: clamp(24px, 3vw, 40px);
 }
 
-.wallpapers-copy h2 {
-  font-size: clamp(2.75rem, 5vw, 5rem);
+.wallpapers-copy p {
+  max-width: 39ch;
 }
 
-.wallpaper-shot img {
+.wallpaper-gallery {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.wallpaper-shot:first-child {
+  grid-row: span 2;
+  display: flex;
+  flex-direction: column;
+}
+
+.wallpaper-frame img {
   width: 100%;
-  height: clamp(460px, 47vw, 800px);
   object-fit: cover;
-  object-position: center top;
+}
+
+.wallpaper-shot:first-child .wallpaper-frame {
+  position: relative;
+  flex: 1;
+}
+
+.wallpaper-shot:first-child img {
+  position: absolute;
+  inset: 0;
+  height: 100%;
 }
 
 .wallpaper-shot .image-note {
-  position: absolute;
-  bottom: 20px;
-  inset-inline: 0;
-  color: var(--ink);
+  padding-top: 8px;
+}
+
+.site-footer,
+.footer-download {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
 }
 
 .site-footer {
-  background: var(--night);
-  color: var(--light);
-  --muted: rgba(244, 245, 246, 0.76);
-  --rule: rgba(244, 245, 246, 0.16);
-}
-
-.footer-main {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
   justify-content: space-between;
-  gap: 28px;
-  padding-block: clamp(48px, 7vw, 96px);
+  gap: 12px 24px;
+  padding-block: 24px;
+  border-top: 1px solid var(--rule);
 }
 
-.footer-main p {
-  margin-top: 16px;
+.footer-download {
+  gap: 8px 16px;
 }
 
-.site-footer .download-link {
-  background: var(--mint);
-  color: var(--night);
-}
-
-.site-footer .download-link:hover {
-  background: var(--light);
-}
-
-.site-footer .download-link:focus-visible {
-  outline-color: var(--light);
+.footer-meta {
+  display: grid;
+  gap: 2px;
 }
 
 .footer-links {
   display: flex;
   flex-wrap: wrap;
   gap: 0 24px;
-  padding-block: 12px;
-  border-top: 1px solid var(--rule);
   color: var(--muted);
   font-size: 0.875rem;
 }
@@ -396,6 +391,38 @@ kbd {
   }
 }
 
+@media (max-width: 640px) {
+  .wallpaper-gallery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 12px;
+  }
+
+  .wallpaper-shot:first-child {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+
+  .wallpaper-shot:first-child .wallpaper-frame {
+    aspect-ratio: 4 / 3;
+  }
+
+  .site-footer {
+    padding-block: 16px;
+    row-gap: 4px;
+  }
+
+  .footer-meta {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 12px;
+  }
+
+  .footer-links {
+    gap: 0 16px;
+    font-size: 0.8125rem;
+  }
+}
+
 @media (max-width: 540px) {
   .masthead nav {
     gap: 12px;
@@ -410,23 +437,6 @@ kbd {
   .brand img {
     width: 26px;
     height: 26px;
-  }
-
-  .wallpapers {
-    display: block;
-  }
-
-  .wallpapers-copy {
-    padding-block: 48px 24px;
-  }
-
-  .wallpaper-shot img {
-    height: auto;
-  }
-
-  .wallpaper-shot .image-note {
-    position: static;
-    padding-bottom: 16px;
   }
 }
 

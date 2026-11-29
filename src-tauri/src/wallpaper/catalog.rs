@@ -23,6 +23,7 @@ pub struct WallpaperItem {
 #[derive(Debug, Clone, Copy)]
 pub struct BuiltinShaderSpec {
     pub id: &'static str,
+    pub hlsl: &'static str,
     pub title_da: &'static str,
     pub title_en: &'static str,
     pub sub_da: &'static str,
@@ -47,21 +48,7 @@ pub struct CuratedPhotoSpec {
     pub estimated_luma: f32,
 }
 
-pub const BUILTIN_SHADERS: &[BuiltinShaderSpec] = &[BuiltinShaderSpec {
-    id: "scene-amber-dunes",
-    title_da: "Ravklitter",
-    title_en: "Amber Dunes",
-    sub_da: "Skulpturelle sandklitter badet i varmt morgenlys",
-    sub_en: "Sculpted desert sand dunes in warm directional morning light",
-    moods: &[
-        WallpaperMood::Warm,
-        WallpaperMood::Minimal,
-        WallpaperMood::Light,
-    ],
-    recommended_theme: ThemeId::Laerk,
-    accent_hex: "#E3A14F",
-    estimated_luma: 0.58,
-}];
+pub const BUILTIN_SHADERS: &[BuiltinShaderSpec] = &[];
 
 pub const CURATED_PHOTOS: &[CuratedPhotoSpec] = &[
     CuratedPhotoSpec {

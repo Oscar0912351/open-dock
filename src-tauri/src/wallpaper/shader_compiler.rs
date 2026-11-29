@@ -28,8 +28,9 @@ use windows::{
 
 use crate::error::AppError;
 
+use super::catalog::find_shader;
+
 const COMMON_HLSL: &str = include_str!("shaders/common.hlsl");
-const SHADER_AMBER_DUNES: &str = include_str!("shaders/amber_dunes.hlsl");
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
@@ -38,13 +39,6 @@ pub struct SceneUniforms {
     pub time: f32,
     pub brightness: f32,
     pub accent: [f32; 4],
-}
-
-pub fn scene_hlsl_source(shader_id: &str) -> Option<&'static str> {
-    match shader_id {
-        "scene-amber-dunes" => Some(SHADER_AMBER_DUNES),
-        _ => None,
-    }
 }
 
 pub fn compile_hlsl(
@@ -110,9 +104,9 @@ pub fn compile_vertex_shader() -> Result<Vec<u8>, AppError> {
 }
 
 pub fn compile_scene_pixel_shader(shader_id: &str) -> Result<Vec<u8>, AppError> {
-    let body = scene_hlsl_source(shader_id)
+    let spec = find_shader(shader_id)
         .ok_or_else(|| AppError::Other(format!("Ukendt shader-scene: {shader_id}")))?;
-    let full = format!("{COMMON_HLSL}\n{body}");
+    let full = format!("{COMMON_HLSL}\n{}", spec.hlsl);
     let debug_name = format!("{shader_id}.hlsl\0");
     compile_hlsl(&full, b"PSMain\0", b"ps_5_0\0", debug_name.as_bytes())
 }
@@ -349,8 +343,6 @@ mod tests {
     fn all_builtin_shaders_compile_cleanly_to_dxbc() {
         let vs = compile_vertex_shader().expect("VSMain should compile");
         assert!(!vs.is_empty());
-        assert_eq!(BUILTIN_SHADERS.len(), 1);
-
         for spec in BUILTIN_SHADERS {
             let ps = compile_scene_pixel_shader(spec.id)
                 .unwrap_or_else(|e| panic!("Shader {} failed to compile: {e}", spec.id));

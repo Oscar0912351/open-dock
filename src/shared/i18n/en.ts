@@ -717,6 +717,8 @@ export const en: Messages = {
     empty: {
       customTitle: "No custom wallpapers yet",
       customBody: "Import your own images (PNG, JPG, WebP) or videos (MP4, WebM, MKV).",
+      animatedTitle: "No animated wallpapers yet",
+      animatedBody: "Import a video to use it as a live wallpaper.",
       filterTitle: "No wallpapers fit this filter",
       filterBody: "Try another filter.",
       resetFilters: "Reset filters",

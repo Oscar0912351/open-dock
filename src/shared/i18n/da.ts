@@ -712,6 +712,8 @@ export const da = {
     empty: {
       customTitle: "Ingen egne baggrunde endnu",
       customBody: "Importér dine egne billeder (PNG, JPG, WebP) eller videoer (MP4, WebM, MKV).",
+      animatedTitle: "Ingen animerede baggrunde endnu",
+      animatedBody: "Importér en video for at bruge den som levende baggrund.",
       filterTitle: "Ingen baggrunde passer til filteret",
       filterBody: "Prøv et andet filter.",
       resetFilters: "Nulstil filtre",

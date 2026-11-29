@@ -699,11 +699,23 @@ export function Wallpapers() {
             <div className="cc-empty-box" />
             <div className="cc-empty-box is-tall" />
           </div>
-          <h3>{t("wallpapers.empty.filterTitle")}</h3>
-          <p>{t("wallpapers.empty.filterBody")}</p>
-          <Button variant="secondary" onClick={() => setKindFilter("all")}>
-            {t("wallpapers.empty.resetFilters")}
-          </Button>
+          {kindFilter === "shader" ? (
+            <>
+              <h3>{t("wallpapers.empty.animatedTitle")}</h3>
+              <p>{t("wallpapers.empty.animatedBody")}</p>
+              <Button variant="secondary" disabled={importing} onClick={() => void handleImport()}>
+                {t(importing ? "wallpapers.importing" : "wallpapers.importBtn")}
+              </Button>
+            </>
+          ) : (
+            <>
+              <h3>{t("wallpapers.empty.filterTitle")}</h3>
+              <p>{t("wallpapers.empty.filterBody")}</p>
+              <Button variant="secondary" onClick={() => setKindFilter("all")}>
+                {t("wallpapers.empty.resetFilters")}
+              </Button>
+            </>
+          )}
         </div>
       ) : (
         <div className="cc-wp-grid">

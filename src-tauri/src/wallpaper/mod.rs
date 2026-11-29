@@ -669,7 +669,7 @@ mod tests {
         let mut wp = WallpaperConfig::default();
         wp.assignments.insert(
             "*".into(),
-            MonitorWallpaper::new("scene-amber-dunes".into(), WallpaperFit::Fill),
+            MonitorWallpaper::new("photo-obsidian-waves".into(), WallpaperFit::Fill),
         );
         wp.assignments.insert(
             r"\\.\DISPLAY2".into(),
@@ -680,7 +680,7 @@ mod tests {
             resolve_assignment_for_monitor(&wp, r"\\.\DISPLAY1")
                 .unwrap()
                 .wallpaper_id,
-            "scene-amber-dunes"
+            "photo-obsidian-waves"
         );
         assert_eq!(
             resolve_assignment_for_monitor(&wp, r"\\.\DISPLAY2")
