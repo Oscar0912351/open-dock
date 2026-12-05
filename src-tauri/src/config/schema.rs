@@ -132,6 +132,14 @@ pub struct General {
     pub control_theme: ControlTheme,
     pub autostart: bool,
     pub system_interval_ms: u32,
+    /// Læser agents-provideren de lokale agent-datakilder? Felt-niveau-default, så
+    /// eksisterende config.json uden nøglen fortsat kan indlæses.
+    #[serde(default = "default_agents_enabled")]
+    pub agents_enabled: bool,
+}
+
+fn default_agents_enabled() -> bool {
+    true
 }
 
 impl Default for General {
@@ -141,6 +149,7 @@ impl Default for General {
             control_theme: ControlTheme::Dark,
             autostart: true,
             system_interval_ms: 1000,
+            agents_enabled: true,
         }
     }
 }
@@ -152,6 +161,7 @@ pub struct GeneralPatch {
     pub control_theme: Option<ControlTheme>,
     pub autostart: Option<bool>,
     pub system_interval_ms: Option<u32>,
+    pub agents_enabled: Option<bool>,
 }
 
 impl General {
@@ -167,6 +177,9 @@ impl General {
         }
         if let Some(interval_ms) = patch.system_interval_ms {
             self.system_interval_ms = normalize_system_interval(interval_ms);
+        }
+        if let Some(agents_enabled) = patch.agents_enabled {
+            self.agents_enabled = agents_enabled;
         }
     }
 }

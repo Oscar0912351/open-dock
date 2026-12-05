@@ -561,6 +561,29 @@ mod tests {
     }
 
     #[test]
+    fn loads_config_without_agents_enabled_as_on() {
+        let dir = temp_config_dir("legacy_agents");
+        let json = r#"{
+          "version": 1,
+          "general": {
+            "language": "da",
+            "autostart": true,
+            "systemIntervalMs": 1000
+          },
+          "appearance": {},
+          "weather": { "locations": [] },
+          "widgets": [],
+          "onboarded": true
+        }"#;
+        fs::write(dir.join(CONFIG_FILE), json).unwrap();
+
+        let loaded = ConfigStore::load_from_dir(dir.clone(), None, None);
+        assert!(loaded.get().general.agents_enabled);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn loads_legacy_config_without_control_theme_as_dark() {
         let dir = temp_config_dir("legacy_theme");
         let legacy_json = r#"{

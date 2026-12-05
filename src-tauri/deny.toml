@@ -1,0 +1,44 @@
+# cargo-deny-konfiguration for Open Dock.
+# Køres som CI-gate: advisories (sikkerhed), licenses (compliance for en
+# distribueret binær), bans (duplikerede/konkurrerende crates) og sources
+# (kun crates.io — ingen ukendte registre eller git-afhængigheder).
+
+[graph]
+# Open Dock er Windows-only; transitive unix-crates (zbus, nix m.fl.) er
+# uinteressante for både advisories og licenser her.
+targets = ["x86_64-pc-windows-msvc"]
+
+[advisories]
+# Sårbarheder og unmaintained crates fejler bygningen. Yanked crates giver
+# kun advarsel — de virker stadig, men bør løftes ved lejlighed.
+yanked = "warn"
+
+[licenses]
+# Copyleft holdes ude; MPL-2.0 er fil-niveau copyleft og lovlig i en statisk
+# binær. LGPL forekommer kun som disjunktiv mulighed (MIT OR Apache-2.0 OR
+# LGPL-2.1-or-later), så den kan altid undgås — den er derfor ikke på listen.
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Zlib",
+    "ISC",
+    "Unicode-3.0",
+    "Unlicense",
+    "CC0-1.0",
+    "MPL-2.0",
+]
+
+[bans]
+# Flere versioner af samme crate er en advarsel, ikke en fejl — det er
+# uundgåeligt i et træ af tauris størrelse, men skal være synligt.
+multiple-versions = "warn"
+
+[sources]
+# Kun crates.io. Ingen git-dependencies eller private registre uden en
+# bevidst beslutning i DECISIONS.md.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

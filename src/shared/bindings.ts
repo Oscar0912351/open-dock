@@ -20,6 +20,7 @@ export const commands = {
 	appStats: (options?: InvokeOptions) => __TAURI_INVOKE<AppStats>("app_stats", undefined, options),
 	appOpenFolder: (kind: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("app_open_folder", { kind }, options),
 	appReset: (options?: InvokeOptions) => __TAURI_INVOKE<null>("app_reset", undefined, options),
+	appLogTail: (maxLines: number | null, options?: InvokeOptions) => __TAURI_INVOKE<LogFileTail[]>("app_log_tail", { maxLines }, options),
 	configGet: (options?: InvokeOptions) => __TAURI_INVOKE<Config_Serialize>("config_get", undefined, options),
 	configTakeRestoreNotice: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("config_take_restore_notice", undefined, options),
 	appearanceGet: (options?: InvokeOptions) => __TAURI_INVOKE<Appearance_Serialize>("appearance_get", undefined, options),
@@ -101,6 +102,7 @@ export const commands = {
 	wallpaperWindowsQualityGet: (options?: InvokeOptions) => __TAURI_INVOKE<WindowsQualityStatus_Serialize>("wallpaper_windows_quality_get", undefined, options),
 	wallpaperWindowsQualitySet: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<WindowsQualityStatus_Serialize>("wallpaper_windows_quality_set", { enabled }, options),
 	agentFocus: (agent: string, pid: number | null, project: string | null, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("agent_focus", { agent, pid, project }, options),
+	agentsSources: (options?: InvokeOptions) => __TAURI_INVOKE<AgentSource[]>("agents_sources", undefined, options),
 	discordRpcStatus: (options?: InvokeOptions) => __TAURI_INVOKE<DiscordRpcStatus_Serialize>("discord_rpc_status", undefined, options),
 	discordRpcConnect: (clientId: string, clientSecret: string, redirectUri: string | null, options?: InvokeOptions) => __TAURI_INVOKE<DiscordRpcStatus_Serialize>("discord_rpc_connect", { clientId, clientSecret, redirectUri }, options),
 	discordRpcConnectCentral: (options?: InvokeOptions) => __TAURI_INVOKE<DiscordRpcStatus_Serialize>("discord_rpc_connect_central", undefined, options),
@@ -195,6 +197,18 @@ export type AgentSession_Serialize = {
 	pid: number | null,
 	/**  Om agentens proces kører lige nu. */
 	processRunning: boolean,
+};
+
+/**
+ *  Én lokal sti som agents-provideren læser, så brugeren kan se præcis hvad der
+ *  scannes — og at intet sendes videre.
+ */
+export type AgentSource = {
+	id: string,
+	label: string,
+	path: string,
+	exists: boolean,
+	isDir: boolean,
 };
 
 export type AgentStatus = 
@@ -618,6 +632,7 @@ export type GeneralPatch_Deserialize = {
 	controlTheme?: ControlTheme | null,
 	autostart?: boolean | null,
 	systemIntervalMs?: number | null,
+	agentsEnabled?: boolean | null,
 };
 
 export type GeneralPatch_Serialize = {
@@ -625,6 +640,7 @@ export type GeneralPatch_Serialize = {
 	controlTheme: ControlTheme | null,
 	autostart: boolean | null,
 	systemIntervalMs: number | null,
+	agentsEnabled: boolean | null,
 };
 
 export type General_Deserialize = {
@@ -632,6 +648,11 @@ export type General_Deserialize = {
 	controlTheme?: ControlTheme,
 	autostart: boolean,
 	systemIntervalMs: number,
+	/**
+	 *  Læser agents-provideren de lokale agent-datakilder? Felt-niveau-default, så
+	 *  eksisterende config.json uden nøglen fortsat kan indlæses.
+	 */
+	agentsEnabled?: boolean,
 };
 
 export type General_Serialize = {
@@ -639,6 +660,11 @@ export type General_Serialize = {
 	controlTheme: ControlTheme,
 	autostart: boolean,
 	systemIntervalMs: number,
+	/**
+	 *  Læser agents-provideren de lokale agent-datakilder? Felt-niveau-default, så
+	 *  eksisterende config.json uden nøglen fortsat kan indlæses.
+	 */
+	agentsEnabled: boolean,
 };
 
 export type GeoResult = GeoResult_Serialize;
@@ -715,6 +741,16 @@ export type Location_Serialize = {
 	lat: number,
 	lon: number,
 	tz: string,
+};
+
+export type LogFileTail = {
+	name: string,
+	path: string,
+	exists: boolean,
+	sizeBytes: number,
+	lines: string[],
+	/**  Filen er større end det læste udsnit, eller linjegrænsen er nået. */
+	truncated: boolean,
 };
 
 export type MediaAction = { type: "playPause" } | { type: "next" } | { type: "previous" } | { type: "seek"; ms: number } | { type: "shuffle" } | { type: "repeat" };

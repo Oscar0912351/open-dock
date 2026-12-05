@@ -27,7 +27,7 @@ use crate::util::unix_now_ms;
 
 pub use process::focus_agent_window;
 use process::ProcessIndex;
-use sources::{scan_all_sessions, AgentPaths, SourceCache};
+pub use sources::{scan_all_sessions, AgentPaths, SourceCache};
 
 const ACTIVE_POLL_INTERVAL: Duration = Duration::from_secs(2);
 const IDLE_POLL_INTERVAL: Duration = Duration::from_secs(5);
@@ -256,8 +256,19 @@ fn run_agents_thread(
             break;
         }
         let now = unix_now_ms();
-        let procs = ProcessIndex::scan_tracked();
-        let mut sessions = scan_all_sessions(&paths, &procs, now, Some(&mut cache));
+        // Master-switchen læses hvert loop, så en ændring i Indstillinger slår
+        // igennem uden genstart. Når den er slået fra, røres hverken
+        // proceslisten eller agent-datakilderne.
+        let enabled = app
+            .try_state::<crate::state::AppState>()
+            .map(|state| state.config.read_with(|cfg| cfg.general.agents_enabled))
+            .unwrap_or(true);
+        let mut sessions = if enabled {
+            let procs = ProcessIndex::scan_tracked();
+            scan_all_sessions(&paths, &procs, now, Some(&mut cache))
+        } else {
+            Vec::new()
+        };
         order_memory.apply(&mut sessions, now);
         let any_active = sessions
             .iter()

@@ -1,3 +1,76 @@
+/* Settings agent-kilder */
+.cc-agent-note {
+  margin: 0;
+  padding: 10px 16px;
+  color: var(--c-ink-3);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.cc-agent-sources {
+  border-top: 1px solid var(--c-line);
+}
+
+.cc-agent-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 16px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cc-agent-list li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--c-line);
+  border-radius: 8px;
+}
+
+.cc-agent-label {
+  grid-column: 1;
+  color: var(--c-ink-1);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.cc-agent-state {
+  grid-column: 2;
+  grid-row: 1;
+  color: var(--c-ink-3);
+  font-size: 11px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cc-agent-path {
+  grid-column: 1 / -1;
+  color: var(--c-ink-3);
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  word-break: break-all;
+  user-select: text;
+}
+
+.cc-agent-list li.is-missing .cc-agent-state {
+  color: var(--c-warn);
+}
+
+.cc-agent-list li.is-missing .cc-agent-path {
+  color: var(--c-ink-4);
+}
+
+/* Settings fejllog */
+.cc-log-help {
+  margin: 0;
+  padding: 14px 16px 0;
+  color: var(--c-ink-3);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 /* Settings CPU sensor service */
 .cc-sensor-state {
   display: inline-flex;

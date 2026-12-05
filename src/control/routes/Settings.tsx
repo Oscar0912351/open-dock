@@ -1,6 +1,7 @@
 import { Desktop, Moon, PushPin, Sun } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { ControlTheme } from "../../shared/bindings";
+import type { AgentSource } from "../../shared/bindings";
 import type { CpuSensorStatus } from "../../shared/bindings";
 import type { DiscordRpcStatus } from "../../shared/bindings";
 import type { Language } from "../../shared/bindings";
@@ -17,6 +18,7 @@ import { Button } from "../components/Button";
 import { Card, SettingRow } from "../components/Card";
 import { ConfirmDialog } from "../components/Drawer";
 import { Input } from "../components/Input";
+import { LogViewer } from "../components/LogViewer";
 import { Segmented } from "../components/Segmented";
 import { Select } from "../components/Select";
 import { Switch } from "../components/Switch";
@@ -67,6 +69,9 @@ export function Settings() {
   const [updateDl, setUpdateDl] = useState<UpdateProgress | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
 
+  const [agentSources, setAgentSources] = useState<AgentSource[] | null>(null);
+  const [agentSourcesError, setAgentSourcesError] = useState<string | null>(null);
+
   useTauriEvent(on.discordRpcStatus, (st) => {
     setDiscordStatus(st);
     if (st.connected || st.lastError === null) {
@@ -105,6 +110,15 @@ export function Settings() {
         if (!cancelled) setUpdateInfo(status);
       })
       .catch((reason: unknown) => reportFailure("update_status", reason));
+
+    void ipc
+      .agentsSources()
+      .then((sources) => {
+        if (!cancelled) setAgentSources(sources);
+      })
+      .catch((reason: unknown) => {
+        if (!cancelled) setAgentSourcesError(errorMessage(reason));
+      });
 
     return () => {
       cancelled = true;
@@ -729,6 +743,51 @@ export function Settings() {
         </Card>
       </section>
 
+      {/* Agent-kilder */}
+      <section className="cc-section">
+        <span className="cc-section-label">{t("agents.sourcesTitle")}</span>
+        <Card compact>
+          <SettingRow title={t("agents.enabled")} help={t("agents.enabledHelp")}>
+            <Switch
+              checked={general.agentsEnabled}
+              ariaLabel={t("agents.enabled")}
+              onChange={(agentsEnabled) =>
+                runIpc(ipc.generalPatch({ agentsEnabled }), "general_patch")
+              }
+            />
+          </SettingRow>
+          {agentSourcesError && (
+            <div className="cc-sensor-error" role="alert">
+              {agentSourcesError}
+            </div>
+          )}
+          {agentSources === null && !agentSourcesError && (
+            <p className="cc-agent-note">{t("agents.loading")}</p>
+          )}
+          {agentSources !== null && (
+            <div className="cc-agent-sources">
+              <p className="cc-agent-note">{t("agents.sourcesHelp")}</p>
+              <ul className="cc-agent-list">
+                {agentSources.map((source) => (
+                  <li key={source.id} className={source.exists ? "" : "is-missing"}>
+                    <span className="cc-agent-label">{source.label}</span>
+                    <span className="cc-agent-path">{source.path}</span>
+                    <span className="cc-agent-state">
+                      {source.exists
+                        ? source.isDir
+                          ? t("agents.dir")
+                          : t("agents.file")
+                        : t("agents.missing")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="cc-agent-note">{t("agents.processNote")}</p>
+            </div>
+          )}
+        </Card>
+      </section>
+
       {/* Om */}
       <section className="cc-section">
         <span className="cc-section-label">{t("settings.about")}</span>
@@ -792,6 +851,15 @@ export function Settings() {
               {updateError}
             </div>
           )}
+        </Card>
+      </section>
+
+      {/* Fejllog */}
+      <section className="cc-section">
+        <span className="cc-section-label">{t("logs.title")}</span>
+        <Card>
+          <p className="cc-log-help">{t("logs.help")}</p>
+          <LogViewer />
         </Card>
       </section>
 

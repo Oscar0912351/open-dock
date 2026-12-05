@@ -6,6 +6,7 @@ import { t } from "../../shared/i18n";
 import { ipc } from "../../shared/ipc";
 import { fireIpc } from "../../shared/logging";
 import { Button } from "./Button";
+import { LogViewer } from "./LogViewer";
 import "./controlCrash.css";
 
 function statusText(phase: string, message: string | null): string | null {
@@ -33,6 +34,7 @@ export function ControlCrash({ info }: { info: CrashInfo }) {
   const [version, setVersion] = useState("—");
   const [copied, setCopied] = useState(false);
   const [started, setStarted] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -104,6 +106,13 @@ export function ControlCrash({ info }: { info: CrashInfo }) {
         </p>
       )}
       <pre className="control-crash-details">{details}</pre>
+      <details
+        className="control-crash-log"
+        onToggle={(event) => setLogOpen(event.currentTarget.open)}
+      >
+        <summary>{t("crash.showLog")}</summary>
+        {logOpen && <LogViewer maxLines={200} />}
+      </details>
     </div>
   );
 }

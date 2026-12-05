@@ -24,7 +24,7 @@ npm run dev:tauri
 Run the full suite before opening a pull request:
 
 ```powershell
-# Regenerate TypeScript bindings from Rust (ts-rs) when modifying IPC structs/enums
+# Regenerate TypeScript bindings from Rust (tauri-specta) when modifying IPC structs/enums
 npm run bindings
 
 # Frontend checks
@@ -33,8 +33,10 @@ npm run lint
 npm test
 
 # Rust checks & unit tests
+cargo fmt --manifest-path src-tauri/Cargo.toml --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml
-cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
+cargo deny check --manifest-path src-tauri/Cargo.toml
 ```
 
 ## Architectural Rules
@@ -42,7 +44,7 @@ cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
 1. **Rust owns state:** Runtime config (`config.json`), provider subscriptions, window layering, and wallpaper surfaces are owned in Rust (`src-tauri/src/`). Avoid duplicating authoritative state in frontend `localStorage`.
 2. **Push-based IPC — zero polling:** Providers subscribe/unsubscribe via `providers::scheduler::Scheduler` and emit Tauri events only on change or hardware cadence. Do not add idle `requestAnimationFrame` loops in React widgets.
 3. **Never fabricate metrics:** If a hardware sensor (CPU package temperature, NVIDIA NVML, etc.) or media field is unavailable on the host machine, report `None`/`null` from Rust and render `—` or omit the field cleanly in the UI.
-4. **Type-safe IPC:** Annotate shared Rust payload types with `#[derive(TS)]` and regenerate `src/shared/bindings/` with `npm run bindings` rather than hand-writing duplicate TypeScript interfaces.
+4. **Type-safe IPC:** Annotate shared Rust payload types with `specta::Type` and commands with `#[specta::specta]`, and regenerate `src/shared/bindings.ts` with `npm run bindings` rather than hand-writing duplicate TypeScript interfaces.
 5. **Win32 subclassing safety:** Maintain proper `SetWindowSubclass` / `RemoveWindowSubclass` cleanup on `WM_NCDESTROY`, preserve `HWND` lifetime guarantees, and avoid blocking the UI message loop.
 6. **Zero runtime panics:** Avoid `.unwrap()` / `.expect()` in Rust runtime paths (return `Result<_, AppError>` and log with context).
 

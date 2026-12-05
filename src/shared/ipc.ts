@@ -31,6 +31,7 @@ export const ipc = {
   providerUnsubscribe: (kind: Parameters<typeof commands.providerUnsubscribe>[0], key: string | null = null) =>
     commands.providerUnsubscribe(kind, key),
   appOpenControl: (route: string | null = null) => commands.appOpenControl(route),
+  appLogTail: (maxLines: number | null = null) => commands.appLogTail(maxLines),
   widgetAdd: (kind: WidgetKind, size: WidgetSize, monitor: string | null = null) =>
     commands.widgetAdd(kind, size, monitor),
   widgetRestore: (instance: Parameters<typeof commands.widgetRestore>[0] = null) =>

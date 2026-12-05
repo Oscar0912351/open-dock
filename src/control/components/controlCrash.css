@@ -6,6 +6,7 @@
   padding: 32px;
   text-align: center;
   color: var(--ink-1);
+  overflow: auto;
 }
 .control-crash-title {
   font-size: 20px;
@@ -41,4 +42,16 @@
   word-break: break-word;
   user-select: text;
   margin: 0;
+}
+.control-crash-log {
+  width: min(760px, 100%);
+  text-align: left;
+}
+.control-crash-log > summary {
+  cursor: pointer;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.control-crash-log > .log-viewer {
+  margin-top: 12px;
 }

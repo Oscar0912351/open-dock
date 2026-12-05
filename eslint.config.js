@@ -3,7 +3,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 
 export default tseslint.config(
   {
-    ignores: ["dist", "src-tauri/target", "src/shared/bindings", "src/shared/bindings.ts", "design", "plan", "landing"],
+    ignores: ["dist", "src-tauri/target", "src/shared/bindings", "src/shared/bindings.ts", "design", "plan", "landing", "coverage"],
   },
   {
     files: ["**/*.{ts,tsx}"],

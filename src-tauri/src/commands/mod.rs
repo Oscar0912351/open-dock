@@ -3,6 +3,7 @@ pub mod app;
 pub mod config;
 pub mod discord;
 pub mod edit;
+pub mod logs;
 pub mod media;
 pub mod note;
 pub mod system;

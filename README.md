@@ -23,7 +23,7 @@ Built with **Rust**, **Tauri v2**, **Win32 Subclassing**, and **Direct3D 11 + Di
 
 Most desktop widget tools rely on polling loops, heavy Electron processes, or WebView wallpaper windows that spin the GPU at desktop refresh rate. **Open Dock** takes a systems-first Windows approach:
 
-- **~7.5 MB native release executable** (`6.45 MB` prior to the D3D11 wallpaper subsystem; `7.89 MB` / `7.53 MiB` measured with the full engine included) with no bundled Node runtime.
+- **~17 MB native release executable** (`17.59 MB` / `16.78 MiB` measured December 2026 with the full D3D11 wallpaper engine included) with no bundled Node runtime.
 - **Push-based IPC — zero polling loops:** Providers are reference-counted per active widget window (`src-tauri/src/providers/scheduler.rs`) and emit Tauri events on OS changes or hardware cadence. Widgets animate in CSS without idle `requestAnimationFrame` loops.
 - **Direct Win32 desktop integration:** Widgets anchor underneath normal application windows on the desktop layer (`HWND_BOTTOM`), never steal focus (`MA_NOACTIVATE`), survive Explorer restarts (`TaskbarCreated`), and respond properly to `Win+D` Show Desktop.
 - **No accounts, no home-grown telemetry:** Open Dock itself collects nothing — no analytics pipeline, no crash uploader, no server run by the authors. Features do talk to third-party services when the feature requires it, always through Rust: weather forecasts (MET Norway / Open-Meteo), curated wallpaper downloads (Unsplash), update checks (GitHub Releases), Discord Rich Presence and avatars (discord.com / cdn.discordapp.com, optionally via ossidev.dk), and song-duration lookup for browser media that doesn't report it (youtube.com). Nothing is sent anywhere else. Audio for the visualizers (media equalizer and Discord speaking bars) is analysed locally in memory only — never stored, never sent anywhere.
@@ -54,8 +54,8 @@ flowchart LR
     end
 
     subgraph Frontend ["React 19 + TypeScript (src/)"]
-        TS --> WG["Pure Widget Views\nClock · Player · System · Weather · Note · Discord · Clusters"]
-        TS --> CC["Control Center\nGallery · Desktop · Wallpapers · Themes · Settings"]
+        TS --> WG["Pure Widget Views\nClock · Player · System · Weather · Note · Discord · Timer · Agents · Clusters"]
+        TS --> CC["Control Center\nGallery · Desktop · Wallpapers · Settings"]
     end
 ```
 
@@ -101,9 +101,9 @@ All system, media, voice, and weather feeds flow through [`src-tauri/src/provide
 
 ## Widgets & Features
 
-- **Freeform Widgets:** `Clock`, `Player` (GSMTC with multi-source chips), `System` (CPU/RAM/GPU/VRAM/Net/Disk + 60-point sparkline), `Weather` (hourly/7-day curve), `Note` (checklists/notes), and `Discord` (voice activity).
+- **Freeform Widgets:** `Clock`, `Player` (GSMTC with multi-source chips), `System` (CPU/RAM/GPU/VRAM/Net/Disk + 60-point sparkline), `Weather` (hourly/7-day curve), `Note` (checklists/notes), `Discord` (voice activity), `Timer` (multiple concurrent timers with notifications), and `Agents` (local activity of AI coding agents such as Devin, Claude Code, and Codex — read on-device only, see Settings for the exact paths and the master switch).
 - **Adaptive Clusters (`All-in-One Box`, `Mini Trio`, `Capsule Bar`, Custom):** Compact multi-module docks (`232` / `264` / `288u`) that dynamically expand on active playback, system load, or click using synchronized two-phase Win32 window sizing.
-- **Themes & Control Center:** **Aurora** (frosted light glass), **Lærk** (warm ceramic stone glass), and **Grafit** (smoked obsidian + `#7FE3C1` mint), configured in a Dark/Light Control Center (`Gallery`, `Desktop`, `Wallpapers`, `Themes`, `Settings`) with dot-grid drag snapping (~120 Hz Rust drag loop).
+- **Themes & Control Center:** **Aurora** (frosted light glass), **Lærk** (warm ceramic stone glass), and **Grafit** (smoked obsidian + `#7FE3C1` mint), configured in a Dark/Light Control Center (`Gallery`, `Desktop`, `Wallpapers`, `Settings` — themes live under `Desktop`) with dot-grid drag snapping (~120 Hz Rust drag loop).
 
 <p align="center">
   <img src="docs/assets/control-center-gallery.jpg" alt="Control Center gallery with live widget cluster previews" width="48%" />
@@ -140,9 +140,11 @@ npx tsc --noEmit
 npm run lint
 npm test
 
-# Rust unit tests & Clippy
+# Rust format, unit tests, Clippy & dependency audit
+cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo test --manifest-path src-tauri/Cargo.toml
-cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo deny check --manifest-path src-tauri/Cargo.toml
 ```
 
 ---
@@ -156,13 +158,14 @@ cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
 | Edit mode | Drag / Hold `Alt` | Move widget (hold `Alt` to bypass snap guides) |
 | Edit mode | Arrow keys / `Shift`+Arrow | Nudge widget position (`1 px` / `8 px`) |
 | Edit mode | `Delete` / `Escape` | Remove selected widget / Exit edit mode |
-| Control Center | `Ctrl+1` .. `Ctrl+5` | Switch between Gallery, Desktop, Wallpapers, Themes, Settings |
+| Control Center | `Ctrl+1` .. `Ctrl+4` | Switch between Gallery, Desktop, Wallpapers, Settings |
+| Control Center | `Ctrl+N` | Go to Gallery (add widgets) |
 
 ---
 
 ## Roadmap & Contributions
 
-See [ROADMAP.md](ROADMAP.md) for upcoming work, including **agent/developer status feeds** (Devin / CI / PR event streams integrated into adaptive clusters) and ongoing Win32 subclassing hardening across multi-GPU, virtual-desktop, and third-party shell configurations.
+See [ROADMAP.md](ROADMAP.md) for upcoming work, including ongoing Win32 subclassing hardening across multi-GPU, virtual-desktop, and third-party shell configurations.
 
 Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 

@@ -148,9 +148,7 @@ pub fn show_widget_context_menu(app: &AppHandle, id: &str) -> Result<(), AppErro
         let devtools_separator = PredefinedMenuItem::separator(app)?;
         let devtools_item =
             MenuItemBuilder::with_id(format!("ctx:{uuid}:devtools"), copy.devtools).build(app)?;
-        menu_builder = menu_builder
-            .item(&devtools_separator)
-            .item(&devtools_item);
+        menu_builder = menu_builder.item(&devtools_separator).item(&devtools_item);
     }
 
     let menu = menu_builder.build()?;
