@@ -27,6 +27,7 @@ struct MenuCopy {
     top: &'static str,
     settings: &'static str,
     remove: &'static str,
+    #[cfg(debug_assertions)]
     devtools: &'static str,
 }
 
@@ -43,6 +44,7 @@ fn copy_for(lang: Language) -> MenuCopy {
             top: "Altid øverst",
             settings: "Indstillinger…",
             remove: "Fjern widget",
+            #[cfg(debug_assertions)]
             devtools: "Åbn DevTools",
         },
         Language::En => MenuCopy {
@@ -56,6 +58,7 @@ fn copy_for(lang: Language) -> MenuCopy {
             top: "Always on top",
             settings: "Widget settings…",
             remove: "Remove widget",
+            #[cfg(debug_assertions)]
             devtools: "Open DevTools",
         },
     }
@@ -126,20 +129,31 @@ pub fn show_widget_context_menu(app: &AppHandle, id: &str) -> Result<(), AppErro
     let separator = PredefinedMenuItem::separator(app)?;
     let remove_item =
         MenuItemBuilder::with_id(format!("ctx:{uuid}:remove"), copy.remove).build(app)?;
-    let devtools_separator = PredefinedMenuItem::separator(app)?;
-    let devtools_item =
-        MenuItemBuilder::with_id(format!("ctx:{uuid}:devtools"), copy.devtools).build(app)?;
 
-    let menu = MenuBuilder::new(app)
+    // `mut` bruges kun i debug, hvor DevTools-punktet tilføjes nedenunder.
+    #[allow(unused_mut)]
+    let mut menu_builder = MenuBuilder::new(app)
         .item(&edit_item)
         .item(&size_menu)
         .item(&layer_menu)
         .item(&settings_item)
         .item(&separator)
-        .item(&remove_item)
-        .item(&devtools_separator)
-        .item(&devtools_item)
-        .build()?;
+        .item(&remove_item);
+
+    // DevTools findes kun i debug-builds: uden `tauri/devtools`-featuren er
+    // `open_devtools()` ikke tilgængelig i release, og menupunktet skal derfor
+    // slet ikke bygges.
+    #[cfg(debug_assertions)]
+    {
+        let devtools_separator = PredefinedMenuItem::separator(app)?;
+        let devtools_item =
+            MenuItemBuilder::with_id(format!("ctx:{uuid}:devtools"), copy.devtools).build(app)?;
+        menu_builder = menu_builder
+            .item(&devtools_separator)
+            .item(&devtools_item);
+    }
+
+    let menu = menu_builder.build()?;
 
     window.popup_menu(&menu)?;
     Ok(())
@@ -243,6 +257,7 @@ pub fn handle_event(app: &AppHandle, menu_id: &str) {
                 log::warn!("Menu-fjern fejlede for {uuid}: {error:?}");
             }
         }
+        #[cfg(debug_assertions)]
         "devtools" => {
             if let Some(window) = app.get_webview_window(&format!("w-{uuid}")) {
                 window.open_devtools();

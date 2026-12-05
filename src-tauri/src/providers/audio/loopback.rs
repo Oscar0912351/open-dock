@@ -424,8 +424,7 @@ mod tests {
     #[test]
     #[ignore]
     fn loopback_bisect_stages_silent() {
-        let com =
-            crate::util::ComGuard::init(windows::Win32::System::Com::COINIT_MULTITHREADED);
+        let com = crate::util::ComGuard::init(windows::Win32::System::Com::COINIT_MULTITHREADED);
         assert!(com.is_ok(), "MTA COM-init fejlede");
         let stage: u32 = std::env::var("LOOPBACK_BISECT_STAGE")
             .ok()
@@ -453,8 +452,7 @@ mod tests {
     fn loopback_activation_stress_silent() {
         use super::*;
 
-        let com =
-            crate::util::ComGuard::init(windows::Win32::System::Com::COINIT_MULTITHREADED);
+        let com = crate::util::ComGuard::init(windows::Win32::System::Com::COINIT_MULTITHREADED);
         assert!(com.is_ok(), "MTA COM-init fejlede");
 
         let pid = std::process::id();
@@ -490,12 +488,10 @@ mod tests {
         use super::*;
         use std::time::Instant;
 
-        let com =
-            crate::util::ComGuard::init(windows::Win32::System::Com::COINIT_MULTITHREADED);
+        let com = crate::util::ComGuard::init(windows::Win32::System::Com::COINIT_MULTITHREADED);
         assert!(com.is_ok(), "MTA COM-init fejlede");
 
-        let mut sessions =
-            crate::providers::audio::session::AudioSessions::default();
+        let mut sessions = crate::providers::audio::session::AudioSessions::default();
         let entries = sessions.scan(windows::Win32::Media::Audio::eRender);
         let Some(entry) = entries.iter().find(|e| e.active).or(entries.first()) else {
             eprintln!("ingen eksisterende audio-sessioner — springer over");
@@ -522,10 +518,7 @@ mod tests {
                 if now >= next_tick {
                     break;
                 }
-                let wait_ms = next_tick
-                    .saturating_duration_since(now)
-                    .as_millis()
-                    .max(1) as u32;
+                let wait_ms = next_tick.saturating_duration_since(now).as_millis().max(1) as u32;
                 loopback.wait(wait_ms);
                 if let Err(err) = loopback.read_mono(&mut pcm_buf) {
                     panic!("read_mono fejlede: {err}");

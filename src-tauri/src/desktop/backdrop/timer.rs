@@ -91,6 +91,9 @@ mod tests {
         }
         let avg = total / 20;
         eprintln!("precise timer 3ms x20: avg {avg:?}, max {max:?}");
-        assert!(avg < Duration::from_millis(6), "avg skal være præcis: {avg:?}");
+        assert!(
+            avg < Duration::from_millis(6),
+            "avg skal være præcis: {avg:?}"
+        );
     }
 }

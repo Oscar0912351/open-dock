@@ -456,11 +456,8 @@ async fn download_image_atomic(
         ));
     }
     let mut resp = resp;
-    let mut bytes = Vec::with_capacity(
-        resp.content_length()
-            .unwrap_or(0)
-            .min(8 * 1024 * 1024) as usize,
-    );
+    let mut bytes =
+        Vec::with_capacity(resp.content_length().unwrap_or(0).min(8 * 1024 * 1024) as usize);
     while let Some(chunk) = resp.chunk().await.map_err(AppError::Network)? {
         if (bytes.len() as u64).saturating_add(chunk.len() as u64) > MAX_IMPORT_IMAGE_BYTES {
             return Err(AppError::Other(

@@ -544,9 +544,13 @@ impl DiscordProvider {
             RpcAuthMode::OwnApp { client_secret } => {
                 (false, true, client_secret, None, "(egen app")
             }
-            RpcAuthMode::Central { proxy_url } => {
-                (true, false, String::new(), Some(proxy_url), "via OSSI Central (")
-            }
+            RpcAuthMode::Central { proxy_url } => (
+                true,
+                false,
+                String::new(),
+                Some(proxy_url),
+                "via OSSI Central (",
+            ),
         };
 
         let creds = DiscordRpcCredentials {

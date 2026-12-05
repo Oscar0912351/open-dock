@@ -249,10 +249,7 @@ fn validate_download_url(raw: &str) -> Result<(), AppError> {
             "Opdateringer må kun hentes over HTTPS".into(),
         ));
     }
-    let host = parsed
-        .host_str()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
+    let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
     let allowed = host == "github.com"
         || host.ends_with(".github.com")
         || host == "githubusercontent.com"
@@ -301,9 +298,8 @@ async fn download_installer(
     }
 
     let update_dir = staged_installer_dir();
-    fs::create_dir_all(&update_dir).map_err(|err| {
-        AppError::Other(format!("Kunne ikke oprette opdateringsmappe: {err}"))
-    })?;
+    fs::create_dir_all(&update_dir)
+        .map_err(|err| AppError::Other(format!("Kunne ikke oprette opdateringsmappe: {err}")))?;
     let path = update_dir.join(format!("open-dock-update-{}.exe", manifest.build_id));
     // En tidligere session kan have hentet samme build — genbrug hvis den
     // stadig verificerer (hash + signatur) mod manifestet.

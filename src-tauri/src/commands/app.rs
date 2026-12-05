@@ -50,14 +50,19 @@ pub fn app_open_control(app: AppHandle, route: Option<String>) -> Result<(), App
 #[tauri::command]
 #[specta::specta]
 pub fn app_toggle_devtools(window: tauri::WebviewWindow) {
-    if !cfg!(debug_assertions) {
-        return;
+    // DevTools er kun tilgængelige i debug-builds (se Cargo.toml: `tauri` bygges
+    // uden `devtools`-featuren). Kommandoen bliver stående i IPC-kontrakten, så
+    // bindings og genvej ikke ændrer sig, men den er en no-op i release.
+    #[cfg(debug_assertions)]
+    {
+        if window.is_devtools_open() {
+            window.close_devtools();
+        } else {
+            window.open_devtools();
+        }
     }
-    if window.is_devtools_open() {
-        window.close_devtools();
-    } else {
-        window.open_devtools();
-    }
+    #[cfg(not(debug_assertions))]
+    let _ = window;
 }
 
 #[tauri::command]
@@ -108,11 +113,7 @@ pub fn set_widgets_visible(app: &AppHandle, visible: bool) -> Result<(), AppErro
 
 #[tauri::command]
 #[specta::specta]
-pub fn app_set_paused(
-    window: tauri::Window,
-    app: AppHandle,
-    paused: bool,
-) -> Result<(), AppError> {
+pub fn app_set_paused(window: tauri::Window, app: AppHandle, paused: bool) -> Result<(), AppError> {
     crate::commands::ensure_control_window(&window)?;
     set_manual_paused(&app, paused);
     Ok(())

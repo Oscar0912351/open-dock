@@ -1428,7 +1428,8 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
                             return None;
                         }
                         let sc = t.swap_chain.as_ref()?;
-                        let min_interval = target_min_interval(t.rect_changed_at, t.game_overlay, now);
+                        let min_interval =
+                            target_min_interval(t.rect_changed_at, t.game_overlay, now);
                         if redraw_wait_ms(
                             t.first_drawn,
                             t.last_redraw_at,

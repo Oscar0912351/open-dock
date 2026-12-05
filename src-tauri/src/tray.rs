@@ -163,7 +163,10 @@ pub fn handle_menu_event(app: &AppHandle, menu_id: &str) {
         "tray:update:check" => {
             let handle = app.clone();
             tauri::async_runtime::spawn(async move {
-                let lang = handle.state::<AppState>().config.read_with(|c| c.general.language);
+                let lang = handle
+                    .state::<AppState>()
+                    .config
+                    .read_with(|c| c.general.language);
                 match crate::update::check_and_stage(&handle).await {
                     Ok(status) => notify_update_outcome(&handle, lang, &status),
                     Err(err) => {
@@ -181,7 +184,10 @@ pub fn handle_menu_event(app: &AppHandle, menu_id: &str) {
         "tray:update:install" => {
             let handle = app.clone();
             tauri::async_runtime::spawn(async move {
-                let lang = handle.state::<AppState>().config.read_with(|c| c.general.language);
+                let lang = handle
+                    .state::<AppState>()
+                    .config
+                    .read_with(|c| c.general.language);
                 if let Err(err) = crate::update::install(&handle).await {
                     log::warn!(target: "tray", "Install af opdatering fra tray fejlede: {err:?}");
                     let body = match lang {
@@ -234,7 +240,12 @@ fn ensure_widgets_visible(app: &AppHandle) {
 /// siger "Søg efter opdatering" eller "Installer opdatering og genstart".
 pub(crate) fn update_ready_for_tray(app: &AppHandle) -> bool {
     app.try_state::<crate::update::UpdateTracker>()
-        .map(|tracker| update_ready_from_state(tracker.staged.lock().is_some(), tracker.last.lock().as_ref().map(|s| s.state)))
+        .map(|tracker| {
+            update_ready_from_state(
+                tracker.staged.lock().is_some(),
+                tracker.last.lock().as_ref().map(|s| s.state),
+            )
+        })
         .unwrap_or(false)
 }
 
@@ -247,7 +258,13 @@ fn update_ready_from_state(
 
 fn notify(app: &AppHandle, body: &str) {
     use tauri_plugin_notification::NotificationExt;
-    if let Err(err) = app.notification().builder().title("Open Dock").body(body).show() {
+    if let Err(err) = app
+        .notification()
+        .builder()
+        .title("Open Dock")
+        .body(body)
+        .show()
+    {
         log::warn!(target: "tray", "Kunne ikke vise notifikation: {err}");
     }
 }
@@ -265,12 +282,13 @@ fn notify_update_outcome(app: &AppHandle, lang: Language, status: &crate::update
             Language::Da => "Opdateringer virker kun i den installerede app.".to_string(),
             Language::En => "Updates only work in the installed app.".to_string(),
         },
-        crate::update::UpdateCheckState::Available | crate::update::UpdateCheckState::Downloading => {
-            match lang {
-                Language::Da => "Opdateringen hentes — du får besked når den er klar.".to_string(),
-                Language::En => "The update is downloading — you will be notified when it is ready.".to_string(),
+        crate::update::UpdateCheckState::Available
+        | crate::update::UpdateCheckState::Downloading => match lang {
+            Language::Da => "Opdateringen hentes — du får besked når den er klar.".to_string(),
+            Language::En => {
+                "The update is downloading — you will be notified when it is ready.".to_string()
             }
-        }
+        },
         crate::update::UpdateCheckState::Failed => match lang {
             Language::Da => "Opdateringen kunne ikke hentes. Prøv igen senere.".to_string(),
             Language::En => "The update could not be downloaded. Try again later.".to_string(),
@@ -524,9 +542,18 @@ mod tests {
     fn update_item_variant_follows_staged_state() {
         use crate::update::UpdateCheckState;
         assert!(update_ready_from_state(true, None));
-        assert!(update_ready_from_state(false, Some(UpdateCheckState::Ready)));
-        assert!(!update_ready_from_state(false, Some(UpdateCheckState::UpToDate)));
-        assert!(!update_ready_from_state(false, Some(UpdateCheckState::Downloading)));
+        assert!(update_ready_from_state(
+            false,
+            Some(UpdateCheckState::Ready)
+        ));
+        assert!(!update_ready_from_state(
+            false,
+            Some(UpdateCheckState::UpToDate)
+        ));
+        assert!(!update_ready_from_state(
+            false,
+            Some(UpdateCheckState::Downloading)
+        ));
         assert!(!update_ready_from_state(false, None));
     }
 
