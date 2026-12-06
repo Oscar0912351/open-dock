@@ -1,134 +1,86 @@
-import { ArrowUpRight, DownloadSimple } from "@phosphor-icons/react";
-import alpineValley from "./assets/alpine-valley.webp";
-import curvedFacade from "./assets/curved-facade.webp";
-import deepNightSky from "./assets/deep-night-sky.webp";
-import desktopWaves from "./assets/desktop-waves.webp";
+import { Story } from "./components/Story";
+import { Setups } from "./components/Setups";
+import { DOWNLOAD, REPO, useRelease } from "./lib/hooks";
+import { SPRITE } from "./lib/sprite";
 import logo from "./assets/logo.png";
-import widgetGallery from "./assets/widget-gallery.webp";
-import { DOWNLOAD_URL, RELEASE_URL, REPO_URL, useLatestRelease } from "./hooks/useLatestRelease";
+import finalBg from "./assets/monolith-towers.webp";
 
-const PLATFORM = "Windows 10 & 11 (64-bit)";
-
-const WALLPAPERS = [
-  { title: "Alpine Valley", image: alpineValley, width: 1440, height: 810, alt: "A forested valley between mountain ranges" },
-  { title: "Curved Facade", image: curvedFacade, width: 640, height: 360, alt: "Curved red brick walls against a blue sky" },
-  { title: "Deep Night Sky (OLED)", image: deepNightSky, width: 640, height: 360, alt: "A field of stars on a deep black sky" },
+const FACTS: [string, string][] = [
+  ["No account", "Install it and you're done."],
+  ["No tracking", "Open Dock doesn't collect anything about you."],
+  ["Easy on your PC", "The wallpaper pauses when it's covered, in full screen, on battery and when your PC is locked."],
+  ["Free and open source", "MIT licensed. All the code is on GitHub."],
 ];
 
-function DownloadLink() {
-  return (
-    <a className="download-link" href={DOWNLOAD_URL}>
-      <DownloadSimple size={18} aria-hidden="true" />
-      Download for Windows
-    </a>
-  );
-}
-
 export default function App() {
-  const release = useLatestRelease();
+  const rel = useRelease();
+  const r = rel.status === "ok" ? rel.data : null;
+  const ver = r ? `v${r.version}${r.sizeMb ? ` · ${r.sizeMb} MB` : ""}` : "Windows 10 & 11";
 
   return (
     <>
-      <a className="skip-link" href="#main">Skip to content</a>
-      <header className="masthead wrap" id="top">
-        <a className="brand" href="#top">
-          <img src={logo} width={32} height={32} alt="" />
+      <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden="true" dangerouslySetInnerHTML={{ __html: SPRITE }} />
+      <a className="skip" href="#content">Skip to content</a>
+
+      <header className="top">
+        <a href="#" className="top-brand" aria-label="Open Dock, back to top">
+          <img src={logo} alt="" width={28} height={28} />
           Open Dock
         </a>
-        <nav aria-label="Main navigation">
-          <a href="#widgets">Widgets</a>
-          <a href="#wallpapers">Wallpapers</a>
-          <a href={REPO_URL}>GitHub <ArrowUpRight size={14} aria-hidden="true" /></a>
+        <nav aria-label="Sections">
+          <a href="#examples">Examples</a>
+          <a href={REPO}>GitHub</a>
+          <a href={DOWNLOAD} className="top-cta">Download</a>
         </nav>
       </header>
 
-      <main id="main" tabIndex={-1}>
-        <section className="hero wrap" aria-labelledby="hero-title">
-          <div className="hero-copy">
-            <h1 id="hero-title">
-              <span>Make Windows</span>{" "}
-              <span>feel like yours.</span>
-            </h1>
-            <p>Glass widgets and live wallpapers for your Windows desktop.</p>
-            <div className="hero-download">
-              <DownloadLink />
-              <span className="meta">{PLATFORM}</span>
+      <main id="content">
+        <Story
+          hero={<>
+            <p className="eyebrow">Free for Windows 10 and 11</p>
+            <h1>Widgets for your Windows desktop.</h1>
+            <p className="hero-lead">A clock, the weather, your music and notes, right on your wallpaper. They stay behind your windows, so they never get in the way.</p>
+            <div className="ctas">
+              <a className="btn-solid" href={DOWNLOAD}><WinGlyph /> Download for Windows <span className="btn-meta">{ver}</span></a>
             </div>
-          </div>
+            <p className="honest">Running live in your browser, not a video. The music is an example.</p>
+          </>}
+        />
 
-          <figure className="desktop-shot">
-            <img
-              src={desktopWaves}
-              width={980}
-              height={760}
-              fetchPriority="high"
-              alt="Open Dock's system, media and clock widgets over an ocean wallpaper"
-            />
-            <figcaption className="image-note">
-              <span>Open Dock on Windows</span>
-              <span>Calm Ocean Swell</span>
-            </figcaption>
-          </figure>
+        <Setups />
+
+        <section className="facts" aria-label="The short version">
+          {FACTS.map(([h, t]) => (
+            <div key={h} className="fact"><b>{h}</b><p>{t}</p></div>
+          ))}
         </section>
 
-        <section className="widgets wrap" id="widgets" aria-labelledby="widgets-title">
-          <div className="widgets-copy">
-            <h2 id="widgets-title">Widgets that stay out of the way.</h2>
-            <p>
-              Keep your clock, music, weather and system stats on the desktop,
-              behind your open windows. Use them on their own or group them into a dock.
+        <section className="final" aria-labelledby="final-h">
+          <img src={finalBg} alt="" className="final-bg" loading="lazy" />
+          <div className="final-copy">
+            <img src={logo} alt="" width={64} height={64} className="final-logo" />
+            <h2 id="final-h">Try it on your own desktop.</h2>
+            <a className="btn-solid big" href={DOWNLOAD}><WinGlyph /> Download Open Dock <span className="btn-meta">{ver}</span></a>
+            <p className="final-meta">
+              Windows 10 and 11 · 64-bit · Free{r ? ` · Released ${r.published}` : ""} · <a href={`${REPO}/releases`}>All releases</a>
             </p>
-            <p className="shortcut">
-              <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>E</kbd> to rearrange your layout.
-            </p>
-          </div>
-          <figure className="gallery-shot">
-            <img
-              src={widgetGallery}
-              width={1120}
-              height={720}
-              loading="lazy"
-              decoding="async"
-              alt="Open Dock Control Center showing the All-in-One Box and Mini Trio widget layouts"
-            />
-            <figcaption className="image-note">The widget gallery in Open Dock</figcaption>
-          </figure>
-        </section>
-
-        <section className="wallpapers wrap" id="wallpapers" aria-labelledby="wallpapers-title">
-          <div className="wallpapers-copy">
-            <h2 id="wallpapers-title">Wallpapers</h2>
-            <p>
-              Pick a photo from the collection, or import your own video as a live wallpaper.
-            </p>
-          </div>
-          <div className="wallpaper-gallery">
-            {WALLPAPERS.map(({ title, image, width, height, alt }) => (
-              <figure className="wallpaper-shot" key={title}>
-                <div className="wallpaper-frame">
-                  <img src={image} width={width} height={height} loading="lazy" decoding="async" alt={alt} />
-                </div>
-                <figcaption className="image-note">{title}</figcaption>
-              </figure>
-            ))}
           </div>
         </section>
       </main>
 
-      <footer className="site-footer wrap">
-        <div className="footer-download">
-          <DownloadLink />
-          <div className="footer-meta meta">
-            <span>{PLATFORM}</span>
-            {release && <span>{release}</span>}
-          </div>
-        </div>
-        <nav className="footer-links" aria-label="Project links">
-          <a href={`${REPO_URL}/blob/main/LICENSE`}>MIT License</a>
-          <a href={RELEASE_URL}>Releases <ArrowUpRight size={14} aria-hidden="true" /></a>
-          <a href={REPO_URL}>Source code <ArrowUpRight size={14} aria-hidden="true" /></a>
-        </nav>
+      <footer className="foot">
+        <span>Open Dock</span>
+        <span><a href={REPO}>GitHub</a> · <a href={`${REPO}/blob/main/LICENSE`}>License</a> · <a href={`${REPO}/blob/main/README.md`}>README</a></span>
       </footer>
     </>
+  );
+}
+
+function WinGlyph() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+      <rect x="2" y="2" width="9.5" height="9.5" rx="1" /><rect x="12.5" y="2" width="9.5" height="9.5" rx="1" />
+      <rect x="2" y="12.5" width="9.5" height="9.5" rx="1" /><rect x="12.5" y="12.5" width="9.5" height="9.5" rx="1" />
+    </svg>
   );
 }
