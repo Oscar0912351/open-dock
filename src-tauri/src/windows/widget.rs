@@ -321,6 +321,7 @@ pub fn ready(app: &AppHandle, id: &str) -> Result<WidgetBoot, AppError> {
         appearance,
         scene_active: glass.scene_active,
         scene_plan: glass.scene_plan,
+        scene_look: glass.scene_look,
         effective_engine: glass.effective_engine,
         live_backdrop: glass.live_backdrop,
         monitor,
@@ -447,7 +448,18 @@ pub fn apply_instance_live(app: &AppHandle, instance: &WidgetInstance) {
     }
 }
 
+/// Always on the UI thread: a look that changes from two threads at once can
+/// leave the view and the window in different states.
 pub fn reapply_glass_all(app: &AppHandle) {
+    if !crate::desktop::is_ui_thread() {
+        let on_ui = app.clone();
+        if let Err(error) =
+            crate::desktop::run_on_ui_thread_sync(app, move || reapply_glass_all(&on_ui))
+        {
+            log::warn!("Kunne ikke genanvende glas på UI-tråden: {error}");
+        }
+        return;
+    }
     let state = app.state::<AppState>();
     let config = state.config.get();
     let transparency_enabled = backdrop::system_transparency_enabled();
@@ -516,49 +528,91 @@ fn apply_widget_glass(
     let plan = target
         .filter(|_| mode.scene)
         .and_then(|mon| scene_plan(app, instance, mon, monitors));
-    if let Ok(raw) = window.hwnd() {
-        let hwnd = HWND(raw.0 as _);
-        let was_scene = zorder::set_scene(hwnd, mode.scene);
-        let was_composed = {
-            let mut plans = state.scene_plans.write();
-            match &plan {
-                Some(plan) => plans.insert(instance.id, plan.clone()).is_some(),
-                None => plans.remove(&instance.id).is_some(),
-            }
+    let effective_theme = instance.theme_override.unwrap_or(appearance.theme_id);
+    let Ok(raw) = window.hwnd() else {
+        glass::apply_window_glass(window, mode.engine, effective_theme);
+        return WidgetGlassState {
+            appearance: appearance.clone(),
+            scene_active: mode.scene,
+            scene_plan: plan,
+            scene_look: 0,
+            effective_engine: mode.engine,
+            live_backdrop: false,
         };
-        let composed = plan.is_some();
-        if composed && !was_composed {
-            // The window is about to cover the monitor. Until the view has
-            // laid out its islands, none of it may be seen or clicked.
-            zorder::reset_scene_region(hwnd, true);
+    };
+    let hwnd = HWND(raw.0 as _);
+    let was_scene = zorder::in_scene(hwnd);
+    let was_composed = {
+        let mut plans = state.scene_plans.write();
+        match &plan {
+            Some(plan) => plans.insert(instance.id, plan.clone()).is_some(),
+            None => plans.remove(&instance.id).is_some(),
         }
-        if composed || was_composed {
-            if let Err(error) = apply_window_geometry(app, window, instance, monitors) {
-                log::warn!("Kunne ikke skifte klyngens skrivebordsvisning: {error}");
-            }
-            if let Some(p) = monitors::compute_widget_placement(
-                &instance.id.to_string(),
-                window,
-                &state.monitors.read(),
-            ) {
-                emit_placement(app, window.label(), &p);
-            }
+    };
+    let composed = plan.is_some();
+    // The window changes shape with the composition. Nothing of it may be
+    // seen or clicked until the view has drawn the look it now has.
+    let reshaped = composed != was_composed;
+    let look = if reshaped || was_scene != mode.scene {
+        zorder::begin_look(hwnd, reshaped)
+    } else {
+        zorder::look(hwnd)
+    };
+    let mut live_backdrop = false;
+    if mode.scene {
+        // Glass off before the window grows, or it blurs the whole monitor
+        // for a moment. The scene flag first: sizes reported from now on
+        // belong to the dock that comes back, not to this window.
+        apply_widget_backdrop(app, window, instance, appearance, mode.backdrop, monitors);
+        zorder::set_scene(hwnd, true);
+    }
+    if composed || was_composed {
+        if let Err(error) = apply_window_geometry(app, window, instance, monitors) {
+            log::warn!("Kunne ikke skifte klyngens skrivebordsvisning: {error}");
         }
-        if (was_composed && !composed) || (was_scene && !mode.scene) {
-            zorder::reset_scene_region(hwnd, false);
+        if let Some(p) = monitors::compute_widget_placement(
+            &instance.id.to_string(),
+            window,
+            &state.monitors.read(),
+        ) {
+            emit_placement(app, window.label(), &p);
         }
     }
-    let effective_theme = instance.theme_override.unwrap_or(appearance.theme_id);
     glass::apply_window_glass(window, mode.engine, effective_theme);
-    let live_backdrop =
-        apply_widget_backdrop(app, window, instance, appearance, mode.backdrop, monitors);
+    if !mode.scene {
+        zorder::set_scene(hwnd, false);
+        if was_scene {
+            zorder::clear_scene_region(hwnd);
+        }
+        live_backdrop =
+            apply_widget_backdrop(app, window, instance, appearance, mode.backdrop, monitors);
+        if reshaped {
+            backdrop::set_veiled(hwnd, true, 0);
+            show_dock_without_answer(app, hwnd, look);
+        }
+    }
     WidgetGlassState {
         appearance: appearance.clone(),
         scene_active: mode.scene,
         scene_plan: plan,
+        scene_look: look,
         effective_engine: mode.engine,
         live_backdrop,
     }
+}
+
+/// A view that is busy or gone must not leave the dock invisible.
+fn show_dock_without_answer(app: &AppHandle, hwnd: HWND, look: u32) {
+    let app = app.clone();
+    let raw = hwnd.0 as isize;
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        let _ = app.run_on_main_thread(move || {
+            if zorder::show_dock(HWND(raw as _), look, 0) {
+                log::warn!("Widgetten meldte ikke docken tegnet; den vises alligevel");
+            }
+        });
+    });
 }
 
 /// Where this cluster's clock and modules stand on a free desktop. One

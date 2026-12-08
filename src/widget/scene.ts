@@ -7,6 +7,29 @@ export interface DesktopScene {
   /** Set when this widget is laid out across its whole monitor. */
   plan: ScenePlan | null;
   scale: number;
+  /** The look Rust is waiting to hear drawn; quoted back when it is. */
+  look: number;
+}
+
+/** Runs once the layout just committed is on screen. A covered window gets
+ * no frames, so a timer stands in. Returns a cancel. */
+export function afterPaint(run: () => void): () => void {
+  let done = false;
+  const fire = () => {
+    if (done) return;
+    done = true;
+    window.clearTimeout(timer);
+    run();
+  };
+  let frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(fire);
+  });
+  const timer = window.setTimeout(fire, 150);
+  return () => {
+    done = true;
+    cancelAnimationFrame(frame);
+    window.clearTimeout(timer);
+  };
 }
 
 export const SceneContext = createContext<DesktopScene | null>(null);

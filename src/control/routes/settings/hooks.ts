@@ -7,11 +7,11 @@ import type {
   UpdateProgress,
   UpdateStatus,
 } from "../../../shared/bindings";
-import { getDateTimeFormatter } from "../../../shared/format";
 import { useTauriEvent } from "../../../shared/hooks/useTauriEvent";
 import { t } from "../../../shared/i18n";
 import { ipc, on, toAssetUrl } from "../../../shared/ipc";
 import { errorMessage, reportFailure } from "../../../shared/logging";
+import { describeBuild } from "../../updateBuild";
 
 export type StatusTone = "ok" | "warn" | "muted";
 
@@ -423,21 +423,11 @@ export function useUpdateStatus() {
               ? t("settings.updateStatusDev")
               : t("settings.updateStatusUnchecked");
 
-  const buildDateFmt = getDateTimeFormatter("da-DK", "update-build", {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-
   const bannerMessage =
     state === "ready" && info?.latest
-      ? t("settings.updateHelpReady", {
-          version: info.latest.version,
-          date: buildDateFmt.format(new Date(info.latest.buildId * 1000)),
-        })
+      ? t("settings.updateHelpReady", { build: describeBuild(info.latest, info.version) })
       : downloading && info?.latest
-        ? t("settings.updateHelpDownloading", { version: info.latest.version })
+        ? t("settings.updateHelpDownloading", { build: describeBuild(info.latest, info.version) })
         : error || t("settings.updateHelpFailed");
 
   const showBanner = state === "ready" || downloading || state === "failed" || Boolean(error);

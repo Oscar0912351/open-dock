@@ -76,6 +76,8 @@ interface WidgetShellProps {
   accent?: string | null;
   autoContrast?: boolean;
   scene?: DesktopScene | null;
+  /** Set on a dock that has been on the wallpaper: how it stood there. */
+  returnedFrom?: "composed" | "placed" | null;
   startDelayMs?: number;
   kind: string;
   paused: boolean;
@@ -113,6 +115,7 @@ export function WidgetShell({
   accent = null,
   autoContrast = true,
   scene,
+  returnedFrom = null,
   startDelayMs = 0,
   kind,
   paused,
@@ -199,6 +202,7 @@ export function WidgetShell({
     `radius-${radius}`,
     `engine-${engine}`,
     scene ? "is-scene" : "",
+    returnedFrom ? `from-${returnedFrom}` : "",
     // A composed scene picks its ink per slot; a widget left in place uses its own spot.
     scene && !scene.plan && !scene.monitor?.movingWallpaper && (scene.placement?.luma ?? 0) > 0.28 ? "scene-dark-ink" : "",
     liveBackdrop && !preview ? "is-live-backdrop" : "",

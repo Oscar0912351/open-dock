@@ -10,6 +10,27 @@ export function getOverlayPortalRoot(): Element {
   return document.querySelector(".cc-window") ?? document.body;
 }
 
+/** Escape lukker kun det øverste lag, når flere skuffer eller dialoger er åbne. */
+export function useOverlayEscape(open: boolean, onClose: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const token = Symbol("overlay");
+    openDrawerStack.push(token);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && openDrawerStack[openDrawerStack.length - 1] === token) {
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      const idx = openDrawerStack.lastIndexOf(token);
+      if (idx >= 0) openDrawerStack.splice(idx, 1);
+    };
+  }, [open, onClose]);
+}
+
 export function Drawer({
   open,
   title,
@@ -27,23 +48,7 @@ export function Drawer({
   onClose: () => void;
   children: ReactNode;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const token = Symbol("drawer");
-    openDrawerStack.push(token);
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && openDrawerStack[openDrawerStack.length - 1] === token) {
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      const idx = openDrawerStack.lastIndexOf(token);
-      if (idx >= 0) openDrawerStack.splice(idx, 1);
-    };
-  }, [open, onClose]);
+  useOverlayEscape(open, onClose);
 
   if (!open) return null;
 

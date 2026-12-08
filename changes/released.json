@@ -1,6 +1,20 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1796765402,
+    "changes": [
+      {
+        "kind": "improved",
+        "text": "Afspillerens equalizer bruger mindre CPU på skærme med høj opdateringshastighed. De fire søjler følger stadig musikken og glider mellem målingerne."
+      },
+      {
+        "kind": "improved",
+        "text": "Integrér widgets i baggrunden: Uret og modulerne fordeles nu på tapetet uden om dine skrivebordsikoner, og uret lægger sig bag motivet. Scenen vises pr. skærm, så snart skærmen er fri for vinduer."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1796762181,
     "changes": [
       {

@@ -230,13 +230,15 @@ export function useWidgetEvents({
         "widget://glass",
         on.glass((glassState) => {
           if (!active) return;
+          // Looks only count upwards; an older one arriving late is dropped.
           setBoot((prev) =>
-            prev
+            prev && glassState.sceneLook >= prev.sceneLook
               ? {
                   ...prev,
                   appearance: glassState.appearance,
                   sceneActive: glassState.sceneActive,
                   scenePlan: glassState.scenePlan,
+                  sceneLook: glassState.sceneLook,
                   effectiveEngine: glassState.effectiveEngine,
                   liveBackdrop: glassState.liveBackdrop,
                 }

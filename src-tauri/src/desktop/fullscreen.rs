@@ -80,18 +80,24 @@ pub fn start(app: AppHandle) {
         let mut last_target: Option<FullscreenTarget> = None;
         let mut last_sync_key: Option<(Option<FullscreenTarget>, bool)> = None;
         let mut icons_read: Option<Instant> = None;
+        let mut moving = false;
 
         loop {
             if STOPPED.load(Ordering::Acquire) {
                 break;
             }
             // A window moved onto a free monitor without a foreground change
-            // is only found here, so keep the wait short while scenes are on.
+            // is only found here, so keep the wait short while scenes are on,
+            // and follow a window closely while it is being dragged.
             let scenes_on = app
                 .state::<AppState>()
                 .config
                 .read_with(|cfg| cfg.appearance.integrate_widgets && !cfg.widgets.is_empty());
-            let sleep_dur = if scenes_on || last_sync_key.map(|k| k.1).unwrap_or(false) {
+            let sleep_dur = if moving {
+                Duration::from_millis(150)
+            } else if scenes_on {
+                Duration::from_secs(1)
+            } else if last_sync_key.map(|k| k.1).unwrap_or(false) {
                 Duration::from_secs(2)
             } else {
                 Duration::from_secs(5)
@@ -118,12 +124,22 @@ pub fn start(app: AppHandle) {
                 )
             });
             let edit_mode = state.edit_mode.load(Ordering::Acquire);
-            let clear = if integrate && has_widgets && !edit_mode {
+            let scenes = integrate && has_widgets && !edit_mode;
+            moving = scenes && showdesktop::move_in_progress();
+            let clear = if scenes {
                 let control = app
                     .get_webview_window("control")
                     .and_then(|window| window.hwnd().ok())
                     .map(|raw| HWND(raw.0 as _));
-                clear_monitors(&state, showdesktop::scene_blockers(control))
+                let mut clear = clear_monitors(&state, showdesktop::scene_blockers(control));
+                if moving {
+                    // A window on its way across must not flash a scene on
+                    // and off. Until it is dropped, a monitor can lose its
+                    // scene but not gain one.
+                    let current = state.scene_monitors.read();
+                    clear.retain(|name| current.contains(name));
+                }
+                clear
             } else {
                 Vec::new()
             };

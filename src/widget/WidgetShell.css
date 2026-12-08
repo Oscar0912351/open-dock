@@ -256,6 +256,11 @@
   text-shadow: inherit;
 }
 .is-scene .widget[data-kind="cluster"] .content { padding: 0; }
+/* Back from the wallpaper there is no second entrance. A widget that stayed
+   in place gets its glass back at once; a dock that was spread over the
+   monitor fades in together with its glass. */
+.widget-root.from-placed .widget { animation: none; }
+.widget-root.from-composed .widget { animation: od-fade-in 180ms var(--e-soft) backwards; }
 .scene-depth-ink { display: inline-block; }
 .is-scene :focus-visible .scene-depth-ink { clip-path: none !important; }
 .is-paused .eq i,

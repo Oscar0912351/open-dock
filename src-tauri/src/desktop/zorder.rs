@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     sync::{
-        atomic::{AtomicBool, AtomicU8, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering},
         Arc, LazyLock,
     },
 };
@@ -9,15 +9,18 @@ use std::{
 use parking_lot::Mutex;
 use tauri::Manager;
 use windows::Win32::{
-    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-    Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_ERROR, RGN_OR},
+    Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
+    Graphics::Gdi::{
+        CombineRgn, CreateRectRgn, DeleteObject, GetWindowRgn, PtInRegion, SetWindowRgn, RGN_ERROR,
+        RGN_OR,
+    },
     UI::{
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::{
             BeginDeferWindowPos, DeferWindowPos, EndDeferWindowPos, GetWindowLongPtrW,
-            SetForegroundWindow, SetWindowPos, GWL_EXSTYLE, HWND_BOTTOM, HWND_NOTOPMOST,
-            HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-            SWP_SHOWWINDOW, WINDOWPOS, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_SHOWWINDOW,
+            GetWindowRect, SetForegroundWindow, SetWindowPos, GWL_EXSTYLE, HWND_BOTTOM,
+            HWND_NOTOPMOST, HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+            SWP_NOZORDER, SWP_SHOWWINDOW, WINDOWPOS, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_SHOWWINDOW,
             WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING, WS_EX_TOPMOST,
         },
     },
@@ -39,6 +42,11 @@ struct HwndState {
     click_through: AtomicBool,
     idle_hidden: AtomicBool,
     scene: AtomicBool,
+    /// Counts every switch between dock and scene. The view quotes it when
+    /// it has drawn the new look, so a late answer cannot undo a newer one.
+    look: AtomicU32,
+    /// Nothing of the window shows until the view has drawn the new look.
+    veiled: AtomicBool,
     overlay_active: AtomicBool,
     fullscreen_hidden: AtomicBool,
 }
@@ -53,6 +61,8 @@ impl HwndState {
             click_through: AtomicBool::new(false),
             idle_hidden: AtomicBool::new(false),
             scene: AtomicBool::new(false),
+            look: AtomicU32::new(0),
+            veiled: AtomicBool::new(false),
             overlay_active: AtomicBool::new(false),
             fullscreen_hidden: AtomicBool::new(false),
         }
@@ -60,6 +70,16 @@ impl HwndState {
 
     fn layer(&self) -> Layer {
         Layer::from_u8(self.layer.load(Ordering::Acquire))
+    }
+
+    /// A scene is part of the wallpaper: app windows lie on top of it,
+    /// whatever layer the dock itself is kept on.
+    fn placed_layer(&self) -> Layer {
+        if self.scene.load(Ordering::Acquire) {
+            Layer::Desktop
+        } else {
+            self.layer()
+        }
     }
 }
 
@@ -101,7 +121,7 @@ unsafe extern "system" fn widget_proc(
     match msg {
         WM_WINDOWPOSCHANGING if lp.0 != 0 => {
             let pos = &mut *(lp.0 as *mut WINDOWPOS);
-            if state.layer() == Layer::Desktop
+            if state.placed_layer() == Layer::Desktop
                 && !SHOW_DESKTOP.load(Ordering::Acquire)
                 && !state.overlay_active.load(Ordering::Acquire)
                 && !pos.flags.contains(SWP_NOZORDER)
@@ -234,13 +254,70 @@ pub fn is_idle_hidden(hwnd: HWND) -> bool {
         .unwrap_or(false)
 }
 
-pub fn set_scene(hwnd: HWND, on: bool) -> bool {
-    state_for(hwnd).is_some_and(|s| s.scene.swap(on, Ordering::AcqRel))
+/// Moves the window between the dock's own layer and the wallpaper's.
+pub fn set_scene(hwnd: HWND, on: bool) {
+    let Some(state) = state_for(hwnd) else {
+        return;
+    };
+    if state.scene.swap(on, Ordering::AcqRel) == on {
+        return;
+    }
+    if let Err(error) = place(hwnd, state.layer()) {
+        log::error!(
+            "Kunne ikke flytte {} mellem dock og tapet: {error}",
+            state.label
+        );
+    }
 }
 
-/// `hidden`: nothing is drawn or clickable until the view reports its
-/// islands. Otherwise the whole window is restored.
-pub fn reset_scene_region(hwnd: HWND, hidden: bool) {
+pub fn in_scene(hwnd: HWND) -> bool {
+    state_for(hwnd).is_some_and(|s| s.scene.load(Ordering::Acquire))
+}
+
+pub fn look(hwnd: HWND) -> u32 {
+    state_for(hwnd).map_or(0, |s| s.look.load(Ordering::Acquire))
+}
+
+/// A new look is on its way. With `veil`, the window shows nothing until the
+/// view has drawn it: no squeezed scene in the dock's box, no dock stretched
+/// across the monitor. Returns the number the view must answer with.
+pub fn begin_look(hwnd: HWND, veil: bool) -> u32 {
+    let Some(state) = state_for(hwnd) else {
+        return 0;
+    };
+    if veil {
+        state.veiled.store(true, Ordering::Release);
+        set_region(hwnd, true);
+    }
+    state.look.fetch_add(1, Ordering::AcqRel).wrapping_add(1)
+}
+
+/// The dock is drawn (or the view never answered): show the whole window and
+/// let its glass fade in with it. False when there was nothing to show.
+pub fn show_dock(hwnd: HWND, look: u32, fade_ms: u32) -> bool {
+    let Some(state) = state_for(hwnd) else {
+        return false;
+    };
+    if state.look.load(Ordering::Acquire) != look
+        || state.scene.load(Ordering::Acquire)
+        || !state.veiled.swap(false, Ordering::AcqRel)
+    {
+        return false;
+    }
+    set_region(hwnd, false);
+    super::backdrop::set_veiled(hwnd, false, fade_ms);
+    true
+}
+
+/// A widget that stays in place on the wallpaper has its whole window back
+/// at once; there is nothing to wait for.
+pub fn clear_scene_region(hwnd: HWND) {
+    if state_for(hwnd).is_some_and(|s| !s.veiled.load(Ordering::Acquire)) {
+        set_region(hwnd, false);
+    }
+}
+
+fn set_region(hwnd: HWND, hidden: bool) {
     unsafe {
         let region = hidden.then(|| CreateRectRgn(0, 0, 0, 0));
         if region.is_some_and(|r| r.is_invalid()) || SetWindowRgn(hwnd, region, true) == 0 {
@@ -252,14 +329,13 @@ pub fn reset_scene_region(hwnd: HWND, hidden: bool) {
     }
 }
 
-pub fn in_scene(hwnd: HWND) -> bool {
-    state_for(hwnd).is_some_and(|s| s.scene.load(Ordering::Acquire))
-}
-
 /// Windows owns the combined region after success. Empty space between
 /// wallpaper modules must still belong to Explorer (icons, marquee, menus).
-pub fn scene_regions(hwnd: HWND, rects: &[[i32; 4]]) -> windows::core::Result<()> {
-    if !in_scene(hwnd) {
+pub fn scene_regions(hwnd: HWND, look: u32, rects: &[[i32; 4]]) -> windows::core::Result<()> {
+    let Some(state) = state_for(hwnd) else {
+        return Ok(());
+    };
+    if state.look.load(Ordering::Acquire) != look || !state.scene.load(Ordering::Acquire) {
         return Ok(());
     }
     unsafe {
@@ -284,7 +360,28 @@ pub fn scene_regions(hwnd: HWND, rects: &[[i32; 4]]) -> windows::core::Result<()
             return Err(windows::core::Error::from_thread());
         }
     }
+    state.veiled.store(false, Ordering::Release);
     Ok(())
+}
+
+/// A scene window spans its monitor, but only its islands are the widget.
+pub fn point_on_widget(hwnd: HWND, x: i32, y: i32) -> bool {
+    if !in_scene(hwnd) {
+        return true;
+    }
+    unsafe {
+        let region = CreateRectRgn(0, 0, 0, 0);
+        if region.is_invalid() {
+            return true;
+        }
+        let mut rect = RECT::default();
+        // No region at all: a widget left in place, whole as it stands.
+        let hit = GetWindowRgn(hwnd, region) == RGN_ERROR
+            || (GetWindowRect(hwnd, &mut rect).is_ok()
+                && PtInRegion(region, x - rect.left, y - rect.top).as_bool());
+        let _ = DeleteObject(region.into());
+        hit
+    }
 }
 
 pub fn set_fullscreen_hidden(hwnd: HWND, hidden: bool) {
@@ -388,6 +485,10 @@ fn registry_snapshot() -> Vec<(HWND, Arc<HwndState>)> {
 
 fn place(hwnd: HWND, layer: Layer) -> windows::core::Result<()> {
     let state = state_for(hwnd);
+    let layer = match &state {
+        Some(s) if s.scene.load(Ordering::Acquire) => Layer::Desktop,
+        _ => layer,
+    };
     let overlay = state
         .as_ref()
         .map(|s| s.overlay_active.load(Ordering::Acquire))

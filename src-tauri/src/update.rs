@@ -2,7 +2,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
-    sync::atomic::AtomicBool,
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 use tauri_specta::Event as _;
@@ -26,6 +26,13 @@ use crate::{
 const MANIFEST_URL: &str =
     "https://github.com/Oscar0912351/open-dock/releases/latest/download/latest.json";
 const STARTUP_CHECK_DELAY: Duration = Duration::from_secs(15);
+/// Appen kører typisk i dagevis. Ét lille manifest-kald i timen finder en ny
+/// udgave uden genstart; mellem kaldene sover opgaven og koster ingenting.
+const PERIODIC_CHECK_INTERVAL: Duration = Duration::from_secs(60 * 60);
+/// Under en fuldskærmsapp (spil, film) udsættes tjekket og prøves igen senere.
+const DEFERRED_CHECK_RETRY: Duration = Duration::from_secs(10 * 60);
+/// Åbnes kontrolcentret, tjekkes der straks, hvis sidste forsøg er ældre end dette.
+const OPEN_CHECK_MIN_AGE: Duration = Duration::from_secs(10 * 60);
 /// Installeren er lille nok til at downloade på under et sekund — hold
 /// download-staten synlig lidt, så indikatoren ikke blinker forbi uset.
 const MIN_DOWNLOAD_DISPLAY: Duration = Duration::from_millis(1800);
@@ -49,6 +56,9 @@ pub struct UpdateTracker {
     pub staged: Mutex<Option<(i64, PathBuf)>>,
     /// Sandt mens et tjek eller en download er i gang — forhindrer dobbelt-arbejde.
     pub working: AtomicBool,
+    /// Hvornår der sidst blev forsøgt et tjek (også et fejlet), så de
+    /// automatiske tjek ikke falder oven i hinanden.
+    pub last_attempt: Mutex<Option<Instant>>,
 }
 
 impl Default for UpdateTracker {
@@ -57,6 +67,7 @@ impl Default for UpdateTracker {
             last: Mutex::new(None),
             staged: Mutex::new(None),
             working: AtomicBool::new(false),
+            last_attempt: Mutex::new(None),
         }
     }
 }
@@ -600,11 +611,22 @@ pub async fn check_and_stage(app: &AppHandle) -> Result<UpdateStatus, AppError> 
         }
         return check().await;
     };
+    *tracker.last_attempt.lock() = Some(Instant::now());
     run_cycle(app).await
 }
 
 async fn run_cycle(app: &AppHandle) -> Result<UpdateStatus, AppError> {
     let mut status = check().await?;
+    let tracker = app.try_state::<UpdateTracker>();
+    // Samme build allerede hentet og verificeret → gå direkte til Ready, så et
+    // gentaget tjek ikke kortvarigt melder "henter" igen.
+    if status.state == UpdateCheckState::Available {
+        let staged = tracker.as_ref().and_then(|t| t.staged.lock().clone());
+        let latest = status.latest.as_ref().map(|m| m.build_id);
+        if staged.is_some_and(|(build_id, path)| Some(build_id) == latest && path.exists()) {
+            status.state = UpdateCheckState::Ready;
+        }
+    }
     set_status(app, &status);
     if status.state != UpdateCheckState::Available {
         return Ok(status);
@@ -612,18 +634,9 @@ async fn run_cycle(app: &AppHandle) -> Result<UpdateStatus, AppError> {
     let Some(manifest) = status.latest.clone() else {
         return Ok(status);
     };
-    let Some(tracker) = app.try_state::<UpdateTracker>() else {
+    let Some(tracker) = tracker else {
         return Ok(status);
     };
-
-    // Samme build allerede hentet og verificeret → gå direkte til Ready.
-    if let Some((build_id, path)) = tracker.staged.lock().clone() {
-        if build_id == manifest.build_id && path.exists() {
-            status.state = UpdateCheckState::Ready;
-            set_status(app, &status);
-            return Ok(status);
-        }
-    }
 
     status.state = UpdateCheckState::Downloading;
     set_status(app, &status);
@@ -954,30 +967,83 @@ const SPLASH_SCRIPT: &str = include_str!("update_splash.ps1");
 
 const UPDATE_SCRIPT: &str = include_str!("update_runner.ps1");
 
-/// Kører ét opdateringstjek kort efter opstart (kun release-builds med build-id).
-/// Nye builds downloades automatisk; notifikationen kommer først når filen er
-/// verificeret og klar — så er genstart-knappen i toppen allerede synlig.
+fn auto_check_enabled() -> bool {
+    local_build_id().is_some() && !cfg!(debug_assertions)
+}
+
+/// Tjekker for opdateringer kort efter opstart og derefter én gang i timen, så
+/// en udgave der udkommer mens appen kører, også bliver fundet (kun
+/// release-builds med build-id). Nye builds downloades automatisk;
+/// notifikationen kommer først når filen er verificeret og klar — så er
+/// genstart-knappen i toppen allerede synlig. Et fejlet tjek (fx uden net)
+/// ændrer ikke status og prøves bare igen ved næste runde.
 pub fn install_background_check(app: &AppHandle) {
-    if local_build_id().is_none() || cfg!(debug_assertions) {
+    if !auto_check_enabled() {
         return;
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(STARTUP_CHECK_DELAY).await;
+        let mut wait = STARTUP_CHECK_DELAY;
+        loop {
+            tokio::time::sleep(wait).await;
+            let fullscreen = app
+                .try_state::<AppState>()
+                .is_some_and(|state| state.fullscreen_active.load(Ordering::Acquire));
+            wait = next_check_wait(fullscreen, last_attempt_age(&app));
+            if wait != PERIODIC_CHECK_INTERVAL {
+                continue;
+            }
+            if let Err(err) = check_and_stage(&app).await {
+                log::info!(target: "update", "Baggrundstjek for opdatering fejlede: {err:?}");
+            }
+        }
+    });
+}
+
+fn last_attempt_age(app: &AppHandle) -> Option<Duration> {
+    app.try_state::<UpdateTracker>()
+        .and_then(|tracker| *tracker.last_attempt.lock())
+        .map(|at| at.elapsed())
+}
+
+/// Hvor længe baggrundsopgaven skal sove før næste runde. Svaret er hele
+/// intervallet netop når der skal tjekkes nu; ellers ventes der kortere, og
+/// der spørges igen. Under fuldskærm udsættes tjekket, og et nyligt forsøg
+/// (manuelt, eller da kontrolcentret blev åbnet) tæller som denne rundes tjek.
+fn next_check_wait(fullscreen: bool, last_attempt_age: Option<Duration>) -> Duration {
+    if fullscreen {
+        return DEFERRED_CHECK_RETRY;
+    }
+    match last_attempt_age {
+        Some(age) if age < PERIODIC_CHECK_INTERVAL => {
+            (PERIODIC_CHECK_INTERVAL - age).max(Duration::from_secs(1))
+        }
+        _ => PERIODIC_CHECK_INTERVAL,
+    }
+}
+
+/// Kaldes når kontrolcentret åbnes: er sidste forsøg gammelt, tjekkes der med
+/// det samme, så statussen er frisk dér hvor brugeren kigger. Før det første
+/// forsøg venter opstartstjekket allerede på sin tur.
+pub fn check_when_opened(app: &AppHandle) {
+    if !auto_check_enabled() || last_attempt_age(app).is_none_or(|age| age < OPEN_CHECK_MIN_AGE) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
         if let Err(err) = check_and_stage(&app).await {
-            log::info!(target: "update", "Baggrundstjek for opdatering fejlede: {err:?}");
+            log::info!(target: "update", "Opdateringstjek ved åbning fejlede: {err:?}");
         }
     });
 }
 
 fn notify_ready(app: &AppHandle, remote_version: &str) {
     use tauri_plugin_notification::NotificationExt;
-    let body = if remote_version.is_empty() {
-        "Opdateringen er klar. Genstart Open Dock for at få den.".to_string()
+    // Samme versionsnummer udgives i mange udgaver; nævn det kun, når det er nyt.
+    let body = if remote_version.is_empty() || remote_version == env!("CARGO_PKG_VERSION") {
+        "En ny udgave af Open Dock er hentet. Genstart for at installere den.".to_string()
     } else {
-        format!(
-            "Open Dock {remote_version} er hentet og klar — genstart for at installere opdateringen."
-        )
+        format!("Open Dock {remote_version} er hentet. Genstart for at installere den.")
     };
     let result = app
         .notification()
@@ -1210,6 +1276,26 @@ mod tests {
         )
         .expect("gammelt manifest uden releases skal parse");
         assert!(old.releases.is_empty());
+    }
+
+    #[test]
+    fn baggrundstjek_udsaettes_og_springer_nylige_forsoeg_over() {
+        let minutes = |m: u64| Duration::from_secs(m * 60);
+        // Aldrig forsøgt, eller forsøgt for længe siden → tjek nu.
+        assert_eq!(next_check_wait(false, None), PERIODIC_CHECK_INTERVAL);
+        assert_eq!(
+            next_check_wait(false, Some(minutes(61))),
+            PERIODIC_CHECK_INTERVAL
+        );
+        // Fuldskærm udsætter, uanset hvor gammelt sidste forsøg er.
+        assert_eq!(next_check_wait(true, None), DEFERRED_CHECK_RETRY);
+        // Et forsøg for 45 min siden → vent de sidste 15 min, tjek ikke nu.
+        assert_eq!(next_check_wait(false, Some(minutes(45))), minutes(15));
+        let just_before = PERIODIC_CHECK_INTERVAL - Duration::from_millis(1);
+        assert_ne!(
+            next_check_wait(false, Some(just_before)),
+            PERIODIC_CHECK_INTERVAL
+        );
     }
 
     #[test]

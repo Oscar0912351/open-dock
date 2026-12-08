@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { WidgetBoot } from "../shared/bindings";
 import { t, useLocale } from "../shared/i18n";
 import { WeatherSprite } from "../shared/icons/WeatherSprite";
 import { ipc } from "../shared/ipc";
 import { fireIpc } from "../shared/logging";
 import { ClusterShell } from "./cluster/ClusterShell";
+import { shouldReduceMotion } from "./cluster/useClusterWindowResize";
 import { StateError } from "./components/States";
 import { useHoverReveal } from "./hooks/useHoverReveal";
 import { useWidgetEvents } from "./hooks/useWidgetEvents";
 import { renderWidget, WIDGET_REGISTRY } from "./registry";
-import { SceneContext } from "./scene";
+import { afterPaint, SceneContext } from "./scene";
 import {
   WidgetShell,
   type ClusterFrameInfo,
@@ -95,9 +96,26 @@ export function WidgetApp({ id }: WidgetAppProps) {
   const resolvedPlacement = placementState ?? boot?.placement ?? null;
   const theme = preferredTheme;
   const scale = instance?.scale ?? 1;
-  const scene = useMemo(() => boot?.sceneActive && !isEditing && !isDragging
-    ? { monitor, placement: resolvedPlacement, plan: boot.scenePlan ?? null, scale } : null,
-    [boot?.sceneActive, boot?.scenePlan, isEditing, isDragging, monitor, resolvedPlacement, scale]);
+  const look = boot?.sceneLook ?? 0;
+  const sceneActive = boot?.sceneActive ?? false;
+  const scenePlan = boot?.scenePlan ?? null;
+  const scene = useMemo(() => sceneActive && !isEditing && !isDragging
+    ? { monitor, placement: resolvedPlacement, plan: scenePlan, scale, look } : null,
+    [sceneActive, scenePlan, isEditing, isDragging, monitor, resolvedPlacement, scale, look]);
+
+  // How this widget last stood on the wallpaper decides how the dock returns.
+  const sceneKind = scene ? (scene.plan ? "composed" : "placed") : null;
+  const [lastScene, setLastScene] = useState<"composed" | "placed" | null>(null);
+  if (sceneKind && sceneKind !== lastScene) setLastScene(sceneKind);
+
+  // Rust keeps the window hidden after a scene until the dock is on screen.
+  const inScene = scene !== null;
+  const motion = appearance?.motion ?? "full";
+  useLayoutEffect(() => {
+    if (!look || inScene) return;
+    return afterPaint(() =>
+      fireIpc(ipc.widgetDockShown(look, shouldReduceMotion(motion) ? 0 : 180), "widget_dock_shown"));
+  }, [look, inScene, motion]);
 
   const hasPerWidgetGlassOverride =
     Boolean(instance?.themeOverride) || instance?.glassOverride != null;
@@ -164,7 +182,7 @@ export function WidgetApp({ id }: WidgetAppProps) {
         liveBackdrop={liveBackdrop}
         liveLuma={liveBackdrop ? liveLuma : null}
         radius={appearance?.radius ?? "round"}
-        motion={appearance?.motion ?? "full"}
+        motion={motion}
         glassStrength={glassStrength}
         accent={appearance?.accent ?? null}
         autoContrast={appearance?.autoContrast ?? true}
@@ -193,6 +211,7 @@ export function WidgetApp({ id }: WidgetAppProps) {
         }}
         glass={glassInfo}
         scene={scene}
+        returnedFrom={scene ? null : lastScene}
         clusterFrame={activeClusterFrame}
         onContextMenu={(event) => {
           event.preventDefault();

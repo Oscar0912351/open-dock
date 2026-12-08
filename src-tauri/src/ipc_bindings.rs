@@ -170,6 +170,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             crate::commands::widgets::widget_move,
             crate::commands::widgets::widget_ready,
             crate::commands::widgets::widget_scene_regions,
+            crate::commands::widgets::widget_dock_shown,
             crate::commands::widgets::widget_set_focusable,
             crate::commands::widgets::widget_context_menu,
             crate::commands::widgets::widget_live_luma,

@@ -25,6 +25,7 @@ use crate::{
 #[specta::specta]
 pub fn widget_scene_regions(
     window: tauri::WebviewWindow,
+    look: u32,
     rects: Vec<[i32; 4]>,
 ) -> Result<(), AppError> {
     if !window.label().starts_with("w-")
@@ -35,7 +36,22 @@ pub fn widget_scene_regions(
     {
         return Err(AppError::InvalidInput("Ugyldigt sceneområde".into()));
     }
-    crate::desktop::zorder::scene_regions(HWND(window.hwnd()?.0 as _), &rects)?;
+    crate::desktop::zorder::scene_regions(HWND(window.hwnd()?.0 as _), look, &rects)?;
+    Ok(())
+}
+
+/// The view has drawn the dock after a wallpaper scene.
+#[tauri::command]
+#[specta::specta]
+pub fn widget_dock_shown(
+    window: tauri::WebviewWindow,
+    look: u32,
+    fade_ms: u32,
+) -> Result<(), AppError> {
+    if !window.label().starts_with("w-") {
+        return Err(AppError::InvalidInput("Ugyldigt widgetvindue".into()));
+    }
+    crate::desktop::zorder::show_dock(HWND(window.hwnd()?.0 as _), look, fade_ms.min(400));
     Ok(())
 }
 

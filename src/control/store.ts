@@ -42,6 +42,9 @@ interface ControlStore {
   appVersion: string;
   locale: Locale;
   toasts: ControlToast[];
+  /** "Hvad er nyt" for en hentet, endnu ikke installeret opdatering er åben. */
+  pendingNotesOpen: boolean;
+  setPendingNotesOpen: (open: boolean) => void;
   setRoute: (route: ControlRoute, selectId?: string | null) => void;
   setSelectedWidgetId: (id: string | null) => void;
   pushToast: (toast: PushToastInput) => void;
@@ -86,6 +89,8 @@ export const useControlStore = create<ControlStore>((set, get) => ({
   appVersion: "0.1.0",
   locale: "da",
   toasts: [],
+  pendingNotesOpen: false,
+  setPendingNotesOpen: (pendingNotesOpen) => set({ pendingNotesOpen }),
   setRoute: (route, selectId) => {
     set({
       route,

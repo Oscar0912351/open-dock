@@ -129,6 +129,11 @@ button.cc-titlebar-update.is-ready:hover {
   opacity: 0.85;
 }
 
+/* "Hvad er nyt" står lige op ad genstart-knappen og hører sammen med den. */
+.cc-titlebar-update.is-notes {
+  margin-right: 6px;
+}
+
 button.cc-titlebar-update:focus-visible {
   outline: 2px solid var(--c-accent);
   outline-offset: 2px;
@@ -362,19 +367,22 @@ button.cc-titlebar-update:focus-visible {
 
 .cc-main::-webkit-scrollbar,
 .cc-drawer-body::-webkit-scrollbar,
+.cc-whatsnew-body::-webkit-scrollbar,
 .cc-select-list::-webkit-scrollbar {
   width: 6px;
 }
 
 .cc-main::-webkit-scrollbar-thumb,
 .cc-drawer-body::-webkit-scrollbar-thumb,
+.cc-whatsnew-body::-webkit-scrollbar-thumb,
 .cc-select-list::-webkit-scrollbar-thumb {
   background: var(--c-scroll-thumb);
   border-radius: 999px;
 }
 
 .cc-main::-webkit-scrollbar-thumb:hover,
-.cc-drawer-body::-webkit-scrollbar-thumb:hover {
+.cc-drawer-body::-webkit-scrollbar-thumb:hover,
+.cc-whatsnew-body::-webkit-scrollbar-thumb:hover {
   background: var(--c-scroll-thumb-hover);
 }
 

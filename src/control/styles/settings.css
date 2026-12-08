@@ -44,6 +44,8 @@
 
 .cc-update-banner-action {
   flex: none;
+  display: flex;
+  gap: 8px;
 }
 
 /* Connections list rows — same clean typographic rhythm as Generelt */
@@ -623,50 +625,4 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-/* Hvad er nyt — ændringsnoter fra opdateringen */
-.cc-update-banner-action {
-  display: flex;
-  gap: 8px;
-}
-
-.cc-whatsnew-release {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.cc-whatsnew-release + .cc-whatsnew-release {
-  padding-top: 16px;
-  border-top: 1px solid var(--c-line);
-}
-
-.cc-whatsnew-heading {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--c-ink-1);
-}
-
-.cc-whatsnew-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.cc-whatsnew-list {
-  margin: 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--c-ink-2);
-}
-
-.cc-whatsnew-foot {
-  display: flex;
-  justify-content: flex-end;
 }

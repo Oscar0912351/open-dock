@@ -76,12 +76,12 @@ fn expand(rect: &RECT, margin: i32) -> RECT {
     }
 }
 
-fn widget_rect(app: &AppHandle, label: &str) -> Option<RECT> {
+fn widget_rect(app: &AppHandle, label: &str) -> Option<(HWND, RECT)> {
     let window = app.get_webview_window(label)?;
     let hwnd = HWND(window.hwnd().ok()?.0 as _);
     let mut rect = RECT::default();
     unsafe { GetWindowRect(hwnd, &mut rect) }.ok()?;
-    Some(rect)
+    Some((hwnd, rect))
 }
 
 pub fn is_cursor_inside_widget(app: &AppHandle, label: &str) -> bool {
@@ -89,8 +89,10 @@ pub fn is_cursor_inside_widget(app: &AppHandle, label: &str) -> bool {
     if unsafe { GetCursorPos(&mut cursor) }.is_err() {
         return false;
     }
-    widget_rect(app, label)
-        .is_some_and(|rect| point_in_rect((cursor.x, cursor.y), &rect, HOVER_MARGIN_PX))
+    widget_rect(app, label).is_some_and(|(hwnd, rect)| {
+        point_in_rect((cursor.x, cursor.y), &rect, HOVER_MARGIN_PX)
+            && crate::desktop::zorder::point_on_widget(hwnd, cursor.x, cursor.y)
+    })
 }
 
 pub fn shutdown() {
@@ -192,7 +194,14 @@ pub fn start(app: AppHandle) {
                 };
                 min_distance =
                     min_distance.min(distance_to_rect(cursor_xy, &expand(&rect, HOVER_MARGIN_PX)));
-                let now_inside = cursor_ok && point_in_rect(cursor_xy, &rect, HOVER_MARGIN_PX);
+                // A scene window spans the monitor; only its islands count.
+                let now_inside = cursor_ok
+                    && point_in_rect(cursor_xy, &rect, HOVER_MARGIN_PX)
+                    && crate::desktop::zorder::point_on_widget(
+                        HWND(target.hwnd as _),
+                        cursor.x,
+                        cursor.y,
+                    );
                 if inside.insert(target.id, now_inside) != Some(now_inside) {
                     if let Err(err) =
                         crate::events::WidgetHoverEvent(WidgetHover { inside: now_inside })

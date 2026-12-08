@@ -1,4 +1,4 @@
-import { ArrowClockwise, Copy, DownloadSimple, Minus, NotePencil, Square, Warning, X } from "@phosphor-icons/react";
+import { ArrowClockwise, Copy, DownloadSimple, ListBullets, Minus, NotePencil, Square, Warning, X } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { UpdateStatus } from "../../shared/bindings";
 import { t } from "../../shared/i18n";
@@ -8,6 +8,7 @@ import { reportFailure } from "../../shared/logging";
 import { useTauriEvent } from "../../shared/hooks/useTauriEvent";
 import { useControlStore } from "../store";
 import { runIpc } from "../runIpc";
+import { describeBuild } from "../updateBuild";
 
 interface TitleBarProps {
   maximized?: boolean;
@@ -22,6 +23,7 @@ export function TitleBar({
   const route = useControlStore((s) => s.route);
   const editMode = useControlStore((s) => s.editMode);
   const setRoute = useControlStore((s) => s.setRoute);
+  const openNotes = useControlStore((s) => s.setPendingNotesOpen);
 
   const [update, setUpdate] = useState<UpdateStatus | null>(null);
   const [updatePct, setUpdatePct] = useState<number | null>(null);
@@ -51,6 +53,7 @@ export function TitleBar({
 
   const downloading =
     update?.state === "downloading" || update?.state === "available";
+  const hasNotes = (update?.pending.length ?? 0) > 0;
 
   return (
     <header className="cc-titlebar">
@@ -79,6 +82,16 @@ export function TitleBar({
         </div>
 
         <div className="cc-titlebar-actions">
+          {!showOnboarding && update?.state === "ready" && hasNotes && (
+            <button
+              type="button"
+              className="cc-titlebar-update is-notes"
+              onClick={() => openNotes(true)}
+            >
+              <ListBullets size={11} aria-hidden="true" />
+              {t("whatsNew.title")}
+            </button>
+          )}
           {!showOnboarding && update?.state === "ready" && (
             <button
               type="button"
@@ -94,10 +107,14 @@ export function TitleBar({
             <button
               type="button"
               className="cc-titlebar-update is-downloading"
-              title={t("settings.updateHelpDownloading", {
-                version: update?.latest?.version ?? "",
-              })}
-              onClick={() => setRoute("settings")}
+              title={
+                update?.latest
+                  ? t("settings.updateHelpDownloading", {
+                      build: describeBuild(update.latest, update.version),
+                    })
+                  : undefined
+              }
+              onClick={() => (hasNotes ? openNotes(true) : setRoute("settings"))}
             >
               <DownloadSimple size={11} aria-hidden="true" />
               {updatePct !== null ? `${updatePct} %` : t("settings.updateDownloadingShort")}

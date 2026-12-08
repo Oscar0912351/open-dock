@@ -7,7 +7,7 @@ import { DepthInk } from "../DepthInk";
 import { validTimeZone } from "../kinds/clock/Clock";
 import { resolveClockSettings } from "../kinds/clock/settings";
 import { useClock } from "../kinds/clock/useClock";
-import { SCENE_DATE_EM, SceneContext } from "../scene";
+import { afterPaint, SCENE_DATE_EM, SceneContext } from "../scene";
 import { ClusterModuleView, type ClusterModuleSharedData } from "./CompactModules";
 
 function slotInk(slot: SceneSlot) {
@@ -53,7 +53,9 @@ interface Props {
 
 export function DesktopCluster({ modules, modes, shared, expandedId, onToggle, pillBar }: Props) {
   const root = useRef<HTMLDivElement>(null);
-  const plan = useContext(SceneContext)?.plan ?? null;
+  const scene = useContext(SceneContext);
+  const plan = scene?.plan ?? null;
+  const look = scene?.look ?? 0;
   // Same rule as the planner in Rust: the first clock that is not switched off.
   const clock = modules.find(m => m.kind === "clock" && (pillBar || m.defaultMode !== "hidden"));
   const rest = modules.filter(m => m !== clock);
@@ -83,13 +85,21 @@ export function DesktopCluster({ modules, modes, shared, expandedId, onToggle, p
       const key = JSON.stringify(rects);
       if (key === previous) return;
       previous = key;
-      fireIpc(ipc.widgetSceneRegions(rects), "widget_scene_regions");
+      fireIpc(ipc.widgetSceneRegions(look, rects), "widget_scene_regions");
     };
-    const observer = new ResizeObserver(update);
-    for (const node of [el, ...islands]) observer.observe(node);
-    update();
-    return () => observer.disconnect();
-  }, [layoutKey, clock?.id, plan]);
+    // The window stays hidden until this layout is on screen; cut out
+    // earlier, the islands would show the dock's last frame.
+    let observer: ResizeObserver | null = null;
+    const cancel = afterPaint(() => {
+      observer = new ResizeObserver(update);
+      for (const node of [el, ...islands]) observer.observe(node);
+      update();
+    });
+    return () => {
+      cancel();
+      observer?.disconnect();
+    };
+  }, [layoutKey, clock?.id, plan, look]);
 
   const view = (m: ClusterModule) => (
     <div key={m.id} className="scene-module" data-island>

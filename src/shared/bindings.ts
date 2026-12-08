@@ -34,7 +34,9 @@ export const commands = {
 	widgetRestore: (instance: WidgetInstance_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<WidgetInstance_Serialize>("widget_restore", { instance }, options),
 	widgetMove: (id: string, monitor: string, x: number, y: number, options?: InvokeOptions) => __TAURI_INVOKE<WidgetInstance_Serialize>("widget_move", { id, monitor, x, y }, options),
 	widgetReady: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<WidgetBoot_Serialize>("widget_ready", { id }, options),
-	widgetSceneRegions: (rects: ([number, number, number, number])[], options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_scene_regions", { rects }, options),
+	widgetSceneRegions: (look: number, rects: ([number, number, number, number])[], options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_scene_regions", { look, rects }, options),
+	/**  The view has drawn the dock after a wallpaper scene. */
+	widgetDockShown: (look: number, fadeMs: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_dock_shown", { look, fadeMs }, options),
 	widgetSetFocusable: (id: string, focusable: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_set_focusable", { id, focusable }, options),
 	widgetContextMenu: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_context_menu", { id }, options),
 	widgetLiveLuma: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<WidgetLiveLuma_Serialize>("widget_live_luma", { id }, options),
@@ -1424,6 +1426,8 @@ export type WidgetBoot_Deserialize = {
 	appearance: Appearance_Deserialize,
 	sceneActive: boolean,
 	scenePlan?: ScenePlan_Deserialize | null,
+	/**  Counts the switches between dock and scene; the view answers with it. */
+	sceneLook: number,
 	effectiveEngine: GlassEngine,
 	liveBackdrop: boolean,
 	monitor?: MonitorInfo | null,
@@ -1440,6 +1444,8 @@ export type WidgetBoot_Serialize = {
 	appearance: Appearance_Serialize,
 	sceneActive: boolean,
 	scenePlan: ScenePlan_Serialize | null,
+	/**  Counts the switches between dock and scene; the view answers with it. */
+	sceneLook: number,
 	effectiveEngine: GlassEngine,
 	liveBackdrop: boolean,
 	monitor: MonitorInfo | null,
@@ -1496,6 +1502,8 @@ export type WidgetGlassState_Deserialize = {
 	appearance: Appearance_Deserialize,
 	sceneActive: boolean,
 	scenePlan?: ScenePlan_Deserialize | null,
+	/**  Counts the switches between dock and scene; the view answers with it. */
+	sceneLook: number,
 	effectiveEngine: GlassEngine,
 	liveBackdrop: boolean,
 };
@@ -1504,6 +1512,8 @@ export type WidgetGlassState_Serialize = {
 	appearance: Appearance_Serialize,
 	sceneActive: boolean,
 	scenePlan: ScenePlan_Serialize | null,
+	/**  Counts the switches between dock and scene; the view answers with it. */
+	sceneLook: number,
 	effectiveEngine: GlassEngine,
 	liveBackdrop: boolean,
 };

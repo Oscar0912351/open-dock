@@ -59,6 +59,8 @@ pub struct WidgetGlassState {
     pub appearance: Appearance,
     pub scene_active: bool,
     pub scene_plan: Option<ScenePlan>,
+    /// Counts the switches between dock and scene; the view answers with it.
+    pub scene_look: u32,
     pub effective_engine: GlassEngine,
     pub live_backdrop: bool,
 }
@@ -100,6 +102,8 @@ pub struct WidgetBoot {
     pub appearance: Appearance,
     pub scene_active: bool,
     pub scene_plan: Option<ScenePlan>,
+    /// Counts the switches between dock and scene; the view answers with it.
+    pub scene_look: u32,
     pub effective_engine: GlassEngine,
     pub live_backdrop: bool,
     pub monitor: Option<MonitorInfo>,

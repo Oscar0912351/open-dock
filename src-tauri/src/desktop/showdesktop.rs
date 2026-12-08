@@ -19,12 +19,13 @@ use windows::{
         UI::{
             Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
             WindowsAndMessaging::{
-                FindWindowExW, GetClassNameW, GetForegroundWindow, GetTopWindow, GetWindow,
-                GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+                FindWindowExW, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetTopWindow,
+                GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
                 IsWindowVisible, IsZoomed, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
-                EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, GWL_EXSTYLE, GWL_STYLE,
-                GW_HWNDNEXT, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WS_CAPTION,
-                WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+                EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART,
+                GUITHREADINFO, GUI_INMOVESIZE, GWL_EXSTYLE, GWL_STYLE, GW_HWNDNEXT,
+                WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WS_CAPTION, WS_EX_TOOLWINDOW,
+                WS_EX_TOPMOST,
             },
         },
     },
@@ -57,7 +58,7 @@ pub fn install() -> windows::core::Result<()> {
     HOOK.store(hook.0 as isize, Ordering::Release);
     let layout = unsafe {
         SetWinEventHook(
-            EVENT_SYSTEM_MOVESIZEEND,
+            EVENT_SYSTEM_MOVESIZESTART,
             EVENT_SYSTEM_MINIMIZEEND,
             None,
             Some(on_layout),
@@ -136,6 +137,16 @@ fn blockers(scan: DesktopScan, first_only: bool) -> Option<Vec<RECT>> {
         };
     }
     None
+}
+
+/// True while the user drags or resizes the foreground window. Asked fresh
+/// each time, so a missed end-of-move event cannot leave it stuck.
+pub fn move_in_progress() -> bool {
+    let mut info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    unsafe { GetGUIThreadInfo(0, &mut info) }.is_ok() && info.flags.contains(GUI_INMOVESIZE)
 }
 
 pub fn foreground_is_desktop() -> bool {
@@ -346,7 +357,10 @@ unsafe extern "system" fn on_layout(
 ) {
     if matches!(
         event,
-        EVENT_SYSTEM_MOVESIZEEND | EVENT_SYSTEM_MINIMIZESTART | EVENT_SYSTEM_MINIMIZEEND
+        EVENT_SYSTEM_MOVESIZESTART
+            | EVENT_SYSTEM_MOVESIZEEND
+            | EVENT_SYSTEM_MINIMIZESTART
+            | EVENT_SYSTEM_MINIMIZEEND
     ) {
         super::fullscreen::trigger_check();
     }

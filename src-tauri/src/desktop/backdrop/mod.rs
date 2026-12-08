@@ -848,6 +848,53 @@ pub fn set_idle_visible(widget_hwnd: HWND, visible: bool, duration_ms: u32) {
     });
 }
 
+/// The glass of a dock on its way back from the wallpaper stays transparent
+/// until the view has drawn the dock, then fades in with it. Capture keeps
+/// running meanwhile, so the first frame anyone sees is a real one.
+pub fn set_veiled(widget_hwnd: HWND, veiled: bool, duration_ms: u32) {
+    if !super::is_ui_thread() {
+        return;
+    }
+    RUNTIME.with(|cell| {
+        let slot = cell.borrow();
+        let Some(rt) = slot.as_ref() else {
+            return;
+        };
+        let Some(entry) = rt.entries.get(&(widget_hwnd.0 as isize)) else {
+            return;
+        };
+        // Hidden on idle: the reveal on hover brings the opacity back itself.
+        if entry.hidden_idle {
+            return;
+        }
+        let _ = entry.visual.StopAnimation(h!("Opacity"));
+        if veiled {
+            let _ = entry.visual.SetOpacity(0.0);
+            return;
+        }
+        let fade = (duration_ms > 0)
+            .then(|| rt.compositor.CreateScalarKeyFrameAnimation().ok())
+            .flatten();
+        let Some(anim) = fade else {
+            let _ = entry.visual.SetOpacity(1.0);
+            return;
+        };
+        let _ = anim.SetDuration(TimeSpan {
+            Duration: i64::from(duration_ms) * 10_000,
+        });
+        // A capture that has just started often reports the widget's own
+        // area as black in its first frame (logged as luma 0.000). Give it
+        // a few frames before the glass shows.
+        let _ = anim.SetDelayTime(TimeSpan {
+            Duration: 50 * 10_000,
+        });
+        let _ = anim.InsertKeyFrame(1.0, 1.0);
+        if entry.visual.StartAnimation(h!("Opacity"), &anim).is_err() {
+            let _ = entry.visual.SetOpacity(1.0);
+        }
+    });
+}
+
 pub fn animate_cluster_box(
     widget_hwnd: HWND,
     from_h_u: f64,

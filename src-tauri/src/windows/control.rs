@@ -55,6 +55,7 @@ pub fn open(app: &AppHandle, route: Option<String>) -> Result<(), AppError> {
         .filter(|s| !s.is_empty())
         .map(str::to_string);
 
+    crate::update::check_when_opened(app);
     if let Some(control) = app.get_webview_window("control") {
         let _ = control.unminimize();
         control.show()?;

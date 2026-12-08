@@ -30,6 +30,7 @@ import { Select } from "../components/Select";
 import { Switch } from "../components/Switch";
 import { runIpc } from "../runIpc";
 import { useControlStore } from "../store";
+import { formatBuildDate } from "../updateBuild";
 import { AgentsDrawer } from "./settings/AgentsDrawer";
 import { buildBugReport } from "./settings/bugReport";
 import { ConnectionRow } from "./settings/ConnectionRow";
@@ -333,6 +334,11 @@ export function Settings() {
                 </h3>
                 <p className="cc-about-sub">
                   <span>{update.statusLabel}</span>
+                  {update.info?.currentBuildId != null && (
+                    <span className="cc-about-stats">
+                      · {t("settings.aboutBuild", { date: formatBuildDate(update.info.currentBuildId) })}
+                    </span>
+                  )}
                   {statsText && <span className="cc-about-stats">· {statsText}</span>}
                 </p>
               </div>
