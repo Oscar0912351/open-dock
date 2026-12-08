@@ -1,4 +1,5 @@
 import type { ClusterModuleRenderProps } from "../../cluster/clusterModuleShared";
+import { DepthInk } from "../../DepthInk";
 import { MapPin } from "@phosphor-icons/react";
 import { memo, type MouseEvent } from "react";
 import type { ClusterModule } from "../../../shared/bindings";
@@ -70,7 +71,7 @@ const WeatherClusterMod = memo(function WeatherClusterMod({
             </div>
             <div className="row g8" style={{ alignItems: "baseline", marginTop: "calc(2 * var(--u))" }}>
               <span className="display-m" style={{ fontSize: "calc(30 * var(--u))" }}>
-                {current ? fmtT(current.tempC) : t("state.dash")}
+                <DepthInk>{current ? fmtT(current.tempC) : t("state.dash")}</DepthInk>
               </span>
               <span className="meta trunc">
                 {wmo ? wmo.label : status === "error" ? t("state.error") : t("weather.pickPlace")}

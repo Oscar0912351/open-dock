@@ -1148,7 +1148,7 @@ mod tests {
         let rtv = rtv.unwrap();
 
         converter
-            .convert(&ctx, &srv, &rtv, 4, 1, 1.0 / sdr_scale)
+            .convert(&ctx, &srv, &rtv, r(0, 0, 4, 1), 1.0 / sdr_scale)
             .expect("HDR->SDR convert");
 
         let staging_desc = D3D11_TEXTURE2D_DESC {

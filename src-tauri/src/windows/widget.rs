@@ -495,7 +495,32 @@ fn apply_widget_glass(
         glass::is_windows_10_2004_or_newer(),
         transparency_enabled,
     );
-    let mode = glass::widget_glass_mode(appearance, instance, game_overlay, win11, wallpaper_mode);
+    let state = app.state::<AppState>();
+    let clear =
+        state.clear_desktop.load(Ordering::Acquire) && !state.edit_mode.load(Ordering::Acquire);
+    let mode = glass::widget_glass_mode(
+        appearance,
+        instance,
+        clear,
+        game_overlay,
+        win11,
+        wallpaper_mode,
+    );
+    if let Ok(raw) = window.hwnd() {
+        let was_scene = zorder::set_scene(HWND(raw.0 as _), mode.scene);
+        if instance.cluster.is_some() && (mode.scene || was_scene) {
+            if let Err(error) = apply_window_geometry(app, window, instance, monitors) {
+                log::warn!("Kunne ikke skifte klyngens skrivebordsvisning: {error}");
+            }
+            if let Some(p) = monitors::compute_widget_placement(
+                &instance.id.to_string(),
+                window,
+                &state.monitors.read(),
+            ) {
+                emit_placement(app, window.label(), &p);
+            }
+        }
+    }
     let effective_theme = instance.theme_override.unwrap_or(appearance.theme_id);
     glass::apply_window_glass(window, mode.engine, effective_theme);
     let live_backdrop =
@@ -753,6 +778,17 @@ pub fn cluster_set_window_size(
         48.0
     };
 
+    // Keep the normal dock's adaptive size ready for restore. A scene rect
+    // belongs to the wallpaper, never to the saved drag/resize placement.
+    let hwnd = HWND(window.hwnd()?.0 as _);
+    if zorder::in_scene(hwnd) {
+        state
+            .cluster_sizes
+            .write()
+            .insert(id, (clamped_w, clamped_h));
+        return Ok(());
+    }
+
     let phys_w = (clamped_w * instance.scale as f64 * scale)
         .round()
         .clamp(1.0, mon.work_area.width.max(1) as f64) as i32;
@@ -771,7 +807,6 @@ pub fn cluster_set_window_size(
         cur_pos.y.clamp(mon.work_area.y, max_y)
     };
 
-    let hwnd = HWND(window.hwnd()?.0 as _);
     zorder::set_window_rect(hwnd, phys_x, phys_y, phys_w, phys_h)?;
     if backdrop::is_live(hwnd) {
         backdrop::sync_from_widget(hwnd);
@@ -816,7 +851,28 @@ fn apply_window_geometry(
     monitors: &[MonitorInfo],
 ) -> Result<(), AppError> {
     let base_size = effective_base_size(app, instance);
-    if let Some(geom) = monitors::resolve_placement_with_size(instance, monitors, base_size) {
+    if let Some(mut geom) = monitors::resolve_placement_with_size(instance, monitors, base_size) {
+        if let Some(cluster) = &instance.cluster {
+            if zorder::in_scene(HWND(window.hwnd()?.0 as _)) {
+                if let Some(mon) = monitors.iter().find(|m| m.name == geom.monitor_name) {
+                    let alone = app.state::<AppState>().config.read_with(|cfg| {
+                        !cfg.widgets.iter().any(|w| {
+                            w.id != instance.id
+                                && monitors::find_target_monitor(&w.placement.monitor, monitors)
+                                    .is_some_and(|m| m.name == mon.name)
+                        })
+                    });
+                    if alone {
+                        monitors::compose_scene_box(
+                            &mut geom,
+                            mon,
+                            instance.scale as f64,
+                            cluster.modules.len(),
+                        );
+                    }
+                }
+            }
+        }
         // plan/02 §8 punkt 5: set_position(PhysicalPosition) før set_size(PhysicalSize)
         window.set_position(PhysicalPosition::new(geom.phys_x, geom.phys_y))?;
         window.set_size(PhysicalSize::new(geom.phys_w, geom.phys_h))?;

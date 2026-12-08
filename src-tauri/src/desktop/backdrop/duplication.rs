@@ -112,15 +112,15 @@ struct MonitorGpuPipeline {
     desktop_bitmap: ID2D1Bitmap1,
     hdr_converter: Option<HdrToSdrConverter>,
     hdr_input: Option<HdrInputCache>,
-    last_frame_was_hdr: bool,
     logged_format: Option<DXGI_FORMAT>,
-    content_dirty: bool,
+    pending_pixels: Option<RECT>,
     last_ingest_format: Option<DXGI_FORMAT>,
     color_matrix_fx: ID2D1Effect,
     _border_fx: ID2D1Effect,
     blur_fx: ID2D1Effect,
     sat_fx: ID2D1Effect,
     luma_staging: Option<(ID3D11Texture2D, u32, u32)>,
+    last_luma: Option<(RECT, f32)>,
 }
 
 fn find_adapter_and_output(
@@ -384,15 +384,15 @@ impl MonitorGpuPipeline {
             desktop_bitmap,
             hdr_converter: None,
             hdr_input: None,
-            last_frame_was_hdr: false,
             logged_format: None,
-            content_dirty: false,
+            pending_pixels: None,
             last_ingest_format: None,
             color_matrix_fx,
             _border_fx: border_fx,
             blur_fx,
             sat_fx,
             luma_staging: None,
+            last_luma: None,
         })
     }
 
@@ -440,14 +440,14 @@ impl MonitorGpuPipeline {
         src: &ID3D11Texture2D,
         dirty_rects: &[RECT],
         force_full: bool,
-    ) -> bool {
+    ) -> Option<RECT> {
         if force_full {
             unsafe {
                 self.d3d_context.CopyResource(dst, src);
             }
-            return true;
+            return Some(self.desktop_bounds());
         }
-        let mut copied = false;
+        let mut copied = None;
         for r in regions_to_copy(
             dirty_rects,
             self.desktop_tex_desc.Width,
@@ -473,9 +473,18 @@ impl MonitorGpuPipeline {
                     Some(&src_box as *const D3D11_BOX),
                 );
             }
-            copied = true;
+            copied = Some(union_bounds(copied, r));
         }
         copied
+    }
+
+    fn desktop_bounds(&self) -> RECT {
+        RECT {
+            left: 0,
+            top: 0,
+            right: self.desktop_tex_desc.Width as i32,
+            bottom: self.desktop_tex_desc.Height as i32,
+        }
     }
 
     fn ingest_desktop_frame(
@@ -522,10 +531,9 @@ impl MonitorGpuPipeline {
             )?
             .tex
             .clone();
-            self.last_frame_was_hdr = true;
             self.copy_frame_regions(&input_tex, tex, dirty_rects, full || !cache_fresh)
         } else if desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM {
-            self.last_frame_was_hdr = false;
+            self.hdr_input = None;
             self.copy_frame_regions(&self.desktop_tex, tex, dirty_rects, full)
         } else {
             return Err(format!(
@@ -535,35 +543,42 @@ impl MonitorGpuPipeline {
         };
 
         self.last_ingest_format = Some(desc.Format);
-        if copied {
-            self.content_dirty = true;
+        if let Some(area) = copied {
+            // A desktop update can arrive without a widget draw. Keep earlier
+            // damage until conversion succeeds, but never carry old dimensions forward.
+            self.pending_pixels = Some(if full {
+                area
+            } else {
+                union_bounds(self.pending_pixels, area)
+            });
         }
         Ok(())
     }
 
-    // Før hver draw: konverter HDR-cache -> desktop_tex (fuld frame) og
-    // invalider D2D-grafens input — kun når nyt indhold er ankommet.
     fn prepare_for_draw(&mut self) {
-        if !self.content_dirty {
+        let Some(area) = self.pending_pixels else {
             return;
+        };
+        if self
+            .last_luma
+            .is_some_and(|(rect, _)| rects_intersect(rect, area))
+        {
+            self.last_luma = None;
         }
-        if self.last_frame_was_hdr {
-            if let (Some(ref conv), Some(ref cache)) = (&self.hdr_converter, &self.hdr_input) {
-                let inv_scale = 1.0 / self.color_info.sdr_white_scale.max(1.0);
-                if let Err(err) = conv.convert(
-                    &self.d3d_context,
-                    &cache.srv,
-                    &self.desktop_rtv,
-                    cache.width,
-                    cache.height,
-                    inv_scale,
-                ) {
-                    log::warn!("CaptureD2d HDR-konvertering før tegning fejlede: {err}");
-                    return;
-                }
+        if let (Some(conv), Some(cache)) = (&self.hdr_converter, &self.hdr_input) {
+            let inv_scale = 1.0 / self.color_info.sdr_white_scale.max(1.0);
+            if let Err(err) = conv.convert(
+                &self.d3d_context,
+                &cache.srv,
+                &self.desktop_rtv,
+                area,
+                inv_scale,
+            ) {
+                log::warn!("CaptureD2d HDR-konvertering før tegning fejlede: {err}");
+                return;
             }
         }
-        self.content_dirty = false;
+        self.pending_pixels = None;
         unsafe {
             self.color_matrix_fx.SetInput(0, &self.desktop_bitmap, true);
         }
@@ -591,6 +606,19 @@ impl MonitorGpuPipeline {
         }
         let width = (right - left) as u32;
         let height = (bottom - top) as u32;
+        // A change in the blur margin can redraw the glass without changing
+        // the unblurred pixels used for contrast. Avoid a synchronous GPU readback.
+        let sample_rect = RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        if let Some((prev, luma)) = self.last_luma {
+            if prev == sample_rect {
+                return Some(luma);
+            }
+        }
 
         let reuse = matches!(
             self.luma_staging.as_ref(),
@@ -687,14 +715,15 @@ impl MonitorGpuPipeline {
         unsafe {
             self.d3d_context.Unmap(&staging_res, 0);
         }
+        self.last_luma = luma.map(|value| (sample_rect, value));
         luma
     }
 
     fn reconvert_cached_hdr(&mut self) -> Result<bool, String> {
-        if !self.last_frame_was_hdr || self.hdr_input.is_none() {
+        if self.hdr_input.is_none() {
             return Ok(false);
         }
-        self.content_dirty = true;
+        self.pending_pixels = Some(self.desktop_bounds());
         Ok(true)
     }
 
@@ -807,6 +836,15 @@ impl MonitorGpuPipeline {
         }
         Ok(())
     }
+}
+
+fn union_bounds(previous: Option<RECT>, area: RECT) -> RECT {
+    previous.map_or(area, |p| RECT {
+        left: p.left.min(area.left),
+        top: p.top.min(area.top),
+        right: p.right.max(area.right),
+        bottom: p.bottom.max(area.bottom),
+    })
 }
 
 fn should_log_draw_error(last: &mut Option<(HRESULT, Instant)>, hr: HRESULT) -> bool {
@@ -1064,7 +1102,7 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
 
         let need_color_check = duplication.is_some()
             && (color_dirty
-                || ((pipeline.last_frame_was_hdr || pipeline.color_info.hdr_enabled)
+                || ((pipeline.hdr_input.is_some() || pipeline.color_info.hdr_enabled)
                     && last_color_poll.elapsed() >= Duration::from_secs(2)));
         if need_color_check {
             last_color_poll = Instant::now();

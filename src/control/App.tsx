@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ControlTheme } from "../shared/bindings";
+import type { ControlTheme, WhatsNew } from "../shared/bindings";
+import { t } from "../shared/i18n";
 import { DockLogo } from "../shared/icons/DockLogo";
 import { WeatherSprite } from "../shared/icons/WeatherSprite";
-import { windowControls } from "../shared/ipc";
+import { ipc, windowControls } from "../shared/ipc";
 import { reportFailure } from "../shared/logging";
 import { useTauriEvent } from "../shared/hooks/useTauriEvent";
 import { Sidebar } from "./components/Sidebar";
 import { TitleBar } from "./components/TitleBar";
+import { WhatsNewDrawer } from "./components/WhatsNew";
 import { ToastStack } from "./components/Toast";
 import { Desktop } from "./routes/Desktop";
 import { Gallery } from "./routes/Gallery";
 import { Onboarding } from "./routes/Onboarding";
 import { Settings } from "./routes/Settings";
 import { Wallpapers } from "./routes/Wallpapers";
+import { runIpc } from "./runIpc";
 import { initControlStore, useControlStore } from "./store";
 
 const onWindowResized = (cb: (payload: void) => void) => windowControls.onResized(() => cb());
@@ -31,6 +34,27 @@ export function App() {
 
   useEffect(() => {
     return initControlStore();
+  }, []);
+
+  // Noter fra en netop gennemført opdatering vises én gang, når kontrolcentret
+  // åbner efter genstarten. Rust sletter dem først, når de er lukket.
+  const [whatsNew, setWhatsNew] = useState<WhatsNew | null>(null);
+  useEffect(() => {
+    if (onboarded !== true) return;
+    let cancelled = false;
+    void ipc
+      .updateWhatsNew()
+      .then((next) => {
+        if (!cancelled) setWhatsNew(next);
+      })
+      .catch((reason: unknown) => reportFailure("update_whats_new", reason));
+    return () => {
+      cancelled = true;
+    };
+  }, [onboarded]);
+  const closeWhatsNew = useCallback(() => {
+    setWhatsNew(null);
+    runIpc(ipc.updateWhatsNewDismiss(), "update_whats_new_dismiss");
   }, []);
 
   useEffect(() => {
@@ -144,6 +168,14 @@ export function App() {
         </main>
       </div>
       {showOnboarding && <Onboarding />}
+      {whatsNew && (
+        <WhatsNewDrawer
+          open
+          subtitle={t("whatsNew.updatedTo", { version: whatsNew.version })}
+          releases={whatsNew.releases}
+          onClose={closeWhatsNew}
+        />
+      )}
       <ToastStack />
     </section>
   );

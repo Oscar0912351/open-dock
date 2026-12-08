@@ -495,18 +495,6 @@ pub fn scan_devin_cached(
 }
 
 fn extract_devin_todo(conn: &rusqlite::Connection, session_id: &str) -> Option<AgentTodoProgress> {
-    let last_user_row_id: Option<i64> = conn
-        .query_row(
-            "SELECT MAX(row_id) FROM message_nodes \
-             WHERE session_id = ?1 \
-               AND json_extract(chat_message, '$.role') = 'user' \
-               AND json_extract(chat_message, '$.metadata.is_user_input') = 1",
-            [session_id],
-            |r| r.get(0),
-        )
-        .ok()
-        .flatten();
-
     if let Ok(mut stmt) = conn.prepare(
         "SELECT row_id, chat_message FROM message_nodes \
          WHERE session_id = ?1 \
@@ -520,10 +508,8 @@ fn extract_devin_todo(conn: &rusqlite::Connection, session_id: &str) -> Option<A
         }) {
             for (row_id, raw_msg) in iter.flatten() {
                 if let Some(todo) = parse_devin_message_todo(&raw_msg) {
-                    if let Some(user_rid) = last_user_row_id {
-                        if row_id < user_rid && todo.done >= todo.total {
-                            return None;
-                        }
+                    if todo.done >= todo.total && newer_user_turn(conn, session_id, row_id) {
+                        return None;
                     }
                     return Some(todo);
                 }
@@ -550,6 +536,21 @@ fn extract_devin_todo(conn: &rusqlite::Connection, session_id: &str) -> Option<A
     }
 
     None
+}
+
+fn newer_user_turn(conn: &rusqlite::Connection, session_id: &str, row_id: i64) -> bool {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM message_nodes \
+         WHERE session_id = ?1 AND row_id > ?2 \
+           AND json_extract(chat_message, '$.role') = 'user' \
+           AND json_extract(chat_message, '$.metadata.is_user_input') = 1)",
+        (session_id, row_id),
+        |r| r.get(0),
+    )
+    .unwrap_or_else(|err| {
+        log::debug!(target: "provider:agents", "Kunne ikke tjekke for nyere brugerinput: {err}");
+        false
+    })
 }
 
 fn parse_devin_message_todo(raw_msg: &str) -> Option<AgentTodoProgress> {

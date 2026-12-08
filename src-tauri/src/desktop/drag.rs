@@ -34,6 +34,11 @@ struct DragOtherItem {
 pub fn set_edit_mode(app: &AppHandle, on: bool) -> Result<(), AppError> {
     let state = app.state::<AppState>();
     state.edit_mode.store(on, Ordering::Release);
+    if on && state.clear_desktop.swap(false, Ordering::AcqRel) {
+        // A long-press may start a drag in this same call; never take its
+        // origin from the temporary wallpaper composition.
+        widget::reapply_glass_all(app);
+    }
 
     if !on {
         *state.selected_widget.write() = None;

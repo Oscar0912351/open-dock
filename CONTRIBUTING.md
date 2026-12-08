@@ -48,7 +48,12 @@ cargo deny check --manifest-path src-tauri/Cargo.toml
 5. **Win32 subclassing safety:** Maintain proper `SetWindowSubclass` / `RemoveWindowSubclass` cleanup on `WM_NCDESTROY`, preserve `HWND` lifetime guarantees, and avoid blocking the UI message loop.
 6. **Zero runtime panics:** Avoid `.unwrap()` / `.expect()` in Rust runtime paths (return `Result<_, AppError>` and log with context).
 
+## Release Notes
+
+Every user-visible change (new feature, improvement, bug fix) gets its own file in `changes/`, shown in the app under "Hvad er nyt" when the update arrives. See [`changes/README.md`](./changes/README.md) for the format. Internal changes (refactors, tests, CI, docs) need no file. `npm run publish` archives the notes to `changes/released.json` and `CHANGELOG.md` and clears them once the release is published.
+
 ## Pull Requests
 
 - Keep PRs focused and well-scoped.
+- Add a `changes/*.md` note if users will notice the change.
 - Describe the Windows version / display setup (single vs multi-monitor, DPI scale) you tested on, especially for `src-tauri/src/desktop/` or `src-tauri/src/wallpaper/` changes.

@@ -25,6 +25,7 @@ import { useSystemHistory } from "../kinds/system/useSystemHistory";
 import { resolveWeatherSettings } from "../kinds/weather/settings";
 import type { ClusterFrameInfo } from "../WidgetShell";
 import { ClusterModuleView, ClusterPillBarHeader, type ClusterModuleSharedData } from "./CompactModules";
+import { DesktopCluster } from "./DesktopCluster";
 import { useHysteresisSignal } from "./useHysteresisSignal";
 import { shouldReduceMotion, useClusterWindowResize } from "./useClusterWindowResize";
 import { useMediaActivitySignal } from "./useMediaActivity";
@@ -37,6 +38,7 @@ import {
 import "./cluster.css";
 
 interface ClusterShellProps {
+  desktopScene?: boolean;
   instance: WidgetInstance;
   cluster: ClusterConfig;
   theme: ThemeId;
@@ -77,6 +79,7 @@ function runViewTransition(motion: MotionPreset, preview: boolean, update: () =>
 }
 
 export function ClusterShell({
+  desktopScene = false,
   instance,
   cluster,
   theme,
@@ -495,6 +498,10 @@ export function ClusterShell({
     onModuleFocus: reportModuleFocus,
   };
 
+  if (desktopScene) {
+    return <DesktopCluster modules={cluster.modules} modes={modes} expandedId={manualExpandedId}
+      shared={shared} onToggle={handleToggleExpand} pillBar={isPillBar} />;
+  }
   if (isPillBar) {
     const expandedMod = cluster.modules.find((m) => modes.get(m.id) === "expanded") ?? null;
     const hasChips = cluster.modules.some(

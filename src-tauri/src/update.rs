@@ -76,6 +76,192 @@ pub struct ReleaseManifest {
     pub size: u64,
     #[serde(default)]
     pub notes: Option<String>,
+    /// Ændringsnoter for dette og de seneste builds (nyeste først), samlet fra
+    /// changes/*.md af scripts/build-release.mjs. Ikke dækket af signaturen —
+    /// vises derfor kun som ren tekst og trimmes i sanitize_releases().
+    #[serde(default, deserialize_with = "lenient_vec")]
+    #[specta(type = Vec<ReleaseEntry>)]
+    pub releases: Vec<ReleaseEntry>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ChangeKind {
+    New,
+    Improved,
+    Fixed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseChange {
+    pub kind: ChangeKind,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseEntry {
+    pub version: String,
+    pub build_id: i64,
+    #[serde(default, deserialize_with = "lenient_vec")]
+    #[specta(type = Vec<ReleaseChange>)]
+    pub changes: Vec<ReleaseChange>,
+}
+
+/// Hvad der er kommet til siden brugerens forrige build — vises én gang efter
+/// en gennemført opdatering.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WhatsNew {
+    pub from_build_id: i64,
+    pub to_build_id: i64,
+    pub version: String,
+    pub releases: Vec<ReleaseEntry>,
+}
+
+const MAX_RELEASES: usize = 10;
+const MAX_CHANGES_PER_RELEASE: usize = 30;
+const MAX_CHANGE_CHARS: usize = 400;
+
+/// Et ukendt eller defekt element (fx en ny ChangeKind fra et senere build) må
+/// aldrig vælte hele manifestet og dermed selve opdateringen — det springes over.
+fn lenient_vec<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let raw = serde_json::Value::deserialize(deserializer)?;
+    let serde_json::Value::Array(items) = raw else {
+        return Ok(Vec::new());
+    };
+    Ok(items
+        .into_iter()
+        .filter_map(|item| match serde_json::from_value(item) {
+            Ok(value) => Some(value),
+            Err(err) => {
+                log::warn!(target: "update", "Springer ugyldigt element i ændringsnoter over: {err}");
+                None
+            }
+        })
+        .collect())
+}
+
+/// Trimmer og begrænser noterne fra et (usigneret) manifest: nyeste først, ét
+/// entry pr. build, tomme linjer væk og hårde lofter på antal og længde.
+fn sanitize_releases(releases: Vec<ReleaseEntry>) -> Vec<ReleaseEntry> {
+    let mut out: Vec<ReleaseEntry> = Vec::new();
+    for mut entry in releases {
+        if entry.build_id <= 0 || out.iter().any(|e| e.build_id == entry.build_id) {
+            continue;
+        }
+        entry.version = entry.version.trim().chars().take(32).collect();
+        entry.changes = entry
+            .changes
+            .into_iter()
+            .filter_map(|change| {
+                let text: String = change
+                    .text
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(MAX_CHANGE_CHARS)
+                    .collect();
+                (!text.is_empty()).then_some(ReleaseChange {
+                    kind: change.kind,
+                    text,
+                })
+            })
+            .take(MAX_CHANGES_PER_RELEASE)
+            .collect();
+        if !entry.changes.is_empty() {
+            out.push(entry);
+        }
+    }
+    out.sort_by_key(|entry| std::cmp::Reverse(entry.build_id));
+    out.truncate(MAX_RELEASES);
+    out
+}
+
+/// Builds nyere end `after` og højst `up_to` (inklusiv), nyeste først.
+fn releases_between(releases: &[ReleaseEntry], after: i64, up_to: i64) -> Vec<ReleaseEntry> {
+    releases
+        .iter()
+        .filter(|entry| entry.build_id > after && entry.build_id <= up_to)
+        .cloned()
+        .collect()
+}
+
+fn whats_new_path() -> PathBuf {
+    crate::paths::data_root().join("whats-new.json")
+}
+
+/// Gemmer noterne for det build der er ved at blive installeret, så det nye
+/// build kan vise dem efter genstart. Fejl her må ikke stoppe opdateringen.
+fn persist_whats_new(manifest: &ReleaseManifest) {
+    let Some(from) = local_build_id() else {
+        return;
+    };
+    let releases = releases_between(&manifest.releases, from, manifest.build_id);
+    if releases.is_empty() {
+        let _ = fs::remove_file(whats_new_path());
+        return;
+    }
+    let record = WhatsNew {
+        from_build_id: from,
+        to_build_id: manifest.build_id,
+        version: manifest.version.clone(),
+        releases,
+    };
+    let result = serde_json::to_vec_pretty(&record)
+        .map_err(std::io::Error::other)
+        .and_then(|bytes| crate::util::write_atomic(&whats_new_path(), &bytes));
+    if let Err(err) = result {
+        log::warn!(target: "update", "Kunne ikke gemme ændringsnoter til efter opdateringen: {err}");
+    }
+}
+
+/// Noterne fra den seneste gennemførte opdatering, hvis de ikke er set endnu.
+/// Kører appen stadig det gamle build (installationen slog fejl), vises intet.
+pub fn whats_new() -> Option<WhatsNew> {
+    let current = local_build_id()?;
+    let path = whats_new_path();
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(err) => {
+            log::warn!(target: "update", "Kunne ikke læse ændringsnoter {:?}: {err}", path);
+            return None;
+        }
+    };
+    let mut record: WhatsNew = match serde_json::from_slice(&bytes) {
+        Ok(record) => record,
+        Err(err) => {
+            log::warn!(target: "update", "Ændringsnoter i {:?} er ugyldige og fjernes: {err}", path);
+            let _ = fs::remove_file(&path);
+            return None;
+        }
+    };
+    if current < record.to_build_id {
+        return None;
+    }
+    record.releases = sanitize_releases(releases_between(
+        &record.releases,
+        record.from_build_id,
+        current,
+    ));
+    (!record.releases.is_empty()).then_some(record)
+}
+
+pub fn dismiss_whats_new() -> Result<(), AppError> {
+    match fs::remove_file(whats_new_path()) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(AppError::Other(format!(
+            "Kunne ikke gemme at noterne er set: {err}"
+        ))),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -101,6 +287,8 @@ pub struct UpdateStatus {
     pub current_build_id: Option<i64>,
     pub version: String,
     pub latest: Option<ReleaseManifest>,
+    /// Ændringsnoter for builds nyere end det installerede (tom uden opdatering).
+    pub pending: Vec<ReleaseEntry>,
     pub checked_at: i64,
 }
 
@@ -135,7 +323,9 @@ async fn fetch_manifest(client: &Client) -> Result<ReleaseManifest, AppError> {
             "Manifestet svarede med HTTP {status}"
         )));
     }
-    response.json().await.map_err(AppError::Network)
+    let mut manifest: ReleaseManifest = response.json().await.map_err(AppError::Network)?;
+    manifest.releases = sanitize_releases(std::mem::take(&mut manifest.releases));
+    Ok(manifest)
 }
 
 /// Henter manifestet og sammenligner remote build-id med det indlejrede.
@@ -150,6 +340,7 @@ pub async fn check() -> Result<UpdateStatus, AppError> {
             current_build_id: None,
             version,
             latest: None,
+            pending: Vec::new(),
             checked_at,
         });
     };
@@ -165,11 +356,17 @@ pub async fn check() -> Result<UpdateStatus, AppError> {
         "Opdateringstjek: lokal build {build_id}, remote {} -> {state:?}",
         manifest.build_id
     );
+    let pending = if state == UpdateCheckState::Available {
+        releases_between(&manifest.releases, build_id, manifest.build_id)
+    } else {
+        Vec::new()
+    };
     Ok(UpdateStatus {
         state,
         current_build_id: Some(build_id),
         version,
         latest: Some(manifest),
+        pending,
         checked_at,
     })
 }
@@ -553,6 +750,9 @@ pub async fn install(app: &AppHandle) -> Result<(), AppError> {
             (path, Some(manifest))
         }
     };
+    if let Some(manifest) = manifest.as_ref() {
+        persist_whats_new(manifest);
+    }
     let meta = collect_splash_meta(app, manifest.as_ref());
     spawn_silent_install(&installer, &meta)?;
     crate::commands::app::quit_app(app);
@@ -873,6 +1073,7 @@ mod tests {
             signature: String::new(),
             size: 4,
             notes: None,
+            releases: Vec::new(),
         };
         let err = verify_installer_bytes(b"test", &manifest);
         assert!(err.is_err(), "usigneret manifest skal afvises");
@@ -888,6 +1089,7 @@ mod tests {
             signature: VECTOR_SIG_B64.into(),
             size: 4,
             notes: None,
+            releases: Vec::new(),
         };
         assert!(verify_installer_bytes(b"test", &manifest).is_err());
     }
@@ -911,6 +1113,7 @@ mod tests {
             signature: REAL_VEC_SIG.into(),
             size: REAL_VEC_BYTES.len() as u64,
             notes: None,
+            releases: Vec::new(),
         }
     }
 
@@ -937,6 +1140,76 @@ mod tests {
         let mut bytes = REAL_VEC_BYTES.to_vec();
         bytes[0] ^= 0xff;
         assert!(verify_installer_bytes(&bytes, &real_vec_manifest()).is_err());
+    }
+
+    fn entry(build_id: i64, texts: &[&str]) -> ReleaseEntry {
+        ReleaseEntry {
+            version: "0.1.0".into(),
+            build_id,
+            changes: texts
+                .iter()
+                .map(|text| ReleaseChange {
+                    kind: ChangeKind::Fixed,
+                    text: (*text).into(),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn sanitize_sorterer_deduplikerer_og_trimmer() {
+        let long = "x".repeat(MAX_CHANGE_CHARS + 50);
+        let out = sanitize_releases(vec![
+            entry(10, &["  ældre \n  linje "]),
+            entry(30, &["", long.as_str()]),
+            entry(30, &["dublet"]),
+            entry(20, &["   "]),
+            entry(0, &["ugyldigt build"]),
+        ]);
+        assert_eq!(
+            out.iter().map(|e| e.build_id).collect::<Vec<_>>(),
+            vec![30, 10]
+        );
+        assert_eq!(out[0].changes.len(), 1);
+        assert_eq!(out[0].changes[0].text.chars().count(), MAX_CHANGE_CHARS);
+        assert_eq!(out[1].changes[0].text, "ældre linje");
+    }
+
+    #[test]
+    fn releases_between_tager_kun_sprungne_builds() {
+        let all = vec![
+            entry(40, &["a"]),
+            entry(30, &["b"]),
+            entry(20, &["c"]),
+            entry(10, &["d"]),
+        ];
+        let ids: Vec<i64> = releases_between(&all, 15, 30)
+            .iter()
+            .map(|e| e.build_id)
+            .collect();
+        assert_eq!(ids, vec![30, 20]);
+        assert!(releases_between(&all, 40, 50).is_empty());
+    }
+
+    #[test]
+    fn manifest_med_ukendt_type_mister_kun_den_linje() {
+        let json = r#"{"version":"0.2.0","buildId":5,"url":"https://github.com/x","sha256":"",
+            "size":1,"releases":[{"version":"0.2.0","buildId":5,"changes":[
+            {"kind":"new","text":"ok"},{"kind":"fremtidig","text":"skippes"}]}, 42]}"#;
+        let manifest: ReleaseManifest = serde_json::from_str(json).expect("manifest skal parse");
+        assert_eq!(manifest.releases.len(), 1);
+        assert_eq!(
+            manifest.releases[0].changes,
+            vec![ReleaseChange {
+                kind: ChangeKind::New,
+                text: "ok".into()
+            }]
+        );
+        let old: ReleaseManifest = serde_json::from_str(
+            r#"{"version":"0.1.0","buildId":1,"url":"","sha256":"","size":0}"#,
+        )
+        .expect("gammelt manifest uden releases skal parse");
+        assert!(old.releases.is_empty());
     }
 
     #[test]

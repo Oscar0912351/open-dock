@@ -11,6 +11,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSyn
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { MANIFEST_HISTORY, pendingPath, readFragments, readHistory, renderPlainText } from "./changes.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const tauriConf = JSON.parse(readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8"));
@@ -19,6 +20,20 @@ const buildId = Math.floor(Date.now() / 1000);
 
 const RELEASE_ASSET_NAME = "Open-Dock-Setup.exe";
 const REPO = "https://github.com/Oscar0912351/open-dock";
+
+// Læs ændringsnoterne før det lange build, så et ugyldigt fragment fejler med det samme.
+let fragments;
+let history;
+try {
+  fragments = readFragments();
+  history = readHistory();
+} catch (err) {
+  console.error(`Ændringsnoterne i changes/ er ugyldige: ${err.message}`);
+  process.exit(1);
+}
+if (fragments.changes.length === 0) {
+  console.warn('Advarsel: ingen ændringsnoter i changes/ — opdateringen viser intet under "Hvad er nyt".');
+}
 
 console.log(`Bygger Open Dock ${version} (build ${buildId})…`);
 
@@ -88,11 +103,21 @@ const manifest = {
   sha256,
   signature,
   size: bytes.length,
-  notes: "",
+  notes: renderPlainText(fragments.changes),
+  releases: [
+    ...(fragments.changes.length > 0 ? [{ version, buildId, changes: fragments.changes }] : []),
+    ...history.slice(0, MANIFEST_HISTORY),
+  ],
 };
 writeFileSync(join(releaseDir, "latest.json"), JSON.stringify(manifest, null, 2) + "\n");
+// Hvilke fragmenter der kom med — publish sletter præcis dem, og først efter udgivelsen.
+writeFileSync(
+  pendingPath,
+  JSON.stringify({ version, buildId, files: fragments.files, changes: fragments.changes }, null, 2) + "\n",
+);
 
 console.log(`Release klar i ${releaseDir}`);
 console.log(`  ${RELEASE_ASSET_NAME} (${(bytes.length / 1024 / 1024).toFixed(1)} MB)`);
 console.log(`  latest.json  buildId=${buildId}  sha256=${sha256.slice(0, 12)}…`);
+console.log(`  ${fragments.changes.length} ændringsnote(r) med i "Hvad er nyt"`);
 console.log(`Kør "npm run publish" for at udgive på GitHub.`);

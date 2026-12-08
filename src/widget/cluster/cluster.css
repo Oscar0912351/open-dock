@@ -7,6 +7,60 @@
   min-height: 0;
 }
 
+.desktop-composition {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(14 * var(--u));
+  width: 100%;
+  height: 100%;
+  padding: calc(4 * var(--u));
+  box-sizing: border-box;
+}
+.scene-clock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: none;
+  color: var(--ink-1);
+  background: none;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+  -webkit-text-stroke: inherit;
+  paint-order: inherit;
+}
+.scene-clock:focus-visible { outline: 1px solid currentColor; }
+.scene-date {
+  min-height: calc(20 * var(--u));
+  font-size: calc(14 * var(--u));
+  font-weight: var(--w-title);
+}
+.scene-time {
+  font: 600 min(calc(80 * var(--u)), 19vw)/1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--track-display);
+}
+.scene-modules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(197 * var(--u))), 1fr));
+  gap: calc(10 * var(--u)) calc(16 * var(--u));
+  align-items: start;
+  width: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.scene-module { min-width: 0; }
+.scene-module .c-mod,
+.scene-module .c-mod.is-exp {
+  background: transparent;
+  margin: 0;
+}
+.scene-module:focus-within .c-mod,
+.scene-module .c-mod:hover { background: var(--veil); }
+
 .is-fixed .cluster-content {
   justify-content: space-between;
 }

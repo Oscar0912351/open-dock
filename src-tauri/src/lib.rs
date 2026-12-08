@@ -174,6 +174,14 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if window.label() == "control" {
+                if matches!(
+                    event,
+                    WindowEvent::Focused(_)
+                        | WindowEvent::CloseRequested { .. }
+                        | WindowEvent::Destroyed
+                ) {
+                    desktop::fullscreen::trigger_check();
+                }
                 if let WindowEvent::CloseRequested { .. } = event {
                     windows::control::notify_closed_to_tray(window.app_handle());
                 }

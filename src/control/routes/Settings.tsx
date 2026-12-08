@@ -1,3 +1,19 @@
+import {
+  ArrowCounterClockwise,
+  CaretRight,
+  Check,
+  Copy,
+  FolderOpen,
+  Headset,
+  Lifebuoy,
+  Palette,
+  Power,
+  Robot,
+  SignOut,
+  Stack,
+  Thermometer,
+  Translate,
+} from "@phosphor-icons/react";
 import { useState } from "react";
 import type { ControlTheme, Language, Layer } from "../../shared/bindings";
 import { formatBytes } from "../../shared/format";
@@ -117,7 +133,11 @@ export function Settings() {
       <section className="cc-section">
         <span className="cc-section-label">{t("settings.general")}</span>
         <Card compact>
-          <SettingRow title={t("settings.uiTheme")} help={t("settings.uiThemeHelp")}>
+          <SettingRow
+            icon={<Palette size={18} />}
+            title={t("settings.uiTheme")}
+            help={t("settings.uiThemeHelp")}
+          >
             <Segmented<ControlTheme>
               value={general.controlTheme}
               ariaLabel={t("settings.uiTheme")}
@@ -129,7 +149,7 @@ export function Settings() {
             />
           </SettingRow>
 
-          <SettingRow title={t("settings.language")}>
+          <SettingRow icon={<Translate size={18} />} title={t("settings.language")}>
             <div style={{ width: 170 }}>
               <Select<Language>
                 value={general.language}
@@ -143,7 +163,11 @@ export function Settings() {
             </div>
           </SettingRow>
 
-          <SettingRow title={t("settings.autostart")} help={t("settings.autostartHelp")}>
+          <SettingRow
+            icon={<Power size={18} />}
+            title={t("settings.autostart")}
+            help={t("settings.autostartHelp")}
+          >
             <Switch
               checked={general.autostart}
               ariaLabel={t("settings.autostart")}
@@ -153,6 +177,7 @@ export function Settings() {
 
           {widgetLayer !== null && (
             <SettingRow
+              icon={<Stack size={18} />}
               title={t("settings.widgetLayer")}
               help={layersMixed ? t("settings.widgetLayerMixed") : LAYER_HELP[widgetLayer]}
               stacked
@@ -183,6 +208,7 @@ export function Settings() {
         <span className="cc-section-label">{t("discord.rpcSection")}</span>
         <Card compact>
           <ConnectionRow
+            icon={<Headset size={18} />}
             title={t("discord.rpcTitle")}
             meta={discordMeta}
             tone={discord.linked || discord.hasError ? discord.tone : undefined}
@@ -191,11 +217,13 @@ export function Settings() {
             {discord.linked || discord.hasError ? (
               <Button variant="ghost" onClick={() => setOpenDrawer("discord")}>
                 {t("settings.manage")}
+                <CaretRight className="cc-btn-caret" size={12} weight="bold" aria-hidden="true" />
               </Button>
             ) : (
               <>
                 <Button variant="ghost" onClick={() => setOpenDrawer("discord")}>
                   {t("settings.setUp")}
+                  <CaretRight className="cc-btn-caret" size={12} weight="bold" aria-hidden="true" />
                 </Button>
                 <Button
                   variant="secondary"
@@ -215,6 +243,7 @@ export function Settings() {
           </ConnectionRow>
 
           <ConnectionRow
+            icon={<Thermometer size={18} />}
             title={t("settings.cpuSensor")}
             meta={sensor.summary}
             tone={sensor.tone}
@@ -224,10 +253,12 @@ export function Settings() {
               {sensor.isInstalled || sensor.isUnsupported
                 ? t("settings.manage")
                 : t("settings.setUp")}
+              <CaretRight className="cc-btn-caret" size={12} weight="bold" aria-hidden="true" />
             </Button>
           </ConnectionRow>
 
           <ConnectionRow
+            icon={<Robot size={18} />}
             title={t("agents.drawerTitle")}
             meta={agentsMeta}
             tone={agentSources.error ? "warn" : undefined}
@@ -242,6 +273,7 @@ export function Settings() {
             />
             <Button variant="ghost" onClick={() => setOpenDrawer("agents")}>
               {t("agents.sourcesBtn")}
+              <CaretRight className="cc-btn-caret" size={12} weight="bold" aria-hidden="true" />
             </Button>
           </ConnectionRow>
         </Card>
@@ -251,13 +283,22 @@ export function Settings() {
       <section className="cc-section">
         <span className="cc-section-label">{t("settings.support")}</span>
         <Card compact>
-          <SettingRow title={t("settings.supportTitle")} help={t("logs.help")}>
+          <SettingRow
+            icon={<Lifebuoy size={18} />}
+            title={t("settings.supportTitle")}
+            help={t("logs.help")}
+          >
             <div className="cc-support-actions">
               <Button
                 variant="secondary"
                 disabled={reportState === "copying"}
                 onClick={() => void handleCopyReport()}
               >
+                {reportState === "copied" ? (
+                  <Check size={14} weight="bold" aria-hidden="true" />
+                ) : (
+                  <Copy size={14} aria-hidden="true" />
+                )}
                 {reportState === "copied"
                   ? t("settings.reportCopied")
                   : reportState === "copying"
@@ -266,6 +307,7 @@ export function Settings() {
               </Button>
               <Button variant="ghost" onClick={() => setOpenDrawer("logs")}>
                 {t("settings.viewLog")}
+                <CaretRight className="cc-btn-caret" size={12} weight="bold" aria-hidden="true" />
               </Button>
             </div>
           </SettingRow>
@@ -346,6 +388,7 @@ export function Settings() {
                 size="sm"
                 onClick={() => fireIpc(ipc.appOpenFolder("data"), "app_open_folder (data)")}
               >
+                <FolderOpen size={14} aria-hidden="true" />
                 {t("settings.openDataFolder")}
               </Button>
               <Button
@@ -353,6 +396,7 @@ export function Settings() {
                 size="sm"
                 onClick={() => runIpc(ipc.appQuit(), "app_quit")}
               >
+                <SignOut size={14} aria-hidden="true" />
                 {t("settings.quitApp")}
               </Button>
             </div>
@@ -361,6 +405,7 @@ export function Settings() {
               className="cc-danger-link"
               onClick={() => setResetConfirmOpen(true)}
             >
+              <ArrowCounterClockwise size={14} aria-hidden="true" />
               {t("settings.resetAll")}…
             </button>
           </div>

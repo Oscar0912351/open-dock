@@ -1,3 +1,4 @@
+import { DepthInk } from "../../DepthInk";
 import { Globe, MapPin } from "@phosphor-icons/react";
 import { useEffect } from "react";
 import type { Location } from "../../../shared/bindings";
@@ -134,7 +135,7 @@ export function Weather({ size, theme, settings, locations, onAriaChange }: Weat
           </div>
           <div className="grow" />
           <div className="display-l" data-enter>
-            {fmtTemp(current.tempC, settings.unit)}
+            <DepthInk>{fmtTemp(current.tempC, settings.unit)}</DepthInk>
           </div>
           <div className="meta ink2 wx-s-label trunc" data-enter>
             {wmo.label}
@@ -166,7 +167,7 @@ export function Weather({ size, theme, settings, locations, onAriaChange }: Weat
           </span>
           <div className="grow" />
           <div className="display-l" data-enter>
-            {fmtTemp(current.tempC, settings.unit)}
+            <DepthInk>{fmtTemp(current.tempC, settings.unit)}</DepthInk>
           </div>
           {isStale && updatedTime ? (
             <div className="wx-stale-foot">

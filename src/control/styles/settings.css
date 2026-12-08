@@ -583,3 +583,90 @@
   font-size: 11.5px;
   color: var(--c-ink-3);
 }
+
+/* Row glyphs — quiet line icons, no tiles */
+.cc-row-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  color: var(--c-ink-3);
+}
+
+.cc-setting-lead {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cc-setting-lead .cc-row-icon {
+  margin-top: 1px;
+}
+
+.cc-conn-row > .cc-row-icon {
+  align-self: flex-start;
+  margin-top: 2px;
+  margin-right: -4px;
+}
+
+.cc-setting-row.is-stacked > .cc-setting-lead + div {
+  padding-left: 30px;
+}
+
+.cc-btn-caret {
+  opacity: 0.6;
+}
+
+.cc-danger-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Hvad er nyt — ændringsnoter fra opdateringen */
+.cc-update-banner-action {
+  display: flex;
+  gap: 8px;
+}
+
+.cc-whatsnew-release {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cc-whatsnew-release + .cc-whatsnew-release {
+  padding-top: 16px;
+  border-top: 1px solid var(--c-line);
+}
+
+.cc-whatsnew-heading {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-ink-1);
+}
+
+.cc-whatsnew-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cc-whatsnew-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--c-ink-2);
+}
+
+.cc-whatsnew-foot {
+  display: flex;
+  justify-content: flex-end;
+}

@@ -112,12 +112,12 @@ pub struct WidgetGlassMode {
 pub fn widget_glass_mode(
     appearance: &Appearance,
     widget: &WidgetInstance,
+    clear_desktop: bool,
     game_overlay: bool,
     windows_11: bool,
     wallpaper_backdrop: LiveBackdropMode,
 ) -> WidgetGlassMode {
-    // Top is a z-order preference, not proof that a game is behind the widget.
-    let scene = appearance.integrate_widgets && !game_overlay;
+    let scene = appearance.integrate_widgets && clear_desktop && !game_overlay;
     let engine = if scene {
         GlassEngine::Tint
     } else {
@@ -288,7 +288,7 @@ mod tests {
     use crate::config::{defaults::default_widget, schema::WidgetKind};
 
     #[test]
-    fn top_cluster_blends_outside_games_and_restores_its_glass() {
+    fn top_cluster_only_blends_on_the_unobstructed_desktop() {
         let mut cluster = default_widget(WidgetKind::Cluster, None);
         cluster.layer = Layer::Top;
         cluster.glass_override_engine = Some(GlassEngine::Wallpaper);
@@ -297,15 +297,21 @@ mod tests {
             ..Appearance::default()
         };
         let capture = LiveBackdropMode::CaptureD2d;
-        for (enabled, game, scene, engine, backdrop) in [
-            (false, false, false, GlassEngine::Wallpaper, capture),
-            (true, false, true, GlassEngine::Tint, LiveBackdropMode::Off),
-            (true, true, false, GlassEngine::Wallpaper, capture),
-            (true, false, true, GlassEngine::Tint, LiveBackdropMode::Off),
-            (false, false, false, GlassEngine::Wallpaper, capture),
+        for (enabled, clear, game, scene, engine, backdrop) in [
+            (false, true, false, false, GlassEngine::Wallpaper, capture),
+            (true, false, false, false, GlassEngine::Wallpaper, capture),
+            (
+                true,
+                true,
+                false,
+                true,
+                GlassEngine::Tint,
+                LiveBackdropMode::Off,
+            ),
+            (true, true, true, false, GlassEngine::Wallpaper, capture),
         ] {
             appearance.integrate_widgets = enabled;
-            let mode = widget_glass_mode(&appearance, &cluster, game, true, capture);
+            let mode = widget_glass_mode(&appearance, &cluster, clear, game, true, capture);
             assert_eq!(
                 (mode.scene, mode.engine, mode.backdrop),
                 (scene, engine, backdrop)

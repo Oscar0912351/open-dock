@@ -73,6 +73,7 @@ pub fn shutdown() {
 
 pub fn start(app: AppHandle) {
     STOPPED.store(false, Ordering::Release);
+    trigger_check();
     tauri::async_runtime::spawn(async move {
         let notify = Arc::clone(&CHECK_NOTIFY);
         let mut last_fullscreen = false;
@@ -102,13 +103,22 @@ pub fn start(app: AppHandle) {
             }
 
             let state = app.state::<AppState>();
-            let (has_top_widgets, has_widgets) = state.config.read_with(|cfg| {
+            let (has_top_widgets, has_widgets, integrate) = state.config.read_with(|cfg| {
                 (
                     cfg.widgets.iter().any(|w| w.layer == Layer::Top),
                     !cfg.widgets.is_empty(),
+                    cfg.appearance.integrate_widgets,
                 )
             });
             let edit_mode = state.edit_mode.load(Ordering::Acquire);
+            let clear = integrate && has_widgets && !edit_mode && {
+                let control = app
+                    .get_webview_window("control")
+                    .and_then(|window| window.hwnd().ok())
+                    .map(|raw| HWND(raw.0 as _));
+                showdesktop::scene_desktop_is_clear(control)
+            };
+            let scene_changed = state.clear_desktop.swap(clear, Ordering::AcqRel) != clear;
             let has_live_wallpaper = state.wallpaper_status.read().active_surfaces > 0;
             let need_fullscreen_check = has_widgets || has_live_wallpaper;
 
@@ -154,8 +164,13 @@ pub fn start(app: AppHandle) {
                     .game_overlay_active
                     .store(overlay_on, Ordering::Release);
                 widget::sync_fullscreen_widgets(&app, current_target);
-            } else if overlay_on {
-                zorder::reassert_game_overlay();
+            } else {
+                if scene_changed {
+                    widget::reapply_glass_all(&app);
+                }
+                if overlay_on {
+                    zorder::reassert_game_overlay();
+                }
             }
         }
     });

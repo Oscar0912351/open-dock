@@ -2,8 +2,12 @@
 //! Ingen afhængigheder — håndskrevet iterativ radix-2 FFT over f32.
 
 use std::f32::consts::PI;
+use std::sync::LazyLock;
 
 pub const FFT_SIZE: usize = 2048;
+static HANN_WINDOW: LazyLock<[f32; FFT_SIZE]> = LazyLock::new(|| {
+    std::array::from_fn(|i| 0.5 - 0.5 * (2.0 * PI * i as f32 / FFT_SIZE as f32).cos())
+});
 const BAND_EDGES_HZ: [(f32, f32); 4] = [
     (40.0, 160.0),
     (160.0, 630.0),
@@ -179,22 +183,11 @@ impl SpectrumAnalyzer {
 
     /// Analyserer de seneste 2048 samples og returnerer 4 bånd-niveauer 0-100.
     pub fn tick(&mut self) -> [u8; 4] {
-        let mut re = [0.0f32; FFT_SIZE];
-        let mut im = [0.0f32; FFT_SIZE];
-        let mut rms_acc = 0.0f32;
-        for (i, slot) in re.iter_mut().enumerate() {
-            let sample = self.ring[(self.pos + i) % FFT_SIZE];
-            rms_acc += sample * sample;
-            // Hann-vindue.
-            let w = 0.5 - 0.5 * (2.0 * PI * i as f32 / FFT_SIZE as f32).cos();
-            *slot = sample * w;
-        }
+        let (head, tail) = self.ring.split_at(self.pos);
+        let samples = tail.iter().chain(head);
+        let rms_acc: f32 = samples.clone().map(|s| s * s).sum();
         let rms = (rms_acc / FFT_SIZE as f32).sqrt();
-
-        fft_inplace(&mut re, &mut im);
-
-        let silent = rms < SILENCE_RMS;
-        if silent {
+        if rms < SILENCE_RMS {
             // Stilhed: niveauerne glider mod 0 uden at røre rangene — ellers
             // ville den næste lyd stå overfor en forkert normalisering.
             let mut result = [0u8; 4];
@@ -204,6 +197,13 @@ impl SpectrumAnalyzer {
             }
             return result;
         }
+
+        let mut re = [0.0f32; FFT_SIZE];
+        let mut im = [0.0f32; FFT_SIZE];
+        for ((slot, sample), w) in re.iter_mut().zip(samples).zip(HANN_WINDOW.iter()) {
+            *slot = sample * w;
+        }
+        fft_inplace(&mut re, &mut im);
 
         // Gulv pr. bånd = forrige ticks kraftigste max minus 48 dB, så ren
         // FFT-lækage (langt under det dominerende bånd) gates til 0 i stedet

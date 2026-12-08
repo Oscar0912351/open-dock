@@ -10,6 +10,7 @@ use parking_lot::Mutex;
 use tauri::Manager;
 use windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_ERROR, RGN_OR},
     UI::{
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::{
@@ -37,6 +38,7 @@ struct HwndState {
     activatable: AtomicBool,
     click_through: AtomicBool,
     idle_hidden: AtomicBool,
+    scene: AtomicBool,
     overlay_active: AtomicBool,
     fullscreen_hidden: AtomicBool,
 }
@@ -50,6 +52,7 @@ impl HwndState {
             activatable: AtomicBool::new(false),
             click_through: AtomicBool::new(false),
             idle_hidden: AtomicBool::new(false),
+            scene: AtomicBool::new(false),
             overlay_active: AtomicBool::new(false),
             fullscreen_hidden: AtomicBool::new(false),
         }
@@ -229,6 +232,49 @@ pub fn is_idle_hidden(hwnd: HWND) -> bool {
     state_for(hwnd)
         .map(|s| s.idle_hidden.load(Ordering::Acquire))
         .unwrap_or(false)
+}
+
+pub fn set_scene(hwnd: HWND, on: bool) -> bool {
+    let was = state_for(hwnd).is_some_and(|s| s.scene.swap(on, Ordering::AcqRel));
+    if was && !on && unsafe { SetWindowRgn(hwnd, None, true) } == 0 {
+        log::warn!("Kunne ikke gendanne widgettens vinduesområde");
+    }
+    was
+}
+
+pub fn in_scene(hwnd: HWND) -> bool {
+    state_for(hwnd).is_some_and(|s| s.scene.load(Ordering::Acquire))
+}
+
+/// Windows owns the combined region after success. Empty space between
+/// wallpaper modules must still belong to Explorer (icons, marquee, menus).
+pub fn scene_regions(hwnd: HWND, rects: &[[i32; 4]]) -> windows::core::Result<()> {
+    if !in_scene(hwnd) {
+        return Ok(());
+    }
+    unsafe {
+        let region = CreateRectRgn(0, 0, 0, 0);
+        if region.is_invalid() {
+            return Err(windows::core::Error::from_thread());
+        }
+        for &[l, t, r, b] in rects {
+            let rect = CreateRectRgn(l, t, r, b);
+            let ok = !rect.is_invalid()
+                && CombineRgn(Some(region), Some(region), Some(rect), RGN_OR) != RGN_ERROR;
+            if !rect.is_invalid() {
+                let _ = DeleteObject(rect.into());
+            }
+            if !ok {
+                let _ = DeleteObject(region.into());
+                return Err(windows::core::Error::from_thread());
+            }
+        }
+        if SetWindowRgn(hwnd, Some(region), true) == 0 {
+            let _ = DeleteObject(region.into());
+            return Err(windows::core::Error::from_thread());
+        }
+    }
+    Ok(())
 }
 
 pub fn set_fullscreen_hidden(hwnd: HWND, hidden: bool) {

@@ -14,7 +14,6 @@ import { toAssetUrl } from "../../shared/ipc";
 import { ClusterShell } from "../../widget/cluster/ClusterShell";
 import { computeClusterTargetHeight, DEFAULT_CLUSTER_SIGNALS, resolveModuleModes } from "../../widget/cluster/resolveLayout";
 import { renderWidget, WIDGET_REGISTRY } from "../../widget/registry";
-import { scenePresentation, sceneSkyPath } from "../../widget/scene";
 import { WidgetShell, WIDGET_SIZES, type ClusterFrameInfo, type GlassPlacementInfo } from "../../widget/WidgetShell";
 
 export interface WidgetPreviewProps {
@@ -169,13 +168,7 @@ export const WidgetPreview = memo(function WidgetPreview({
     return monitors.find((m) => m.isPrimary) ?? monitors[0] ?? null;
   }, [monitors, livePlacement, instance]);
 
-  const scene = appearance.integrateWidgets && instance
-    ? scenePresentation(preferredTheme, targetMonitor, livePlacement ?? null, instance.layer)
-    : null;
-  const effectiveTheme = scene?.theme ?? preferredTheme;
-  const integrate = scene !== null;
-  const skyPath = useMemo(() => integrate ? sceneSkyPath(targetMonitor, livePlacement ?? null) : null,
-    [integrate, targetMonitor, livePlacement]);
+  const effectiveTheme = preferredTheme;
 
   const plateInfo = useMemo<GlassPlacementInfo | null>(() => {
     if (!targetMonitor?.platePath) return null;
@@ -282,10 +275,7 @@ export const WidgetPreview = memo(function WidgetPreview({
         <WidgetShell
           size={size}
           theme={effectiveTheme}
-          engine={scene ? "tint" : previewEngine}
-          sceneVeil={scene?.veil}
-          sceneOnTop={integrate && instance?.layer === "top"}
-          skyPath={skyPath}
+          engine={previewEngine}
           radius={appearance.radius}
           motion={appearance.motion}
           glassStrength={effectiveGlass}

@@ -1,4 +1,5 @@
 import type { ClusterModuleRenderProps } from "../../cluster/clusterModuleShared";
+import { DepthInk } from "../../DepthInk";
 import { memo, useState, type MouseEvent } from "react";
 import type { ClusterModule } from "../../../shared/bindings";
 import type { SystemCaps } from "../../../shared/bindings";
@@ -98,8 +99,7 @@ const SystemClusterMod = memo(function SystemClusterMod({
         </div>
         <div className="row between" style={{ alignItems: "flex-end", marginTop: "calc(2 * var(--u))" }}>
           <span className="display-s" style={{ fontSize: "calc(24 * var(--u))" }}>
-            {sample ? cpuPct : "—"}
-            <span className="unit">%</span>
+            <DepthInk>{sample ? cpuPct : "—"}<span className="unit">%</span></DepthInk>
           </span>
           <span className="micro trunc">
             RAM {memGb} · {gpuSupported && gpuPct !== null ? `GPU ${gpuPct} %` : `Net ${netDown}`}

@@ -40,12 +40,16 @@ pub fn appearance_patch(
 ) -> Result<(), AppError> {
     crate::commands::ensure_control_window(&window)?;
     let glass_plate_affected = patch.theme_id.is_some() || patch.glass_strength.is_some();
+    let scene_changed = patch.integrate_widgets.is_some();
     app.state::<AppState>().config.mutate(|cfg| {
         cfg.appearance.apply_patch(patch);
         Ok(())
     })?;
     widget::reapply_glass_all(&app);
-    if glass_plate_affected {
+    if scene_changed {
+        crate::desktop::fullscreen::trigger_check();
+    }
+    if glass_plate_affected || scene_changed {
         crate::desktop::wallpaper::trigger_refresh_debounced();
     }
     Ok(())

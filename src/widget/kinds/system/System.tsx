@@ -1,3 +1,4 @@
+import { DepthInk } from "../../DepthInk";
 import { ArrowDown, ArrowUp, Cpu, GraphicsCard, HardDrives, Memory } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import type { SystemCaps } from "../../../shared/bindings";
@@ -339,8 +340,9 @@ export function System({ size, theme, settings, onAriaChange }: SystemProps) {
           <Ring size={74} stroke={6} pct={primary.pct ?? 0} tone={tone}>
             {primary.supported ? (
               <div className="display-m sys-s-num">
-                {primary.integerPart}
-                {primary.unitPart && <span className="unit">{primary.unitPart}</span>}
+                <DepthInk>{primary.integerPart}
+                  {primary.unitPart && <span className="unit">{primary.unitPart}</span>}
+                </DepthInk>
               </div>
             ) : (
               <div className="display-m ink4 sys-s-num">{t("state.dash")}</div>
@@ -409,10 +411,10 @@ export function System({ size, theme, settings, onAriaChange }: SystemProps) {
       </div>
       <div className="display-l sys-l-primary" data-enter>
         {primary.supported ? (
-          <>
+          <DepthInk>
             {primary.integerPart}
             {primary.unitPart && <span className="unit">{primary.unitPart}</span>}
-          </>
+          </DepthInk>
         ) : (
           <span className="ink4">{t("state.dash")}</span>
         )}

@@ -210,10 +210,7 @@
    så lag-skift til "Altid øverst" ikke ændrer glassets farve/tyngde. */
 .engine-tint .glass-surface { background: var(--surface-solid); opacity: 1; }
 .engine-tint .glass-surface::after { display: none; }
-.widget-root.is-scene .glass-surface {
-  background: rgb(var(--scrim-rgb));
-  opacity: var(--scene-veil);
-}
+.is-scene .glass-surface,
 .is-scene .widget::before,
 .is-scene .glass-anchor-layer,
 .is-scene .glass-scrim,
@@ -223,25 +220,37 @@
   display: none;
 }
 .widget-root.is-scene {
-  --ink-3: var(--ink-2);
-  --text-shadow: none;
-}
-.widget-root.scene-on-top {
+  --ink-1: white;
   --ink-2: var(--ink-1);
+  --ink-3: var(--ink-1);
+  --ink-4: var(--ink-1);
+  --accent: var(--ink-1);
+  --accent-ink: #09090b;
+  --curve-ink: var(--ink-1);
+  --track: color-mix(in srgb, var(--ink-1) 28%, transparent);
+  --panel: transparent;
+  --chip-bg: transparent;
+  --scene-outline: rgba(0, 0, 0, .55);
 }
-.scene-on-top .glass-surface {
-  /* Keep full contrast under the content; fade only inside the outer padding. */
-  --fade-x: calc(var(--px) * var(--u));
-  --fade-y: calc(var(--py) * var(--u));
-  mask-image:
-    linear-gradient(to right, transparent, black var(--fade-x), black calc(100% - var(--fade-x)), transparent),
-    linear-gradient(to bottom, transparent, black var(--fade-y), black calc(100% - var(--fade-y)), transparent);
-  mask-composite: intersect;
+.widget-root.scene-dark-ink {
+  --ink-1: #23262b;
+  --accent-ink: white;
+  --scene-outline: rgba(255, 255, 255, .55);
 }
-.is-scene.is-editing .glass-surface,
-.is-scene .widget:focus-within .glass-surface {
-  opacity: max(.72, var(--scene-veil));
+.is-scene .widget[data-kind] {
+  inset: 0;
+  height: auto;
+  border-radius: 0;
+  animation: none;
 }
+.is-scene .content {
+  text-shadow: none;
+  -webkit-text-stroke: calc(1.4 * var(--u)) var(--scene-outline);
+  paint-order: stroke fill;
+}
+.is-scene .widget[data-kind="cluster"] .content { padding: 0; }
+.scene-depth-ink { display: inline-block; }
+.is-scene :focus-visible .scene-depth-ink { clip-path: none !important; }
 .is-paused .eq i,
 .is-paused .prog > i,
 .is-paused .c-media-prog-edge > i,

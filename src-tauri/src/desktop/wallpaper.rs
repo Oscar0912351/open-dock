@@ -2,6 +2,7 @@ use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{
+        atomic::Ordering,
         mpsc::{self, RecvTimeoutError, Sender},
         OnceLock,
     },
@@ -10,7 +11,7 @@ use std::{
 };
 use tauri_specta::Event as _;
 
-use image::{DynamicImage, ImageReader};
+use image::{ImageReader, RgbImage};
 use tauri::{AppHandle, Manager};
 use windows::{
     core::PCWSTR,
@@ -72,6 +73,7 @@ struct ComposeFingerprint {
     mtimes: Vec<(String, u128)>,
     live_overrides: Vec<(String, String, u128)>,
     moving_monitors: Vec<String>,
+    scene_depth: bool,
     glass_theme: ThemeId,
     glass_strength_pct: i32,
 }
@@ -197,6 +199,7 @@ fn compose_if_changed(
         })
         .map(|mon| mon.name.clone())
         .collect();
+    fingerprint.scene_depth = appearance.integrate_widgets;
     if !force && last_fingerprint.as_ref() == Some(&fingerprint) {
         return;
     }
@@ -210,6 +213,7 @@ fn compose_if_changed(
         &live_overrides,
         glass_theme,
         glass_strength,
+        &fingerprint,
     );
     for entry in &mut entries {
         entry.info.moving_wallpaper = fingerprint.moving_monitors.contains(&entry.info.name);
@@ -236,7 +240,7 @@ fn compose_if_changed(
     if let Err(error) = crate::events::DesktopMonitors(infos.clone()).emit(app) {
         log::warn!("Kunne ikke sende desktop://monitors: {error}");
     }
-    if geometry_changed {
+    if geometry_changed || state.clear_desktop.load(Ordering::Acquire) {
         crate::windows::widget::reposition_all(app.clone());
     }
     monitors::emit_all_placements(app, &entries);
@@ -282,6 +286,7 @@ fn build_fingerprint(
         mtimes,
         live_overrides,
         moving_monitors: Vec::new(),
+        scene_depth: false,
         glass_theme,
         glass_strength_pct,
     }
@@ -294,9 +299,10 @@ fn compose_entries(
     live_overrides: &HashMap<String, PathBuf>,
     glass_theme: ThemeId,
     glass_strength: f32,
+    fingerprint: &ComposeFingerprint,
 ) -> Vec<MonitorEntry> {
     let virtual_bounds = compute_virtual_bounds(tauri_monitors);
-    let mut decoded_cache: HashMap<PathBuf, DynamicImage> = HashMap::new();
+    let mut decoded_cache: HashMap<PathBuf, RgbImage> = HashMap::new();
     let mut keep_names = HashSet::new();
     let mut entries = Vec::with_capacity(tauri_monitors.len());
     let (blur_logical, sat) = theme_glass_params(glass_theme, glass_strength);
@@ -412,7 +418,9 @@ fn compose_entries(
                 sky_contour: sharp_img
                     .as_ref()
                     .filter(|_| {
-                        matches!(source, PlateSource::File(_))
+                        fingerprint.scene_depth
+                            && !fingerprint.moving_monitors.contains(&mon.name)
+                            && matches!(source, PlateSource::File(_))
                             && !live_overrides.contains_key(&mon.name)
                     })
                     .map(super::plate::sky_contour)
@@ -434,7 +442,7 @@ fn compose_and_save(
     bg: [u8; 3],
     monitor: RectPx,
     virtual_bounds: RectPx,
-    decoded_cache: &mut HashMap<PathBuf, DynamicImage>,
+    decoded_cache: &mut HashMap<PathBuf, RgbImage>,
 ) -> (LumaGrid, Option<image::RgbImage>) {
     let (ow, oh) = output_dimensions(monitor.width, monitor.height);
     let spec = ComposeSpec {
@@ -476,15 +484,15 @@ fn compose_and_save(
 
 fn load_cached_plate_rgb(path: &Path) -> Option<image::RgbImage> {
     let reader = ImageReader::open(path).ok()?.with_guessed_format().ok()?;
-    Some(reader.decode().ok()?.to_rgb8())
+    Some(reader.decode().ok()?.into_rgb8())
 }
 
-fn decode_wallpaper_file(path: &Path) -> Result<DynamicImage, String> {
+fn decode_wallpaper_file(path: &Path) -> Result<RgbImage, String> {
     let reader = ImageReader::open(path)
         .map_err(|e| e.to_string())?
         .with_guessed_format()
         .map_err(|e| e.to_string())?;
-    reader.decode().map_err(|e| e.to_string())
+    Ok(reader.decode().map_err(|e| e.to_string())?.into_rgb8())
 }
 
 fn resolve_source_and_position(

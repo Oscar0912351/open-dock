@@ -21,8 +21,10 @@ export function ConnectionRow({
   meta,
   tone,
   showDot = false,
+  icon,
   children,
 }: {
+  icon?: ReactNode;
   title: string;
   meta: ReactNode;
   tone?: StatusTone;
@@ -31,6 +33,11 @@ export function ConnectionRow({
 }) {
   return (
     <div className="cc-conn-row">
+      {icon && (
+        <span className="cc-row-icon" aria-hidden="true">
+          {icon}
+        </span>
+      )}
       <div className="cc-conn-copy">
         <span className="cc-conn-title">{title}</span>
         <span className={`cc-conn-meta${tone ? ` is-${tone}` : ""}`}>

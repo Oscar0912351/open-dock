@@ -303,6 +303,56 @@ pub struct SceneLayout<'a> {
     pub preferred: Option<(f64, f64)>,
 }
 
+/// Temporary frame for a single dock. Centre the large type on a shallow
+/// stretch of the measured silhouette, not on an arbitrary screen coordinate.
+pub fn compose_scene_box(
+    g: &mut ResolvedWindowGeometry,
+    mon: &MonitorInfo,
+    scale: f64,
+    count: usize,
+) {
+    let unit = scale * mon.scale;
+    let work = mon.work_area;
+    let w = (488. * unit).min(work.width as f64).max(1.) as i32;
+    let h = ((180. + count.div_ceil(2) as f64 * 52.) * unit)
+        .min(work.height as f64 * 0.75)
+        .max(1.) as i32;
+    let mut cx = work.x + work.width / 2;
+    let mut y = work.y + work.height / 6;
+    let contour = &mon.sky_contour;
+    if !mon.moving_wallpaper && contour.len() >= 3 {
+        let n = contour.len() - 1;
+        let half = ((100. * unit / mon.rect.width.max(1) as f64 * n as f64).ceil() as usize)
+            .clamp(1, n / 2);
+        let mut best = f64::INFINITY;
+        for i in half..=n - half {
+            let x = mon.rect.x + (i as f64 / n as f64 * mon.rect.width as f64) as i32;
+            if x - w / 2 < work.x || x + w / 2 > work.x + work.width {
+                continue;
+            }
+            let band = &contour[i - half..=i + half];
+            let low = band.iter().copied().min().unwrap_or(0);
+            if low == 0 {
+                continue;
+            }
+            let high = band.iter().copied().max().unwrap_or(low);
+            let score = f64::from(high - low)
+                + 18. * (i as f64 / n as f64 - 0.5).abs()
+                + f64::from(low.saturating_sub(112)) * 0.5;
+            if score < best {
+                best = score;
+                cx = x;
+                y = mon.rect.y
+                    + (low as f64 / 255. * mon.rect.height as f64 - 84. * unit).round() as i32;
+            }
+        }
+    }
+    g.phys_x = (cx - w / 2).clamp(work.x, work.x + (work.width - w).max(0));
+    g.phys_y = y.clamp(work.y, work.y + (work.height - h).max(0));
+    g.phys_w = w as u32;
+    g.phys_h = h as u32;
+}
+
 pub fn first_free_slot(
     monitors: &[MonitorInfo],
     target_monitor: Option<&str>,

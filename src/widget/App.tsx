@@ -9,7 +9,7 @@ import { StateError } from "./components/States";
 import { useHoverReveal } from "./hooks/useHoverReveal";
 import { useWidgetEvents } from "./hooks/useWidgetEvents";
 import { renderWidget, WIDGET_REGISTRY } from "./registry";
-import { scenePresentation, sceneSkyPath } from "./scene";
+import { SceneContext } from "./scene";
 import {
   WidgetShell,
   type ClusterFrameInfo,
@@ -93,14 +93,11 @@ export function WidgetApp({ id }: WidgetAppProps) {
   const glassStrength = instance?.glassOverride ?? appearance?.glassStrength ?? 1.0;
 
   const resolvedPlacement = placementState ?? boot?.placement ?? null;
-  const scene = boot?.sceneActive && instance
-    ? scenePresentation(preferredTheme, monitor, resolvedPlacement, instance.layer)
-    : null;
-  const theme = scene?.theme ?? preferredTheme;
-  const integrate = scene !== null;
-  const skyPath = useMemo(() => integrate && !isEditing && !isDragging
-    ? sceneSkyPath(monitor, resolvedPlacement) : null,
-    [integrate, isEditing, isDragging, monitor, resolvedPlacement]);
+  const theme = preferredTheme;
+  const scale = instance?.scale ?? 1;
+  const scene = useMemo(() => boot?.sceneActive && !isEditing && !isDragging
+    ? { monitor, placement: resolvedPlacement, scale } : null,
+    [boot?.sceneActive, isEditing, isDragging, monitor, resolvedPlacement, scale]);
 
   const hasPerWidgetGlassOverride =
     Boolean(instance?.themeOverride) || instance?.glassOverride != null;
@@ -155,7 +152,7 @@ export function WidgetApp({ id }: WidgetAppProps) {
   }, [id, liveBackdrop, backdropVisible, appearance?.motion, overlayPeek]);
 
   return (
-    <>
+    <SceneContext.Provider value={scene}>
       {needsWeatherSprite && <WeatherSprite />}
       <WidgetShell
         rootRef={rootRef}
@@ -195,9 +192,7 @@ export function WidgetApp({ id }: WidgetAppProps) {
           if (id) fireIpc(ipc.editCycleSize(id), `edit_cycle_size (${id})`);
         }}
         glass={glassInfo}
-        sceneVeil={scene?.veil}
-        sceneOnTop={integrate && instance?.layer === "top"}
-        skyPath={skyPath}
+        scene={scene}
         clusterFrame={activeClusterFrame}
         onContextMenu={(event) => {
           event.preventDefault();
@@ -211,6 +206,7 @@ export function WidgetApp({ id }: WidgetAppProps) {
         ) : !instance ? null : kind === "cluster" ? (
           instance.cluster ? (
             <ClusterShell
+              desktopScene={scene !== null}
               instance={instance}
               cluster={instance.cluster}
               theme={theme}
@@ -246,6 +242,6 @@ export function WidgetApp({ id }: WidgetAppProps) {
           })
         )}
       </WidgetShell>
-    </>
+    </SceneContext.Provider>
   );
 }

@@ -65,7 +65,23 @@ pub fn shutdown() {
     }
 }
 
+#[derive(Clone, Copy)]
+enum DesktopScan {
+    WinD,
+    Scene { control: Option<HWND> },
+}
+
 pub fn desktop_is_front() -> bool {
+    desktop_unobstructed(DesktopScan::WinD)
+}
+
+// Unlike the Win+D z-order workaround, the scene must count topmost apps and
+// our own Control Center. Widget HWNDs and shell furniture do not count.
+pub fn scene_desktop_is_clear(control: Option<HWND>) -> bool {
+    desktop_unobstructed(DesktopScan::Scene { control })
+}
+
+fn desktop_unobstructed(scan: DesktopScan) -> bool {
     let mut hwnd = match unsafe { GetTopWindow(None) } {
         Ok(hwnd) => hwnd,
         Err(error) => {
@@ -78,7 +94,7 @@ pub fn desktop_is_front() -> bool {
         if is_desktop_host(hwnd) {
             return true;
         }
-        if is_blocking_app_window(hwnd) {
+        if is_blocking_app_window(hwnd, scan) {
             return false;
         }
         hwnd = match unsafe { GetWindow(hwnd, GW_HWNDNEXT) } {
@@ -226,7 +242,7 @@ pub(crate) fn is_desktop_host(hwnd: HWND) -> bool {
     unsafe { FindWindowExW(Some(hwnd), None, w!("SHELLDLL_DefView"), None).is_ok() }
 }
 
-fn is_blocking_app_window(hwnd: HWND) -> bool {
+fn is_blocking_app_window(hwnd: HWND, scan: DesktopScan) -> bool {
     if !unsafe { IsWindowVisible(hwnd).as_bool() } || unsafe { IsIconic(hwnd).as_bool() } {
         return false;
     }
@@ -245,7 +261,10 @@ fn is_blocking_app_window(hwnd: HWND) -> bool {
         return false;
     }
     let ex_style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 };
-    if ex_style & WS_EX_TOOLWINDOW.0 != 0 || ex_style & WS_EX_TOPMOST.0 != 0 {
+    let is_control = matches!(scan, DesktopScan::Scene { control: Some(c) } if c == hwnd);
+    if ex_style & WS_EX_TOOLWINDOW.0 != 0 && !is_control
+        || ex_style & WS_EX_TOPMOST.0 != 0 && matches!(scan, DesktopScan::WinD)
+    {
         return false;
     }
     let mut process_id = 0;
@@ -253,12 +272,16 @@ fn is_blocking_app_window(hwnd: HWND) -> bool {
         GetWindowThreadProcessId(hwnd, Some(&mut process_id));
     }
     if process_id == std::process::id() {
-        return false;
+        return is_control;
     }
-    if matches!(
-        window_class(hwnd).as_str(),
-        "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
-    ) {
+    let shell = match scan {
+        DesktopScan::Scene { .. } => is_shell_or_system_window(hwnd),
+        DesktopScan::WinD => matches!(
+            window_class(hwnd).as_str(),
+            "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+        ),
+    };
+    if shell {
         return false;
     }
     let mut rect = RECT::default();

@@ -9,6 +9,7 @@ import {
   timeZoneDeltaHours,
 } from "../../../shared/format";
 import { t } from "../../../shared/i18n";
+import { DepthInk } from "../../DepthInk";
 import { Analog } from "./Analog";
 import type { ClockSettings, ClockSize } from "./settings";
 import { RollingNumber } from "./RollingNumber";
@@ -63,7 +64,7 @@ export function Clock({ now, settings, size, theme }: ClockProps) {
       <section className="clock clock-s" data-theme={theme} role="group" aria-label={aria}>
         <span className="label" data-enter>{city ?? t("clock.today")}</span>
         <div className="grow" />
-        <div className="clock-s-time display-l" data-enter><RollingNumber value={time} /></div>
+        <div className="clock-s-time display-l" data-enter><DepthInk><RollingNumber value={time} /></DepthInk></div>
         {settings.showSeconds && (
           <div className="micro clock-inline-seconds" data-enter>{formatTime(now, timeZone ?? undefined, true)}</div>
         )}
@@ -78,7 +79,7 @@ export function Clock({ now, settings, size, theme }: ClockProps) {
       <div className="clock-m-primary col">
         <span className="label" data-enter>{city ?? t("clock.today")}</span>
         <div className="grow" />
-        <div className="clock-m-time display-l" data-enter><RollingNumber value={time} /></div>
+        <div className="clock-m-time display-l" data-enter><DepthInk><RollingNumber value={time} /></DepthInk></div>
         {settings.showSeconds && (
           <div className="micro clock-inline-seconds" data-enter>{formatTime(now, timeZone ?? undefined, true)}</div>
         )}

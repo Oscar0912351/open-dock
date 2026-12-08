@@ -1,7 +1,6 @@
 import { ArrowsOutSimple, X } from "@phosphor-icons/react";
 import {
   useEffect,
-  useId,
   useLayoutEffect,
   useRef,
   type CSSProperties,
@@ -20,6 +19,7 @@ import type { ThemeId } from "../shared/bindings";
 import type { VerticalAnchor } from "../shared/bindings";
 import type { WidgetSize } from "../shared/bindings";
 import { GlassPlate } from "./GlassPlate";
+import type { DesktopScene } from "./scene";
 import "./WidgetShell.css";
 
 export type ShellSize = WidgetSize;
@@ -75,9 +75,7 @@ interface WidgetShellProps {
   glassStrength?: number;
   accent?: string | null;
   autoContrast?: boolean;
-  sceneVeil?: number;
-  sceneOnTop?: boolean;
-  skyPath?: string | null;
+  scene?: DesktopScene | null;
   startDelayMs?: number;
   kind: string;
   paused: boolean;
@@ -114,9 +112,7 @@ export function WidgetShell({
   glassStrength = 1.0,
   accent = null,
   autoContrast = true,
-  sceneVeil,
-  sceneOnTop,
-  skyPath,
+  scene,
   startDelayMs = 0,
   kind,
   paused,
@@ -142,7 +138,6 @@ export function WidgetShell({
   children,
 }: WidgetShellProps) {
   useLocale();
-  const skyClip = useId();
   const contentRef = useRef<HTMLDivElement>(null);
   const fallbackScrimRef = useRef<HTMLDivElement>(null);
   const effectiveScrimRef = scrimRef ?? fallbackScrimRef;
@@ -188,9 +183,8 @@ export function WidgetShell({
   if (clusterFrame) {
     style["--cluster-dur"] = clusterFrame.transitionKind === "collapse" ? "280ms" : "340ms";
   }
-  if (sceneVeil != null) {
-    style["--scene-veil"] = sceneVeil;
-  } else if (accent) {
+  if (scene && kind === "cluster") style["--u"] = `${scene.scale}px`;
+  if (accent && !scene) {
     style["--accent"] = accent;
   }
   if (ambientColor) {
@@ -204,8 +198,8 @@ export function WidgetShell({
     `size-${size}`,
     `radius-${radius}`,
     `engine-${engine}`,
-    sceneVeil != null ? "is-scene" : "",
-    sceneOnTop ? "scene-on-top" : "",
+    scene ? "is-scene" : "",
+    scene && !scene.monitor?.movingWallpaper && (scene.placement?.luma ?? 0) > 0.28 ? "scene-dark-ink" : "",
     liveBackdrop && !preview ? "is-live-backdrop" : "",
     liveMeasured ? "is-live-measured" : "",
     `motion-${motion}`,
@@ -216,8 +210,8 @@ export function WidgetShell({
     isEditing && isSelected ? "is-selected" : "",
     isEditing && isDragging ? "is-dragging" : "",
     clusterFrame ? "is-cluster" : "",
-    clusterFrame ? `anchor-${clusterFrame.anchor}` : "",
-    clusterFrame ? `is-${clusterFrame.resizeBehavior}` : "",
+    clusterFrame && !scene ? `anchor-${clusterFrame.anchor}` : "",
+    clusterFrame && !scene ? `is-${clusterFrame.resizeBehavior}` : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -344,7 +338,7 @@ export function WidgetShell({
           }
         }}
       >
-        {sceneVeil == null && engine === "wallpaper" ? (
+        {!scene && engine === "wallpaper" ? (
           <div className="glass-anchor-layer" aria-hidden="true">
             <GlassPlate
               plateRef={plateRef}
@@ -367,20 +361,7 @@ export function WidgetShell({
           className={`glass-ambient${ambientColor ? " has-ambient" : ""}`}
           aria-hidden="true"
         />
-        {skyPath && (
-          <svg width="0" height="0" aria-hidden="true" focusable="false" style={{ position: "absolute" }}>
-            <defs>
-              <clipPath id={skyClip} clipPathUnits="objectBoundingBox">
-                <path d={skyPath} />
-                {/* Only the outer padding can slip behind a ridge. Text, controls
-                    and their contrast backing remain intact. */}
-                <rect x={px / (2 * baseW)} y={py / (2 * baseH)}
-                  width={1 - px / baseW} height={1 - py / baseH} rx={rBase / (2 * baseW)} ry={rBase / (2 * baseH)} />
-              </clipPath>
-            </defs>
-          </svg>
-        )}
-        <div className="glass-surface" aria-hidden="true" style={skyPath ? { clipPath: `url(#${skyClip})` } : undefined} />
+        <div className="glass-surface" aria-hidden="true" />
         <div className="glass-veil" aria-hidden="true" />
         <div ref={contentRef} className="content">
           {children}

@@ -34,6 +34,7 @@ export const commands = {
 	widgetRestore: (instance: WidgetInstance_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<WidgetInstance_Serialize>("widget_restore", { instance }, options),
 	widgetMove: (id: string, monitor: string, x: number, y: number, options?: InvokeOptions) => __TAURI_INVOKE<WidgetInstance_Serialize>("widget_move", { id, monitor, x, y }, options),
 	widgetReady: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<WidgetBoot_Serialize>("widget_ready", { id }, options),
+	widgetSceneRegions: (rects: ([number, number, number, number])[], options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_scene_regions", { rects }, options),
 	widgetSetFocusable: (id: string, focusable: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_set_focusable", { id, focusable }, options),
 	widgetContextMenu: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_context_menu", { id }, options),
 	widgetLiveLuma: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<WidgetLiveLuma_Serialize>("widget_live_luma", { id }, options),
@@ -67,6 +68,10 @@ export const commands = {
 	 *  den findes, ellers hentes og verificeres den først.
 	 */
 	updateInstall: (options?: InvokeOptions) => __TAURI_INVOKE<null>("update_install", undefined, options),
+	/**  Ændringsnoterne fra den seneste gennemførte opdatering, hvis de ikke er set. */
+	updateWhatsNew: (options?: InvokeOptions) => __TAURI_INVOKE<WhatsNew_Serialize | null>("update_whats_new", undefined, options),
+	/**  Markerer noterne som set, så de ikke vises igen ved næste opstart. */
+	updateWhatsNewDismiss: (options?: InvokeOptions) => __TAURI_INVOKE<null>("update_whats_new_dismiss", undefined, options),
 	cpuSensorStatus: (options?: InvokeOptions) => __TAURI_INVOKE<CpuSensorStatus>("cpu_sensor_status", undefined, options),
 	cpuSensorInstall: (options?: InvokeOptions) => __TAURI_INVOKE<CpuSensorStatus>("cpu_sensor_install", undefined, options),
 	cpuSensorUninstall: (options?: InvokeOptions) => __TAURI_INVOKE<CpuSensorStatus>("cpu_sensor_uninstall", undefined, options),
@@ -357,6 +362,8 @@ export type Appearance_Serialize = {
 };
 
 export type AutoRule = "none" | "expandWhenPlaying" | "collapseWhenIdle" | "expandWhenHighLoad" | "expandWhenActive" | "expandWhenInCall" | "fillRemainingSpace" | "showOnHover";
+
+export type ChangeKind = "new" | "improved" | "fixed";
 
 export type ClusterConfig = ClusterConfig_Serialize;
 
@@ -957,6 +964,25 @@ export type RectI = {
 	height: number,
 };
 
+export type ReleaseChange = {
+	kind: ChangeKind,
+	text: string,
+};
+
+export type ReleaseEntry = ReleaseEntry_Serialize;
+
+export type ReleaseEntry_Deserialize = {
+	version: string,
+	buildId: number,
+	changes?: ReleaseChange[],
+};
+
+export type ReleaseEntry_Serialize = {
+	version: string,
+	buildId: number,
+	changes: ReleaseChange[],
+};
+
 export type ReleaseManifest = ReleaseManifest_Serialize;
 
 export type ReleaseManifest_Deserialize = {
@@ -972,6 +998,12 @@ export type ReleaseManifest_Deserialize = {
 	signature?: string,
 	size: number,
 	notes?: string | null,
+	/**
+	 *  Ændringsnoter for dette og de seneste builds (nyeste først), samlet fra
+	 *  changes/*.md af scripts/build-release.mjs. Ikke dækket af signaturen —
+	 *  vises derfor kun som ren tekst og trimmes i sanitize_releases().
+	 */
+	releases?: ReleaseEntry_Deserialize[],
 };
 
 export type ReleaseManifest_Serialize = {
@@ -987,6 +1019,12 @@ export type ReleaseManifest_Serialize = {
 	signature: string,
 	size: number,
 	notes: string | null,
+	/**
+	 *  Ændringsnoter for dette og de seneste builds (nyeste først), samlet fra
+	 *  changes/*.md af scripts/build-release.mjs. Ikke dækket af signaturen —
+	 *  vises derfor kun som ren tekst og trimmes i sanitize_releases().
+	 */
+	releases: ReleaseEntry_Serialize[],
 };
 
 export type RepeatMode = "none" | "track" | "list";
@@ -1125,6 +1163,8 @@ export type UpdateStatus_Deserialize = {
 	currentBuildId?: number | null,
 	version: string,
 	latest?: ReleaseManifest_Deserialize | null,
+	/**  Ændringsnoter for builds nyere end det installerede (tom uden opdatering). */
+	pending: ReleaseEntry_Deserialize[],
 	checkedAt: number,
 };
 
@@ -1133,6 +1173,8 @@ export type UpdateStatus_Serialize = {
 	currentBuildId: number | null,
 	version: string,
 	latest: ReleaseManifest_Serialize | null,
+	/**  Ændringsnoter for builds nyere end det installerede (tom uden opdatering). */
+	pending: ReleaseEntry_Serialize[],
 	checkedAt: number,
 };
 
@@ -1320,6 +1362,34 @@ export type WeatherSnapshot_Serialize = {
 	daily: WeatherDaily[],
 	/**  Kilde-attribution vist i widgetten ("Yr.no" / "Open-Meteo"). */
 	source: string,
+};
+
+/**
+ *  Hvad der er kommet til siden brugerens forrige build — vises én gang efter
+ *  en gennemført opdatering.
+ */
+export type WhatsNew = WhatsNew_Serialize;
+
+/**
+ *  Hvad der er kommet til siden brugerens forrige build — vises én gang efter
+ *  en gennemført opdatering.
+ */
+export type WhatsNew_Deserialize = {
+	fromBuildId: number,
+	toBuildId: number,
+	version: string,
+	releases: ReleaseEntry_Deserialize[],
+};
+
+/**
+ *  Hvad der er kommet til siden brugerens forrige build — vises én gang efter
+ *  en gennemført opdatering.
+ */
+export type WhatsNew_Serialize = {
+	fromBuildId: number,
+	toBuildId: number,
+	version: string,
+	releases: ReleaseEntry_Serialize[],
 };
 
 export type WidgetBoot = WidgetBoot_Serialize;

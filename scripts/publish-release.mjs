@@ -7,6 +7,7 @@ import { createHash, createPublicKey, verify } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { archiveRelease, pendingPath, renderMarkdown } from "./changes.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const releaseDir = join(root, "release");
@@ -23,6 +24,13 @@ if (!existsSync(manifestPath)) {
 }
 const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
 const { version, buildId, sha256, signature } = manifest;
+if (!existsSync(pendingPath)) {
+  fail(`release/pending-changes.json findes ikke. Kør en frisk "npm run build:tauri".`);
+}
+const pending = JSON.parse(readFileSync(pendingPath, "utf8"));
+if (pending.buildId !== buildId) {
+  fail(`Ændringsnoterne hører til et andet build end latest.json. Kør en frisk "npm run build:tauri".`);
+}
 const stagedExe = join(releaseDir, "Open-Dock-Setup.exe");
 if (!existsSync(stagedExe)) {
   fail(`${stagedExe} findes ikke. Kør "npm run build:tauri" først.`);
@@ -88,7 +96,7 @@ const args = [
   "--latest",
   "--target", "main",
   "--title", title,
-  "--notes", `Bygget ${date}.`,
+  "--notes", [renderMarkdown(pending.changes), `Bygget ${date}.`].filter(Boolean).join("\n\n"),
 ];
 const gh = spawnSync("gh", args, { stdio: "inherit" });
 if (gh.status !== 0) {
@@ -101,3 +109,19 @@ if (gh.status !== 0) {
 
 console.log(`Udgivet: ${REPO}/releases/tag/${tag}`);
 console.log(`Manifest-URL: ${REPO}/releases/latest/download/latest.json`);
+
+// Først nu er releasen ude — arkivér noterne og ryd de fragmenter der kom med.
+// Fragmenter tilføjet efter buildet bliver liggende til næste release.
+try {
+  archiveRelease(pending);
+  console.log(
+    `${pending.files.length} ændringsnote(r) arkiveret i changes/released.json og CHANGELOG.md. ` +
+    "Husk at committe dem.",
+  );
+} catch (err) {
+  console.error(
+    `Releasen er udgivet, men ændringsnoterne kunne ikke arkiveres: ${err.message}. ` +
+    "Ryd changes/ i hånden, så noterne ikke kommer med igen.",
+  );
+  process.exit(1);
+}

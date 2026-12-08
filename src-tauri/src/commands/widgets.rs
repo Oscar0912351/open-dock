@@ -23,6 +23,24 @@ use crate::{
 
 #[tauri::command]
 #[specta::specta]
+pub fn widget_scene_regions(
+    window: tauri::WebviewWindow,
+    rects: Vec<[i32; 4]>,
+) -> Result<(), AppError> {
+    if !window.label().starts_with("w-")
+        || rects.len() > 128
+        || rects.iter().any(|r| {
+            r[0] < 0 || r[1] < 0 || r[2] <= r[0] || r[3] <= r[1] || r[2] > 65_535 || r[3] > 65_535
+        })
+    {
+        return Err(AppError::InvalidInput("Ugyldigt sceneområde".into()));
+    }
+    crate::desktop::zorder::scene_regions(HWND(window.hwnd()?.0 as _), &rects)?;
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn widget_add(
     app: AppHandle,
     kind: WidgetKind,

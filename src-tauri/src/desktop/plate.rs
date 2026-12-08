@@ -8,7 +8,7 @@ use std::{
 use image::{
     codecs::jpeg::JpegEncoder,
     imageops::{crop_imm, overlay, resize, FilterType},
-    DynamicImage, Rgb, RgbImage,
+    Rgb, RgbImage,
 };
 
 use crate::{
@@ -207,56 +207,74 @@ pub fn srgb_to_luma(r: u8, g: u8, b: u8) -> f32 {
     0.2126 * lut[r as usize] + 0.7152 * lut[g as usize] + 0.0722 * lut[b as usize]
 }
 
-/// Optional silhouette for clear-sky landscapes. Follow blue sky connected to
-/// the top; do not invent foreground for portraits, solid fills, or lone blue objects.
-/// Each entry is the normalized boundary height (1..254); zero means unknown.
+/// Trace one continuous sky/land edge in the already composed monitor image.
+/// A broad contrast step distinguishes a ridge from fine texture; the sharp
+/// step locates the edge. Work is bounded and independent of monitor DPI.
 pub fn sky_contour(img: &RgbImage) -> Vec<u8> {
     const COLS: usize = 256;
+    const MIN: usize = 12;
+    const MAX: usize = 218;
     let (w, h) = img.dimensions();
     if w < COLS as u32 || h < 128 {
         return Vec::new();
     }
-    let is_sky = |x, y| {
-        let [r, g, b] = img.get_pixel(x, y).0.map(i16::from);
-        b > 90 && b - r > 24 && g - r > 10 && b >= g + 5
-    };
-    let mut heights = [0u8; COLS];
-    for (i, boundary) in heights.iter_mut().enumerate() {
-        let x = i as u32 * (w - 1) / (COLS as u32 - 1);
-        if !is_sky(x, 0) {
-            continue;
-        }
-        let mut gap = 0;
-        for row in 1..250u32 {
-            if is_sky(x, row * (h - 1) / 255) {
-                gap = 0;
-            } else {
-                gap += 1;
-                if gap == 3 {
-                    if row >= 9 {
-                        *boundary = (row - 2) as u8;
-                    }
-                    break;
-                }
+    let mut back = vec![[0u8; 256]; COLS];
+    let mut evidence = vec![[0i16; 256]; COLS];
+    let mut prev = [0i32; 256];
+    let mut sky_columns = 0;
+    for col in 0..COLS {
+        let x = col as u32 * (w - 1) / 255;
+        let mut sum = [0i32; 257];
+        let mut sky = 0;
+        for y in 0..256 {
+            let [r, g, b] = img.get_pixel(x, y as u32 * (h - 1) / 255).0.map(i32::from);
+            sum[y + 1] = sum[y] + (r + 2 * g + b) / 4;
+            if y < 40 && b >= r - 6 && b >= g - 6 && b > 92 {
+                sky += 1;
             }
         }
+        if sky >= 24 {
+            sky_columns += 1;
+        }
+        let mut next = [0i32; 256];
+        for y in MIN..=MAX {
+            let step =
+                |radius: usize| (2 * sum[y] - sum[y - radius] - sum[y + radius]) / radius as i32;
+            let edge = (2 * step(1) + step(4) + step(12)).clamp(-180, 320);
+            evidence[col][y] = edge as i16;
+            let (mut best, mut from) = (prev[y], y);
+            for p in y.saturating_sub(4).max(MIN)..=(y + 4).min(MAX) {
+                let score = prev[p] - 8 * p.abs_diff(y) as i32;
+                if score > best {
+                    (best, from) = (score, p);
+                }
+            }
+            next[y] = best + edge;
+            back[col][y] = from as u8;
+        }
+        prev = next;
     }
-    // Require a broad, locally coherent edge. Unsupported columns remain unknown.
-    let mut contour = heights;
-    for i in 1..COLS - 1 {
-        if heights[i - 1] == 0
-            || heights[i + 1] == 0
-            || heights[i].abs_diff(heights[i - 1]) > 12
-            || heights[i].abs_diff(heights[i + 1]) > 12
-        {
-            contour[i] = 0;
+    let mut y = (MIN..=MAX).max_by_key(|&row| prev[row]).unwrap_or(MIN);
+    if sky_columns < COLS / 2 || prev[y] < 75 * COLS as i32 {
+        return Vec::new();
+    }
+    let mut contour = [0; COLS];
+    for x in (0..COLS).rev() {
+        if evidence[x][y] >= 24 {
+            contour[x] = y as u8;
+        }
+        y = back[x][y] as usize;
+    }
+    // Bridge isolated weak samples only, never extrapolate across an object.
+    for x in 1..COLS - 1 {
+        if contour[x] == 0 && contour[x - 1] != 0 && contour[x + 1] != 0 {
+            contour[x] = ((u16::from(contour[x - 1]) + u16::from(contour[x + 1])) / 2) as u8;
         }
     }
-    if contour.iter().filter(|v| **v > 0).count() < COLS / 4 {
-        Vec::new()
-    } else {
-        contour.to_vec()
+    if contour.iter().filter(|v| **v != 0).count() < COLS * 2 / 3 {
+        return Vec::new();
     }
+    contour.to_vec()
 }
 
 pub fn output_dimensions(monitor_w: u32, monitor_h: u32) -> (u32, u32) {
@@ -446,15 +464,14 @@ fn crop_to_int_rect(crop: CropF, max_w: u32, max_h: u32) -> IntRect {
     }
 }
 
-pub fn compose_plate_image(source_img: Option<&DynamicImage>, spec: &ComposeSpec) -> RgbImage {
+pub fn compose_plate_image(source_img: Option<&RgbImage>, spec: &ComposeSpec) -> RgbImage {
     let ow = spec.output_width.max(1);
     let oh = spec.output_height.max(1);
     let mut canvas = RgbImage::from_pixel(ow, oh, Rgb(spec.bg));
 
-    let Some(img) = source_img else {
+    let Some(rgb) = source_img else {
         return canvas;
     };
-    let rgb = img.to_rgb8();
     let (iw, ih) = rgb.dimensions();
     if iw == 0 || ih == 0 {
         return canvas;
@@ -467,15 +484,14 @@ pub fn compose_plate_image(source_img: Option<&DynamicImage>, spec: &ComposeSpec
     match op {
         PlateOp::Blit { src, dst } => {
             let cropped = crop_imm(
-                &rgb,
+                rgb,
                 src.x.max(0) as u32,
                 src.y.max(0) as u32,
                 src.width,
                 src.height,
-            )
-            .to_image();
+            );
             let scaled = resize(
-                &cropped,
+                &*cropped,
                 dst.width.max(1),
                 dst.height.max(1),
                 FilterType::Triangle,
@@ -492,7 +508,7 @@ pub fn compose_plate_image(source_img: Option<&DynamicImage>, spec: &ComposeSpec
             let out_sy = oh as f64 / monitor_h.max(1) as f64;
             let scaled_tile_w = ((tile_w as f64 * out_sx).round() as u32).max(1);
             let scaled_tile_h = ((tile_h as f64 * out_sy).round() as u32).max(1);
-            let scaled_tile = resize(&rgb, scaled_tile_w, scaled_tile_h, FilterType::Triangle);
+            let scaled_tile = resize(rgb, scaled_tile_w, scaled_tile_h, FilterType::Triangle);
 
             let mut ty = 0_u32;
             while ty < monitor_h {
@@ -509,8 +525,8 @@ pub fn compose_plate_image(source_img: Option<&DynamicImage>, spec: &ComposeSpec
                     let copy_w = dst_x1.saturating_sub(dst_x0).min(scaled_tile_w);
 
                     if copy_w > 0 && copy_h > 0 {
-                        let patch = crop_imm(&scaled_tile, 0, 0, copy_w, copy_h).to_image();
-                        overlay(&mut canvas, &patch, dst_x0 as i64, dst_y0 as i64);
+                        let patch = crop_imm(&scaled_tile, 0, 0, copy_w, copy_h);
+                        overlay(&mut canvas, &*patch, dst_x0 as i64, dst_y0 as i64);
                     }
                     tx += tile_w;
                 }
@@ -1083,8 +1099,7 @@ mod tests {
                 tile.put_pixel(x, y, color);
             }
         }
-        let dyn_img = DynamicImage::ImageRgb8(tile);
-        let composed = compose_plate_image(Some(&dyn_img), &s);
+        let composed = compose_plate_image(Some(&tile), &s);
         assert_eq!(composed.dimensions(), (960, 540));
         // Top-left pixel should be dark, 16px down (= 32px in monitor -> scaled 0.5 = 16px) should be bright
         assert!(composed.get_pixel(4, 4)[0] < 30);

@@ -112,6 +112,7 @@ pub struct AppState {
     pub widgets_visible: AtomicBool,
     pub manual_paused: AtomicBool,
     pub fullscreen_active: AtomicBool,
+    pub clear_desktop: AtomicBool,
     pub fullscreen_target: RwLock<Option<crate::desktop::fullscreen::FullscreenTarget>>,
     pub game_overlay_active: AtomicBool,
     pub effective_pause: RwLock<AppPaused>,
@@ -137,6 +138,7 @@ impl AppState {
             widgets_visible: AtomicBool::new(true),
             manual_paused: AtomicBool::new(false),
             fullscreen_active: AtomicBool::new(false),
+            clear_desktop: AtomicBool::new(false),
             fullscreen_target: RwLock::new(None),
             game_overlay_active: AtomicBool::new(false),
             effective_pause: RwLock::new(AppPaused {

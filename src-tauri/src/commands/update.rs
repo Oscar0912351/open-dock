@@ -2,7 +2,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::{
     error::AppError,
-    update::{UpdateStatus, UpdateTracker},
+    update::{UpdateStatus, UpdateTracker, WhatsNew},
 };
 
 /// Henter manifestet fra GitHub, sammenligner remote build-id med det indlejrede
@@ -36,6 +36,25 @@ pub async fn update_install(window: tauri::Window, app: AppHandle) -> Result<(),
     let result = crate::update::install(&app).await;
     if let Err(error) = &result {
         log::error!(target: "cmd", "update_install fejlede: {error:?}");
+    }
+    result
+}
+
+/// Ændringsnoterne fra den seneste gennemførte opdatering, hvis de ikke er set.
+#[tauri::command]
+#[specta::specta]
+pub fn update_whats_new() -> Option<WhatsNew> {
+    crate::update::whats_new()
+}
+
+/// Markerer noterne som set, så de ikke vises igen ved næste opstart.
+#[tauri::command]
+#[specta::specta]
+pub fn update_whats_new_dismiss(window: tauri::Window) -> Result<(), AppError> {
+    crate::commands::ensure_control_window(&window)?;
+    let result = crate::update::dismiss_whats_new();
+    if let Err(error) = &result {
+        log::error!(target: "cmd", "update_whats_new_dismiss fejlede: {error:?}");
     }
     result
 }

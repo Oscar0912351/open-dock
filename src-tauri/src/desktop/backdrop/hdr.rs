@@ -12,7 +12,7 @@ use windows::{
             DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SDR_WHITE_LEVEL,
             DISPLAYCONFIG_SOURCE_DEVICE_NAME, QDC_ONLY_ACTIVE_PATHS,
         },
-        Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS},
+        Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, RECT},
         Graphics::{
             Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
             Direct3D11::{
@@ -294,8 +294,7 @@ impl HdrToSdrConverter {
         ctx: &ID3D11DeviceContext,
         srv: &ID3D11ShaderResourceView,
         rtv: &ID3D11RenderTargetView,
-        width: u32,
-        height: u32,
+        area: RECT,
         inv_sdr_scale: f32,
     ) -> Result<(), String> {
         let params = HdrToSdrParams {
@@ -316,11 +315,12 @@ impl HdrToSdrConverter {
             ctx.Unmap(&cbuf_res, 0);
         }
 
+        // PSMain loads by absolute SV_Position; untouched texels keep their last conversion.
         let vp = D3D11_VIEWPORT {
-            TopLeftX: 0.0,
-            TopLeftY: 0.0,
-            Width: width.max(1) as f32,
-            Height: height.max(1) as f32,
+            TopLeftX: area.left as f32,
+            TopLeftY: area.top as f32,
+            Width: (area.right - area.left) as f32,
+            Height: (area.bottom - area.top) as f32,
             MinDepth: 0.0,
             MaxDepth: 1.0,
         };

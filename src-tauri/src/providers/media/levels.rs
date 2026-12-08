@@ -244,12 +244,6 @@ mod imp {
                 None => {
                     active = false;
                     bands = [0; 4];
-                    let wait = next_tick
-                        .saturating_duration_since(Instant::now())
-                        .min(Duration::from_millis(500));
-                    if stop.wait(wait) {
-                        break;
-                    }
                 }
             }
 
@@ -257,6 +251,15 @@ mod imp {
             if last_emitted != Some(payload) && !stop.is_stopped() && current() {
                 emit_levels(&app, payload);
                 last_emitted = Some(payload);
+            }
+
+            // Uden en matchende session kan niveauerne først ændres ved næste WASAPI-scan.
+            if !active {
+                if stop.wait(next_rescan.saturating_duration_since(Instant::now())) {
+                    break;
+                }
+                next_tick = Instant::now() + TICK;
+                continue;
             }
 
             next_tick += TICK;

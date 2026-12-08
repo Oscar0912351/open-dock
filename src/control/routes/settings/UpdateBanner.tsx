@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { t } from "../../../shared/i18n";
 import { Button } from "../../components/Button";
+import { WhatsNewDrawer } from "../../components/WhatsNew";
 import type { useUpdateStatus } from "./hooks";
 
 export function UpdateBanner({
@@ -7,7 +9,10 @@ export function UpdateBanner({
 }: {
   update: ReturnType<typeof useUpdateStatus>;
 }) {
+  const [notesOpen, setNotesOpen] = useState(false);
   if (!update.showBanner) return null;
+
+  const pending = update.info?.pending ?? [];
 
   const isFailed = update.state === "failed" || Boolean(update.error);
   const isReady = update.state === "ready";
@@ -22,6 +27,11 @@ export function UpdateBanner({
         <span className="cc-update-banner-body">{update.bannerMessage}</span>
       </div>
       <div className="cc-update-banner-action">
+        {pending.length > 0 && (
+          <Button variant="ghost" size="sm" onClick={() => setNotesOpen(true)}>
+            {t("whatsNew.show")}
+          </Button>
+        )}
         {isReady ? (
           <Button
             variant="primary"
@@ -50,6 +60,12 @@ export function UpdateBanner({
           </Button>
         )}
       </div>
+      <WhatsNewDrawer
+        open={notesOpen}
+        subtitle={t("whatsNew.pendingFor", { version: update.info?.latest?.version ?? "" })}
+        releases={pending}
+        onClose={() => setNotesOpen(false)}
+      />
     </div>
   );
 }

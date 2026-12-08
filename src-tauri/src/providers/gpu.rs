@@ -445,40 +445,40 @@ fn read_counter_array_items(
     buf: &mut Vec<u64>,
     skip_zero: bool,
 ) -> Option<Vec<(String, f64)>> {
-    let mut buffer_size: u32 = 0;
     let mut item_count: u32 = 0;
-    let status = unsafe {
-        PdhGetFormattedCounterArrayW(
-            counter,
-            PDH_FMT_DOUBLE,
-            &mut buffer_size,
-            &mut item_count,
-            None,
-        )
+    let read = |buf: &mut [u64], count: &mut u32| {
+        let mut bytes = std::mem::size_of_val(buf) as u32;
+        unsafe {
+            PdhGetFormattedCounterArrayW(
+                counter,
+                PDH_FMT_DOUBLE,
+                &mut bytes,
+                count,
+                Some(buf.as_mut_ptr().cast()),
+            )
+        }
     };
-    if status != PDH_MORE_DATA || buffer_size == 0 || item_count == 0 {
-        return None;
+
+    // Genbrug sidste buffer. Er den for lille, kræver PDH et separat
+    // størrelsesopslag med null; størrelsen fra det fejlede kald er upålidelig.
+    if buf.is_empty() || read(buf, &mut item_count) != ERROR_SUCCESS.0 {
+        let mut bytes = 0;
+        let status = unsafe {
+            PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut bytes, &mut item_count, None)
+        };
+        if status != PDH_MORE_DATA || bytes == 0 {
+            return None;
+        }
+        let words = (bytes as usize).div_ceil(std::mem::size_of::<u64>());
+        if buf.len() < words {
+            buf.resize(words, 0);
+        }
+        if read(buf, &mut item_count) != ERROR_SUCCESS.0 {
+            return None;
+        }
     }
 
-    let words = (buffer_size as usize).div_ceil(std::mem::size_of::<u64>());
-    if buf.len() < words {
-        buf.resize(words, 0);
-    }
-
-    let ptr = buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
-    let status2 = unsafe {
-        PdhGetFormattedCounterArrayW(
-            counter,
-            PDH_FMT_DOUBLE,
-            &mut buffer_size,
-            &mut item_count,
-            Some(ptr),
-        )
-    };
-    if status2 != ERROR_SUCCESS.0 {
-        return None;
-    }
-
+    let ptr = buf.as_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>();
     let items = unsafe { std::slice::from_raw_parts(ptr, item_count as usize) };
     let mut out = Vec::with_capacity(if skip_zero { 16 } else { items.len() });
     for item in items {
