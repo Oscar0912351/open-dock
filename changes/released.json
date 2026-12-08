@@ -1,6 +1,16 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1796767850,
+    "changes": [
+      {
+        "kind": "improved",
+        "text": "\"Hvad er nyt\" er blevet roligere: ændringerne står samlet under Nyt, Forbedret og Rettet som almindelig tekst, uden farvede mærker og statusprik."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1796767258,
     "changes": [
       {

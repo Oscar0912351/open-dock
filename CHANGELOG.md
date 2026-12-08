@@ -5,6 +5,11 @@ Genereret af `npm run publish` ud fra `changes/`. Redigér ikke i hånden.
 ## 0.1.0 · 8. december 2026
 
 ### Forbedret
+- "Hvad er nyt" er blevet roligere: ændringerne står samlet under Nyt, Forbedret og Rettet som almindelig tekst, uden farvede mærker og statusprik.
+
+## 0.1.0 · 8. december 2026
+
+### Forbedret
 - "Hvad er nyt" vises nu i et samlet vindue midt i kontrolcentret, med udgavens dato i stedet for kun versionsnummeret. Du kan åbne det fra knappen i titellinjen, mens opdateringen hentes og når den er klar.
 - Open Dock tjekker nu selv for opdateringer en gang i timen og når du åbner kontrolcentret, så en ny udgave bliver fundet uden at du genstarter appen. Tjekket venter, mens du har en app i fuld skærm.
 
