@@ -28,8 +28,7 @@
   font: inherit;
   cursor: pointer;
   padding: 0;
-  -webkit-text-stroke: inherit;
-  paint-order: inherit;
+  text-shadow: inherit;
 }
 .scene-clock:focus-visible { outline: 1px solid currentColor; }
 .scene-date {
@@ -51,6 +50,38 @@
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
+}
+/* Composed across the monitor: the planner in Rust decides where the clock
+   and the columns stand, in the picture's own coordinates. */
+.desktop-scene {
+  position: absolute;
+  inset: 0;
+  animation: od-scene-in 260ms var(--e-out) backwards;
+}
+@keyframes od-scene-in {
+  from { opacity: 0; }
+}
+.desktop-scene .scene-clock {
+  position: absolute;
+  justify-content: flex-end;
+}
+.desktop-scene .scene-date {
+  min-height: 0;
+  font-size: max(calc(13 * var(--u)), calc(0.1 * var(--clock-size)));
+  line-height: 1;
+}
+.desktop-scene .scene-time {
+  height: var(--clock-size);
+  font-size: var(--clock-size);
+  white-space: nowrap;
+}
+.scene-stack {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: calc(12 * var(--u));
+  overflow: clip;
+  overflow-clip-margin: calc(12 * var(--u));
 }
 .scene-module { min-width: 0; }
 .scene-module .c-mod,

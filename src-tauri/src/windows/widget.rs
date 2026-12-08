@@ -12,11 +12,15 @@ use windows::Win32::{
 };
 
 use crate::{
-    config::schema::{Appearance, GlassEngine, Layer, VerticalAnchor, WidgetInstance, WidgetKind},
+    config::schema::{
+        Appearance, GlassEngine, Layer, ModuleMode, RectF, VerticalAnchor, WidgetInstance,
+        WidgetKind,
+    },
     desktop::{
         backdrop::{self, BackdropSpec},
         glass,
         monitors::{self, MonitorInfo, WidgetPlacement},
+        scene::{self, ScenePlan, SceneRequest},
         styles, zorder,
     },
     error::AppError,
@@ -316,6 +320,7 @@ pub fn ready(app: &AppHandle, id: &str) -> Result<WidgetBoot, AppError> {
         instance,
         appearance,
         scene_active: glass.scene_active,
+        scene_plan: glass.scene_plan,
         effective_engine: glass.effective_engine,
         live_backdrop: glass.live_backdrop,
         monitor,
@@ -496,8 +501,10 @@ fn apply_widget_glass(
         transparency_enabled,
     );
     let state = app.state::<AppState>();
-    let clear =
-        state.clear_desktop.load(Ordering::Acquire) && !state.edit_mode.load(Ordering::Acquire);
+    // Each monitor on its own: an app on one screen leaves the other free.
+    let target = monitors::find_target_monitor(&instance.placement.monitor, monitors);
+    let clear = !state.edit_mode.load(Ordering::Acquire)
+        && target.is_some_and(|m| state.scene_monitors.read().contains(&m.name));
     let mode = glass::widget_glass_mode(
         appearance,
         instance,
@@ -506,9 +513,26 @@ fn apply_widget_glass(
         win11,
         wallpaper_mode,
     );
+    let plan = target
+        .filter(|_| mode.scene)
+        .and_then(|mon| scene_plan(app, instance, mon, monitors));
     if let Ok(raw) = window.hwnd() {
-        let was_scene = zorder::set_scene(HWND(raw.0 as _), mode.scene);
-        if instance.cluster.is_some() && (mode.scene || was_scene) {
+        let hwnd = HWND(raw.0 as _);
+        let was_scene = zorder::set_scene(hwnd, mode.scene);
+        let was_composed = {
+            let mut plans = state.scene_plans.write();
+            match &plan {
+                Some(plan) => plans.insert(instance.id, plan.clone()).is_some(),
+                None => plans.remove(&instance.id).is_some(),
+            }
+        };
+        let composed = plan.is_some();
+        if composed && !was_composed {
+            // The window is about to cover the monitor. Until the view has
+            // laid out its islands, none of it may be seen or clicked.
+            zorder::reset_scene_region(hwnd, true);
+        }
+        if composed || was_composed {
             if let Err(error) = apply_window_geometry(app, window, instance, monitors) {
                 log::warn!("Kunne ikke skifte klyngens skrivebordsvisning: {error}");
             }
@@ -520,6 +544,9 @@ fn apply_widget_glass(
                 emit_placement(app, window.label(), &p);
             }
         }
+        if (was_composed && !composed) || (was_scene && !mode.scene) {
+            zorder::reset_scene_region(hwnd, false);
+        }
     }
     let effective_theme = instance.theme_override.unwrap_or(appearance.theme_id);
     glass::apply_window_glass(window, mode.engine, effective_theme);
@@ -528,9 +555,94 @@ fn apply_widget_glass(
     WidgetGlassState {
         appearance: appearance.clone(),
         scene_active: mode.scene,
+        scene_plan: plan,
         effective_engine: mode.engine,
         live_backdrop,
     }
+}
+
+/// Where this cluster's clock and modules stand on a free desktop. One
+/// composition per monitor: the first cluster. Everything else stays put and
+/// counts as occupied, like the desktop icons.
+fn scene_plan(
+    app: &AppHandle,
+    instance: &WidgetInstance,
+    mon: &MonitorInfo,
+    monitors: &[MonitorInfo],
+) -> Option<ScenePlan> {
+    let cluster = instance.cluster.as_ref()?;
+    let state = app.state::<AppState>();
+    let config = state.config.get();
+    let on_monitor = |w: &WidgetInstance| {
+        monitors::find_target_monitor(&w.placement.monitor, monitors)
+            .is_some_and(|m| m.name == mon.name)
+    };
+    let composer = config
+        .widgets
+        .iter()
+        .find(|w| w.cluster.is_some() && on_monitor(w))?;
+    if composer.id != instance.id {
+        return None;
+    }
+    let scale = mon.scale.max(0.5);
+    let logical = |x: i32, y: i32, w: i32, h: i32| RectF {
+        x: f64::from(x - mon.rect.x) / scale,
+        y: f64::from(y - mon.rect.y) / scale,
+        width: f64::from(w) / scale,
+        height: f64::from(h) / scale,
+    };
+    let mut obstacles: Vec<RectF> = state
+        .desktop_icons
+        .read()
+        .iter()
+        .map(|r| logical(r.x, r.y, r.width, r.height))
+        .collect();
+    for other in config
+        .widgets
+        .iter()
+        .filter(|w| w.id != instance.id && on_monitor(w))
+    {
+        let size = effective_base_size(app, other);
+        if let Some(g) = monitors::resolve_placement_with_size(other, monitors, size) {
+            obstacles.push(logical(
+                g.phys_x,
+                g.phys_y,
+                g.phys_w as i32,
+                g.phys_h as i32,
+            ));
+        }
+    }
+    let entries = state.monitors.read();
+    let luma = entries
+        .iter()
+        .find(|e| {
+            e.info.name == mon.name && !e.info.plate_path.is_empty() && !e.info.moving_wallpaper
+        })
+        .map(|e| &e.luma);
+    // Same rule as the view: the first clock that is not switched off.
+    let pill_bar = cluster.preset_id.as_deref() == Some("pillBar");
+    let clock = cluster.modules.iter().find(|m| {
+        m.kind == WidgetKind::Clock && (pill_bar || m.default_mode != ModuleMode::Hidden)
+    });
+    let others = cluster.modules.len() - usize::from(clock.is_some());
+    let unit = f64::from(instance.scale);
+    Some(scene::plan(&SceneRequest {
+        monitor: mon,
+        luma,
+        obstacles: &obstacles,
+        unit,
+        clock_em: clock.map(|m| {
+            let seconds = m.settings.get("showSeconds").and_then(|v| v.as_bool());
+            if seconds.unwrap_or(false) {
+                4.0
+            } else {
+                2.7
+            }
+        }),
+        // An opened clock needs a column even when it is the only module.
+        stacks: others.clamp(1, 2),
+        stack_width: f64::from(cluster.width.max(132)) * unit,
+    }))
 }
 
 fn apply_widget_backdrop(
@@ -850,29 +962,23 @@ fn apply_window_geometry(
     instance: &WidgetInstance,
     monitors: &[MonitorInfo],
 ) -> Result<(), AppError> {
+    let composed = app
+        .state::<AppState>()
+        .scene_plans
+        .read()
+        .contains_key(&instance.id);
+    if let Some(mon) =
+        monitors::find_target_monitor(&instance.placement.monitor, monitors).filter(|_| composed)
+    {
+        // The view's coordinates are the picture's. One row short of the
+        // monitor: the shell treats an exact cover as a fullscreen app.
+        let hwnd = HWND(window.hwnd()?.0 as _);
+        let r = mon.rect;
+        zorder::set_window_rect(hwnd, r.x, r.y, r.width.max(1), (r.height - 1).max(1))?;
+        return Ok(());
+    }
     let base_size = effective_base_size(app, instance);
-    if let Some(mut geom) = monitors::resolve_placement_with_size(instance, monitors, base_size) {
-        if let Some(cluster) = &instance.cluster {
-            if zorder::in_scene(HWND(window.hwnd()?.0 as _)) {
-                if let Some(mon) = monitors.iter().find(|m| m.name == geom.monitor_name) {
-                    let alone = app.state::<AppState>().config.read_with(|cfg| {
-                        !cfg.widgets.iter().any(|w| {
-                            w.id != instance.id
-                                && monitors::find_target_monitor(&w.placement.monitor, monitors)
-                                    .is_some_and(|m| m.name == mon.name)
-                        })
-                    });
-                    if alone {
-                        monitors::compose_scene_box(
-                            &mut geom,
-                            mon,
-                            instance.scale as f64,
-                            cluster.modules.len(),
-                        );
-                    }
-                }
-            }
-        }
+    if let Some(geom) = monitors::resolve_placement_with_size(instance, monitors, base_size) {
         // plan/02 §8 punkt 5: set_position(PhysicalPosition) før set_size(PhysicalSize)
         window.set_position(PhysicalPosition::new(geom.phys_x, geom.phys_y))?;
         window.set_size(PhysicalSize::new(geom.phys_w, geom.phys_h))?;

@@ -20,3 +20,12 @@ Vejr-widgeten viser nu en rolig fejlbesked, når der ikke er forbindelse.
 `npm run build:tauri` samler filerne i `latest.json`. `npm run publish` flytter
 dem til `released.json` og `CHANGELOG.md` og sletter dem, når releasen er
 udgivet. Et fejlet eller lokalt build rydder intet.
+
+## Commit-besked
+
+Med hooken installeret (`npm run hooks:install`, én gang pr. klon) bliver
+commit-beskeden automatisk de ændringsnoter der er staget i commit'en, fx
+`feat(open-dock): Ny timer-widget (+1)` med alle noterne i brødteksten. Det
+gælder når beskeden er tom eller push.bat's standard `chore(...): opdatering`.
+Skriver du selv en besked, bliver den stående. Uden stagede noter er beskeden
+uændret.

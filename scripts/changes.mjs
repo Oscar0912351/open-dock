@@ -23,7 +23,12 @@ const MAX_TEXT = 400;
 export const MANIFEST_HISTORY = 9;
 
 function parseFragment(file) {
-  const raw = readFileSync(join(changesDir, file), "utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  return parseFragmentText(file, readFileSync(join(changesDir, file), "utf8"));
+}
+
+/** Parser ét fragment ud fra dets tekst (bruges også på stagede filer i commit-hooken). */
+export function parseFragmentText(file, content) {
+  const raw = content.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
   const match = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(raw);
   if (!match) throw new Error(`${file}: mangler frontmatter (---\ntype: ny|forbedret|rettet\n---)`);
   const type = /^type:\s*(\S+)\s*$/m.exec(match[1])?.[1]?.toLowerCase();
@@ -41,9 +46,11 @@ export function readFragments() {
   const files = readdirSync(changesDir)
     .filter((name) => name.endsWith(".md") && name.toLowerCase() !== "readme.md")
     .sort();
-  const changes = files.map(parseFragment);
-  changes.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
-  return { files, changes };
+  return { files, changes: sortChanges(files.map(parseFragment)) };
+}
+
+export function sortChanges(changes) {
+  return [...changes].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
 }
 
 export function readHistory() {

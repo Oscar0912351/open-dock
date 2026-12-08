@@ -199,7 +199,8 @@ export function WidgetShell({
     `radius-${radius}`,
     `engine-${engine}`,
     scene ? "is-scene" : "",
-    scene && !scene.monitor?.movingWallpaper && (scene.placement?.luma ?? 0) > 0.28 ? "scene-dark-ink" : "",
+    // A composed scene picks its ink per slot; a widget left in place uses its own spot.
+    scene && !scene.plan && !scene.monitor?.movingWallpaper && (scene.placement?.luma ?? 0) > 0.28 ? "scene-dark-ink" : "",
     liveBackdrop && !preview ? "is-live-backdrop" : "",
     liveMeasured ? "is-live-measured" : "",
     `motion-${motion}`,

@@ -2,7 +2,6 @@ use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{
-        atomic::Ordering,
         mpsc::{self, RecvTimeoutError, Sender},
         OnceLock,
     },
@@ -240,8 +239,15 @@ fn compose_if_changed(
     if let Err(error) = crate::events::DesktopMonitors(infos.clone()).emit(app) {
         log::warn!("Kunne ikke sende desktop://monitors: {error}");
     }
-    if geometry_changed || state.clear_desktop.load(Ordering::Acquire) {
+    if geometry_changed {
         crate::windows::widget::reposition_all(app.clone());
+    }
+    if !state.scene_monitors.read().is_empty() {
+        // The composition follows the picture: a new plate means a new plan.
+        let app_for_main = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            crate::windows::widget::reapply_glass_all(&app_for_main);
+        });
     }
     monitors::emit_all_placements(app, &entries);
     log::debug!("Tapetplader opdateret for {} skærm(e)", infos.len());

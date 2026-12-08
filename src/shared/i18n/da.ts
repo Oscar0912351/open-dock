@@ -781,7 +781,7 @@ export const da = {
       syncGlass: "Brug i widgetglasset",
       syncGlassHelp: "Glasset følger den valgte baggrund i stedet for Windows' egen.",
       integrateWidgets: "Integrér widgets i baggrunden",
-      integrateWidgetsHelp: "Vis indholdet direkte på tapetet, når skrivebordet er frit. På landskabsfotos kan store tal ligge bag motivet. Åbn et vindue, så kommer din normale dock tilbage.",
+      integrateWidgetsHelp: "Når en skærm er fri for vinduer, står uret og modulerne direkte i tapetet, uden om dine skrivebordsikoner. På landskabsfotos ligger uret bag motivet. Åbn et vindue på skærmen, så kommer din normale dock tilbage.",
       windowsQuality: "Tabsfri kvalitet i Windows",
       windowsQualityHelp: "Gemmer som PNG uden JPEG-komprimering.",
     },

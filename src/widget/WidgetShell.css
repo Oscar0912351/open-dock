@@ -221,21 +221,30 @@
 }
 .widget-root.is-scene {
   --ink-1: white;
-  --ink-2: var(--ink-1);
-  --ink-3: var(--ink-1);
-  --ink-4: var(--ink-1);
-  --accent: var(--ink-1);
   --accent-ink: #09090b;
+  --scene-outline: rgba(0, 0, 0, .55);
+}
+/* The ink follows the picture behind each slot, not the whole monitor. */
+.widget-root.scene-dark-ink,
+.is-scene .scene-dark-ink {
+  --ink-1: #23262b;
+  --accent-ink: white;
+  --scene-outline: rgba(255, 255, 255, .55);
+}
+/* Declared wherever an ink is chosen, so every slot resolves its own. */
+.widget-root.is-scene,
+.is-scene .scene-dark-ink {
+  --ink-2: color-mix(in srgb, var(--ink-1) 88%, transparent);
+  --ink-3: color-mix(in srgb, var(--ink-1) 74%, transparent);
+  --ink-4: color-mix(in srgb, var(--ink-1) 60%, transparent);
+  --accent: var(--ink-1);
   --curve-ink: var(--ink-1);
   --track: color-mix(in srgb, var(--ink-1) 28%, transparent);
   --panel: transparent;
   --chip-bg: transparent;
-  --scene-outline: rgba(0, 0, 0, .55);
-}
-.widget-root.scene-dark-ink {
-  --ink-1: #23262b;
-  --accent-ink: white;
-  --scene-outline: rgba(255, 255, 255, .55);
+  color: var(--ink-1);
+  /* A soft halo keeps small type readable on a photo; no outline, no card. */
+  text-shadow: 0 calc(1 * var(--u)) calc(12 * var(--u)) var(--scene-outline);
 }
 .is-scene .widget[data-kind] {
   inset: 0;
@@ -244,9 +253,7 @@
   animation: none;
 }
 .is-scene .content {
-  text-shadow: none;
-  -webkit-text-stroke: calc(1.4 * var(--u)) var(--scene-outline);
-  paint-order: stroke fill;
+  text-shadow: inherit;
 }
 .is-scene .widget[data-kind="cluster"] .content { padding: 0; }
 .scene-depth-ink { display: inline-block; }

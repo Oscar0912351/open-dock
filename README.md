@@ -101,7 +101,7 @@ All system, media, voice, and weather feeds flow through [`src-tauri/src/provide
 
 ## Widgets & Features
 
-- **Wallpaper-integrated widgets (opt-in):** Under **Baggrunde**, enable **Integrér widgets i baggrunden**, then minimise your apps or press `Win+D`. The glass dock gives way to live content directly on the wallpaper. A cluster with a monitor to itself gets a temporary composition around the detected skyline; mountains can overlap the actual digits while agent status, graphs and controls remain in front. Without a reliable ridge (including videos), the presentation stays frameless without inventing depth. Opening a window restores the normal dock, including its saved placement, layer and theme.
+- **Wallpaper-integrated widgets (opt-in):** Under **Baggrunde**, enable **Integrér widgets i baggrunden**. Each monitor is judged on its own: as soon as one has no app windows on it, the first cluster on that monitor leaves its glass dock and is laid out across the wallpaper. A large clock is placed where the detected skyline can cover part of the digits, and the modules stand in columns beside it. Desktop icons and other widgets are never covered. Without a reliable ridge (including videos), the clock sits in the upper part of the picture without invented depth. Opening a window on that monitor restores the normal dock, including its saved placement, layer and theme.
 - **Freeform Widgets:** `Clock`, `Player` (GSMTC with multi-source chips), `System` (CPU/RAM/GPU/VRAM/Net/Disk + 60-point sparkline), `Weather` (hourly/7-day curve), `Note` (checklists/notes), `Discord` (voice activity), `Timer` (multiple concurrent timers with notifications), and `Agents` (local activity of AI coding agents such as Devin, Claude Code, and Codex — read on-device only, see Settings for the exact paths and the master switch).
 - **Adaptive Clusters (`All-in-One Box`, `Mini Trio`, `Capsule Bar`, Custom):** Compact multi-module docks (`232` / `264` / `288u`) that dynamically expand on active playback, system load, or click using synchronized two-phase Win32 window sizing.
 - **Themes & Control Center:** **Aurora** (frosted light glass), **Lærk** (warm ceramic stone glass), and **Grafit** (smoked obsidian + `#7FE3C1` mint), configured in a Dark/Light Control Center (`Gallery`, `Desktop`, `Wallpapers`, `Settings` — themes live under `Desktop`) with dot-grid drag snapping (~120 Hz Rust drag loop).
@@ -129,6 +129,11 @@ npm run dev:tauri
 # 3. Build production executable & NSIS installer
 npm run build:tauri
 ```
+
+For quick iterations, use `npm run dev:tauri`; it does not package an installer.
+For repeated production builds, keep `src-tauri/target/` and `tsconfig.tsbuildinfo`
+between runs. Both caches can be regenerated; the release still type-checks the
+frontend, optimizes the executable, and signs the installer hash for the updater.
 
 ### Verification Commands
 

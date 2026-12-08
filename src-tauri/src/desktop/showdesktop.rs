@@ -21,7 +21,8 @@ use windows::{
             WindowsAndMessaging::{
                 FindWindowExW, GetClassNameW, GetForegroundWindow, GetTopWindow, GetWindow,
                 GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
-                IsWindowVisible, IsZoomed, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE,
+                IsWindowVisible, IsZoomed, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
+                EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, GWL_EXSTYLE, GWL_STYLE,
                 GW_HWNDNEXT, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WS_CAPTION,
                 WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
             },
@@ -33,8 +34,12 @@ use super::zorder;
 
 static FOREGROUND_GENERATION: AtomicU64 = AtomicU64::new(0);
 static HOOK: AtomicIsize = AtomicIsize::new(0);
+// A window that is moved, minimised or restored can free or cover a monitor
+// without changing the foreground window.
+static LAYOUT_HOOK: AtomicIsize = AtomicIsize::new(0);
 
 pub fn install() -> windows::core::Result<()> {
+    let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
     let hook = unsafe {
         SetWinEventHook(
             EVENT_SYSTEM_FOREGROUND,
@@ -43,24 +48,46 @@ pub fn install() -> windows::core::Result<()> {
             Some(on_foreground),
             0,
             0,
-            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+            flags,
         )
     };
     if hook.0.is_null() {
         return Err(windows::core::Error::from_thread());
     }
     HOOK.store(hook.0 as isize, Ordering::Release);
+    let layout = unsafe {
+        SetWinEventHook(
+            EVENT_SYSTEM_MOVESIZEEND,
+            EVENT_SYSTEM_MINIMIZEEND,
+            None,
+            Some(on_layout),
+            0,
+            0,
+            flags,
+        )
+    };
+    if layout.0.is_null() {
+        // The periodic check still finds the change, only later.
+        log::warn!(
+            "Kunne ikke lytte efter flyttede vinduer: {}",
+            windows::core::Error::from_thread()
+        );
+    } else {
+        LAYOUT_HOOK.store(layout.0 as isize, Ordering::Release);
+    }
     Ok(())
 }
 
 pub fn shutdown() {
-    let raw = HOOK.swap(0, Ordering::AcqRel);
-    if raw == 0 {
-        return;
-    }
-    unsafe {
-        if let Err(error) = UnhookWinEvent(HWINEVENTHOOK(raw as _)).ok() {
-            log::warn!("Kunne ikke frigive Windows' foreground-hook: {error}");
+    for hook in [&HOOK, &LAYOUT_HOOK] {
+        let raw = hook.swap(0, Ordering::AcqRel);
+        if raw == 0 {
+            continue;
+        }
+        unsafe {
+            if let Err(error) = UnhookWinEvent(HWINEVENTHOOK(raw as _)).ok() {
+                log::warn!("Kunne ikke frigive Windows' foreground-hook: {error}");
+            }
         }
     }
 }
@@ -72,37 +99,43 @@ enum DesktopScan {
 }
 
 pub fn desktop_is_front() -> bool {
-    desktop_unobstructed(DesktopScan::WinD)
+    blockers(DesktopScan::WinD, true).is_some_and(|found| found.is_empty())
 }
 
-// Unlike the Win+D z-order workaround, the scene must count topmost apps and
-// our own Control Center. Widget HWNDs and shell furniture do not count.
-pub fn scene_desktop_is_clear(control: Option<HWND>) -> bool {
-    desktop_unobstructed(DesktopScan::Scene { control })
+/// Bounds of every app window in front of the desktop, so each monitor can be
+/// judged on its own. Unlike the Win+D z-order workaround, the scene must
+/// count topmost apps and our own Control Center. Widget HWNDs and shell
+/// furniture do not count. `None` when the desktop was never reached.
+pub fn scene_blockers(control: Option<HWND>) -> Option<Vec<RECT>> {
+    blockers(DesktopScan::Scene { control }, false)
 }
 
-fn desktop_unobstructed(scan: DesktopScan) -> bool {
+fn blockers(scan: DesktopScan, first_only: bool) -> Option<Vec<RECT>> {
     let mut hwnd = match unsafe { GetTopWindow(None) } {
         Ok(hwnd) => hwnd,
         Err(error) => {
             log::warn!("Kunne ikke læse Windows' z-orden: {error}");
-            return false;
+            return None;
         }
     };
 
+    let mut found = Vec::new();
     while !hwnd.0.is_null() {
         if is_desktop_host(hwnd) {
-            return true;
+            return Some(found);
         }
         if is_blocking_app_window(hwnd, scan) {
-            return false;
+            found.push(window_bounds(hwnd).unwrap_or_default());
+            if first_only {
+                return Some(found);
+            }
         }
         hwnd = match unsafe { GetWindow(hwnd, GW_HWNDNEXT) } {
             Ok(next) => next,
             Err(_) => break,
         };
     }
-    false
+    None
 }
 
 pub fn foreground_is_desktop() -> bool {
@@ -300,6 +333,23 @@ fn window_class(hwnd: HWND) -> String {
     let mut buffer = [0_u16; 256];
     let length = unsafe { GetClassNameW(hwnd, &mut buffer) } as usize;
     String::from_utf16_lossy(&buffer[..length])
+}
+
+unsafe extern "system" fn on_layout(
+    _hook: HWINEVENTHOOK,
+    event: u32,
+    _hwnd: HWND,
+    _object_id: i32,
+    _child_id: i32,
+    _thread_id: u32,
+    _time: u32,
+) {
+    if matches!(
+        event,
+        EVENT_SYSTEM_MOVESIZEEND | EVENT_SYSTEM_MINIMIZESTART | EVENT_SYSTEM_MINIMIZEEND
+    ) {
+        super::fullscreen::trigger_check();
+    }
 }
 
 unsafe extern "system" fn on_foreground(

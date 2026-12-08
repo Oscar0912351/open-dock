@@ -11,10 +11,13 @@ use uuid::Uuid;
 
 use crate::{
     config::{
-        schema::{Appearance, GlassEngine, WidgetInstance},
+        schema::{Appearance, GlassEngine, RectI, WidgetInstance},
         store::ConfigStore,
     },
-    desktop::monitors::{MonitorEntry, MonitorInfo, WidgetPlacement},
+    desktop::{
+        monitors::{MonitorEntry, MonitorInfo, WidgetPlacement},
+        scene::ScenePlan,
+    },
 };
 
 const MAX_REMOVED_HISTORY: usize = 5;
@@ -55,6 +58,7 @@ pub struct EditDragging {
 pub struct WidgetGlassState {
     pub appearance: Appearance,
     pub scene_active: bool,
+    pub scene_plan: Option<ScenePlan>,
     pub effective_engine: GlassEngine,
     pub live_backdrop: bool,
 }
@@ -95,6 +99,7 @@ pub struct WidgetBoot {
     pub instance: WidgetInstance,
     pub appearance: Appearance,
     pub scene_active: bool,
+    pub scene_plan: Option<ScenePlan>,
     pub effective_engine: GlassEngine,
     pub live_backdrop: bool,
     pub monitor: Option<MonitorInfo>,
@@ -112,7 +117,12 @@ pub struct AppState {
     pub widgets_visible: AtomicBool,
     pub manual_paused: AtomicBool,
     pub fullscreen_active: AtomicBool,
-    pub clear_desktop: AtomicBool,
+    /// Skærme, hvor skrivebordet er frit for programvinduer.
+    pub scene_monitors: RwLock<Vec<String>>,
+    /// Klynger, der lige nu er foldet ud over hele deres skærm.
+    pub scene_plans: RwLock<HashMap<Uuid, ScenePlan>>,
+    /// Skrivebordsikonernes celler i fysiske skærmkoordinater.
+    pub desktop_icons: RwLock<Vec<RectI>>,
     pub fullscreen_target: RwLock<Option<crate::desktop::fullscreen::FullscreenTarget>>,
     pub game_overlay_active: AtomicBool,
     pub effective_pause: RwLock<AppPaused>,
@@ -138,7 +148,9 @@ impl AppState {
             widgets_visible: AtomicBool::new(true),
             manual_paused: AtomicBool::new(false),
             fullscreen_active: AtomicBool::new(false),
-            clear_desktop: AtomicBool::new(false),
+            scene_monitors: RwLock::new(Vec::new()),
+            scene_plans: RwLock::new(HashMap::new()),
+            desktop_icons: RwLock::new(Vec::new()),
             fullscreen_target: RwLock::new(None),
             game_overlay_active: AtomicBool::new(false),
             effective_pause: RwLock::new(AppPaused {

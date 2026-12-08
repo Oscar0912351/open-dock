@@ -3,7 +3,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc, LazyLock,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri_specta::Event as _;
 
@@ -79,12 +79,19 @@ pub fn start(app: AppHandle) {
         let mut last_fullscreen = false;
         let mut last_target: Option<FullscreenTarget> = None;
         let mut last_sync_key: Option<(Option<FullscreenTarget>, bool)> = None;
+        let mut icons_read: Option<Instant> = None;
 
         loop {
             if STOPPED.load(Ordering::Acquire) {
                 break;
             }
-            let sleep_dur = if last_sync_key.map(|k| k.1).unwrap_or(false) {
+            // A window moved onto a free monitor without a foreground change
+            // is only found here, so keep the wait short while scenes are on.
+            let scenes_on = app
+                .state::<AppState>()
+                .config
+                .read_with(|cfg| cfg.appearance.integrate_widgets && !cfg.widgets.is_empty());
+            let sleep_dur = if scenes_on || last_sync_key.map(|k| k.1).unwrap_or(false) {
                 Duration::from_secs(2)
             } else {
                 Duration::from_secs(5)
@@ -111,14 +118,28 @@ pub fn start(app: AppHandle) {
                 )
             });
             let edit_mode = state.edit_mode.load(Ordering::Acquire);
-            let clear = integrate && has_widgets && !edit_mode && {
+            let clear = if integrate && has_widgets && !edit_mode {
                 let control = app
                     .get_webview_window("control")
                     .and_then(|window| window.hwnd().ok())
                     .map(|raw| HWND(raw.0 as _));
-                showdesktop::scene_desktop_is_clear(control)
+                clear_monitors(&state, showdesktop::scene_blockers(control))
+            } else {
+                Vec::new()
             };
-            let scene_changed = state.clear_desktop.swap(clear, Ordering::AcqRel) != clear;
+            let mut scene_changed = {
+                let mut current = state.scene_monitors.write();
+                let changed = *current != clear;
+                *current = clear.clone();
+                changed
+            };
+            // Ask Explorer when a scene appears, then only now and then: the
+            // icons rarely move, and every look costs its UI thread a little.
+            let icons_stale = icons_read.is_none_or(|at| at.elapsed() > Duration::from_secs(10));
+            if !clear.is_empty() && (scene_changed || icons_stale) {
+                icons_read = Some(Instant::now());
+                scene_changed |= refresh_desktop_icons(&state).await;
+            }
             let has_live_wallpaper = state.wallpaper_status.read().active_surfaces > 0;
             let need_fullscreen_check = has_widgets || has_live_wallpaper;
 
@@ -174,6 +195,57 @@ pub fn start(app: AppHandle) {
             }
         }
     });
+}
+
+/// A monitor is free when no app window reaches meaningfully into it. A
+/// maximised window overhangs its neighbours by a few pixels.
+fn clear_monitors(state: &AppState, blockers: Option<Vec<RECT>>) -> Vec<String> {
+    const OVERHANG: i32 = 16;
+    let Some(blockers) = blockers else {
+        return Vec::new();
+    };
+    state
+        .monitors
+        .read()
+        .iter()
+        .filter(|entry| {
+            let m = entry.info.rect;
+            !blockers.iter().any(|b| {
+                b.right.min(m.x + m.width) - b.left.max(m.x) > OVERHANG
+                    && b.bottom.min(m.y + m.height) - b.top.max(m.y) > OVERHANG
+            })
+        })
+        .map(|entry| entry.info.name.clone())
+        .collect()
+}
+
+/// Explorer answers from its own UI thread, so ask from a blocking thread.
+/// Returns whether the icons moved since the last look.
+async fn refresh_desktop_icons(state: &AppState) -> bool {
+    let icons = match tauri::async_runtime::spawn_blocking(super::icons::desktop_icon_rects).await {
+        Ok(Ok(rects)) => rects
+            .into_iter()
+            .map(|r| crate::config::schema::RectI {
+                x: r.left,
+                y: r.top,
+                width: r.right - r.left,
+                height: r.bottom - r.top,
+            })
+            .collect::<Vec<_>>(),
+        Ok(Err(error)) => {
+            // Explorer restarting is normal; keep the last known layout.
+            log::debug!("Kunne ikke læse skrivebordsikonernes placering: {error}");
+            return false;
+        }
+        Err(error) => {
+            log::warn!("Læsning af skrivebordsikoner blev afbrudt: {error}");
+            return false;
+        }
+    };
+    let mut current = state.desktop_icons.write();
+    let changed = *current != icons;
+    *current = icons;
+    changed
 }
 
 fn shell_reports_fullscreen() -> bool {

@@ -235,11 +235,21 @@ pub fn is_idle_hidden(hwnd: HWND) -> bool {
 }
 
 pub fn set_scene(hwnd: HWND, on: bool) -> bool {
-    let was = state_for(hwnd).is_some_and(|s| s.scene.swap(on, Ordering::AcqRel));
-    if was && !on && unsafe { SetWindowRgn(hwnd, None, true) } == 0 {
-        log::warn!("Kunne ikke gendanne widgettens vinduesområde");
+    state_for(hwnd).is_some_and(|s| s.scene.swap(on, Ordering::AcqRel))
+}
+
+/// `hidden`: nothing is drawn or clickable until the view reports its
+/// islands. Otherwise the whole window is restored.
+pub fn reset_scene_region(hwnd: HWND, hidden: bool) {
+    unsafe {
+        let region = hidden.then(|| CreateRectRgn(0, 0, 0, 0));
+        if region.is_some_and(|r| r.is_invalid()) || SetWindowRgn(hwnd, region, true) == 0 {
+            if let Some(r) = region.filter(|r| !r.is_invalid()) {
+                let _ = DeleteObject(r.into());
+            }
+            log::warn!("Kunne ikke sætte widgettens vinduesområde");
+        }
     }
-    was
 }
 
 pub fn in_scene(hwnd: HWND) -> bool {

@@ -26,7 +26,6 @@
 .eq.is-live i {
   animation: none;
   transform: scaleY(var(--lv, .12));
-  transition: transform 80ms linear;
 }
 
 .prog-hit {

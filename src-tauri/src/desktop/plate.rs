@@ -210,7 +210,10 @@ pub fn srgb_to_luma(r: u8, g: u8, b: u8) -> f32 {
 /// Trace one continuous sky/land edge in the already composed monitor image.
 /// A broad contrast step distinguishes a ridge from fine texture; the sharp
 /// step locates the edge. Work is bounded and independent of monitor DPI.
-pub fn sky_contour(img: &RgbImage) -> Vec<u8> {
+///
+/// One value per image column (at most 1024): the first land row as a fraction
+/// of the image height in u16, or 0 where the column has no reliable edge.
+pub fn sky_contour(img: &RgbImage) -> Vec<u16> {
     const COLS: usize = 256;
     const MIN: usize = 12;
     const MAX: usize = 218;
@@ -243,8 +246,12 @@ pub fn sky_contour(img: &RgbImage) -> Vec<u8> {
             let edge = (2 * step(1) + step(4) + step(12)).clamp(-180, 320);
             evidence[col][y] = edge as i16;
             let (mut best, mut from) = (prev[y], y);
-            for p in y.saturating_sub(4).max(MIN)..=(y + 4).min(MAX) {
-                let score = prev[p] - 8 * p.abs_diff(y) as i32;
+            let near = y.saturating_sub(4).max(MIN)..=(y + 4).min(MAX);
+            for (p, score) in prev.iter().enumerate().skip(*near.start()) {
+                if p > *near.end() {
+                    break;
+                }
+                let score = score - 8 * p.abs_diff(y) as i32;
                 if score > best {
                     (best, from) = (score, p);
                 }
@@ -274,7 +281,63 @@ pub fn sky_contour(img: &RgbImage) -> Vec<u8> {
     if contour.iter().filter(|v| **v != 0).count() < COLS * 2 / 3 {
         return Vec::new();
     }
-    contour.to_vec()
+    refine_contour(img, &contour)
+}
+
+/// The coarse trace is 256 x 256. A silhouette only reads as depth when the
+/// cut follows the ridge pixel for pixel, so relocate the edge in every image
+/// column, within the few rows the coarse trace leaves open.
+fn refine_contour(img: &RgbImage, coarse: &[u8; 256]) -> Vec<u16> {
+    let (w, h) = img.dimensions();
+    let cols = (w as usize).min(1024);
+    let radius = (3 * h).div_ceil(255) as i32;
+    const SPAN: i32 = 2;
+    let luma = |x: u32, y: i32| {
+        let [r, g, b] = img.get_pixel(x, y as u32).0.map(i32::from);
+        (r + 2 * g + b) / 4
+    };
+    let mut rows = vec![-1i32; cols];
+    for (i, row) in rows.iter_mut().enumerate() {
+        let x = (i as u64 * u64::from(w - 1) / (cols as u64 - 1)) as u32;
+        let at = x as f32 * 255.0 / (w - 1) as f32;
+        let left = at.floor() as usize;
+        let (a, b) = (coarse[left], coarse[(left + 1).min(255)]);
+        let centre = match (a, b) {
+            (0, 0) => continue,
+            (0, y) | (y, 0) => f32::from(y),
+            (a, b) => f32::from(a) + (f32::from(b) - f32::from(a)) * (at - left as f32),
+        };
+        let centre = (centre * (h - 1) as f32 / 255.0).round() as i32;
+        let mut best = (i32::MIN, centre);
+        for y in (centre - radius).max(SPAN)..=(centre + radius).min(h as i32 - SPAN) {
+            let step: i32 = (0..SPAN).map(|d| luma(x, y - 1 - d) - luma(x, y + d)).sum();
+            // Prefer the coarse row on a tie, so flat haze cannot wander.
+            let score = step * 8 - (y - centre).abs();
+            if score > best.0 {
+                best = (score, y);
+            }
+        }
+        *row = best.1;
+    }
+    // A single column that jumps away from both neighbours is noise.
+    let raw = rows.clone();
+    for i in 1..cols - 1 {
+        let (a, b, c) = (raw[i - 1], raw[i], raw[i + 1]);
+        if a >= 0 && b >= 0 && c >= 0 {
+            rows[i] = a.max(b).min(a.min(b).max(c));
+        }
+    }
+    rows.into_iter()
+        .map(|y| {
+            if y < 0 {
+                0
+            } else {
+                ((y as f32 / h as f32) * 65_535.0)
+                    .round()
+                    .clamp(1.0, 65_535.0) as u16
+            }
+        })
+        .collect()
 }
 
 pub fn output_dimensions(monitor_w: u32, monitor_h: u32) -> (u32, u32) {
@@ -1071,8 +1134,9 @@ mod tests {
             }
         });
         let contour = sky_contour(&img);
-        assert_eq!(contour.len(), 256);
-        assert!(contour[128].abs_diff(96) <= 1);
+        assert_eq!(contour.len(), 512);
+        // Column 256: the land starts at row 64 + 256 / 8 = 96 of 256.
+        assert!(contour[256].abs_diff(96 * 256) <= 128);
         let solid = RgbImage::from_pixel(512, 256, Rgb([85, 160, 220]));
         assert!(sky_contour(&solid).is_empty());
     }

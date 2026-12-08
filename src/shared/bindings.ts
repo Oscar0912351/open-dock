@@ -1031,6 +1031,31 @@ export type RepeatMode = "none" | "track" | "list";
 
 export type ResizeBehavior = "fixed" | "adaptive";
 
+export type ScenePlan = ScenePlan_Serialize;
+
+export type ScenePlan_Deserialize = {
+	/**  Tidslinjens boks; højden er skriftstørrelsen. Datoen står lige over. */
+	clock?: SceneSlot | null,
+	/**  Søjler fra venstre mod højre. `height` er den største højde. */
+	stacks: SceneSlot[],
+};
+
+export type ScenePlan_Serialize = {
+	/**  Tidslinjens boks; højden er skriftstørrelsen. Datoen står lige over. */
+	clock: SceneSlot | null,
+	/**  Søjler fra venstre mod højre. `height` er den største højde. */
+	stacks: SceneSlot[],
+};
+
+/**  Logiske pixels fra skærmens øverste venstre hjørne. */
+export type SceneSlot = {
+	x: number,
+	y: number,
+	width: number,
+	height: number,
+	darkInk: boolean,
+};
+
 export type SizeF = {
 	width: number,
 	height: number,
@@ -1398,6 +1423,7 @@ export type WidgetBoot_Deserialize = {
 	instance: WidgetInstance_Deserialize,
 	appearance: Appearance_Deserialize,
 	sceneActive: boolean,
+	scenePlan?: ScenePlan_Deserialize | null,
 	effectiveEngine: GlassEngine,
 	liveBackdrop: boolean,
 	monitor?: MonitorInfo | null,
@@ -1413,6 +1439,7 @@ export type WidgetBoot_Serialize = {
 	instance: WidgetInstance_Serialize,
 	appearance: Appearance_Serialize,
 	sceneActive: boolean,
+	scenePlan: ScenePlan_Serialize | null,
 	effectiveEngine: GlassEngine,
 	liveBackdrop: boolean,
 	monitor: MonitorInfo | null,
@@ -1468,6 +1495,7 @@ export type WidgetGlassState = WidgetGlassState_Serialize;
 export type WidgetGlassState_Deserialize = {
 	appearance: Appearance_Deserialize,
 	sceneActive: boolean,
+	scenePlan?: ScenePlan_Deserialize | null,
 	effectiveEngine: GlassEngine,
 	liveBackdrop: boolean,
 };
@@ -1475,6 +1503,7 @@ export type WidgetGlassState_Deserialize = {
 export type WidgetGlassState_Serialize = {
 	appearance: Appearance_Serialize,
 	sceneActive: boolean,
+	scenePlan: ScenePlan_Serialize | null,
 	effectiveEngine: GlassEngine,
 	liveBackdrop: boolean,
 };

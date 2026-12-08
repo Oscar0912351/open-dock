@@ -1,0 +1,12 @@
+[
+  {
+    "version": "0.1.0",
+    "buildId": 1796762181,
+    "changes": [
+      {
+        "kind": "new",
+        "text": "Når en opdatering er klar, kan du se hvad der er nyt, og efter genstarten viser Open Dock det én gang."
+      }
+    ]
+  }
+]

@@ -782,7 +782,7 @@ export const en: Messages = {
       syncGlass: "Use in widget glass",
       syncGlassHelp: "Widget glass follows the selected wallpaper instead of Windows'.",
       integrateWidgets: "Blend widgets into the wallpaper",
-      integrateWidgetsHelp: "Show content directly on the wallpaper when the desktop is clear. On landscape photos, large numbers can sit behind the scenery. Open a window to bring your normal dock back.",
+      integrateWidgetsHelp: "When a screen has no windows on it, the clock and modules stand directly in the wallpaper, clear of your desktop icons. On landscape photos the clock sits behind the scenery. Open a window on that screen to bring your normal dock back.",
       windowsQuality: "Lossless quality in Windows",
       windowsQualityHelp: "Saves as PNG without JPEG compression.",
     },

@@ -96,8 +96,8 @@ export function WidgetApp({ id }: WidgetAppProps) {
   const theme = preferredTheme;
   const scale = instance?.scale ?? 1;
   const scene = useMemo(() => boot?.sceneActive && !isEditing && !isDragging
-    ? { monitor, placement: resolvedPlacement, scale } : null,
-    [boot?.sceneActive, isEditing, isDragging, monitor, resolvedPlacement, scale]);
+    ? { monitor, placement: resolvedPlacement, plan: boot.scenePlan ?? null, scale } : null,
+    [boot?.sceneActive, boot?.scenePlan, isEditing, isDragging, monitor, resolvedPlacement, scale]);
 
   const hasPerWidgetGlassOverride =
     Boolean(instance?.themeOverride) || instance?.glassOverride != null;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import { subscribeMediaLevels } from "../../audioLevels";
+import { bindLiveBars } from "./liveBars";
 
 interface EqualizerProps {
   playing: boolean;
@@ -23,24 +24,11 @@ export function Equalizer({ playing, height = 13, className = "" }: EqualizerPro
   useEffect(() => {
     const wrap = wrapRef.current;
     if (!playing || !wrap) return;
-    const bars = Array.from(wrap.querySelectorAll<HTMLElement>("i"));
-    const unsubscribe = subscribeMediaLevels((payload) => {
-      if (payload.active) {
-        wrap.classList.add("is-live");
-        bars.forEach((bar, i) => {
-          const level = 0.12 + (0.88 * (payload.bands[i] ?? 0)) / 100;
-          bar.style.setProperty("--lv", level.toFixed(3));
-        });
-      } else {
-        wrap.classList.remove("is-live");
-      }
-    });
+    const bars = bindLiveBars(wrap);
+    const unsubscribe = subscribeMediaLevels(bars.update);
     return () => {
       unsubscribe();
-      wrap.classList.remove("is-live");
-      for (const bar of bars) {
-        bar.style.removeProperty("--lv");
-      }
+      bars.dispose();
     };
   }, [playing]);
 
