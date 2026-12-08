@@ -3,6 +3,7 @@ import type { Location } from "../../shared/bindings";
 import type { MonitorInfo } from "../../shared/bindings";
 import type { WidgetBoot } from "../../shared/bindings";
 import type { WidgetLiveLuma } from "../../shared/bindings";
+import type { WidgetPlacement } from "../../shared/bindings";
 import { setLocale, t } from "../../shared/i18n";
 import { ipc, on, subscribeAll, toAssetUrl } from "../../shared/ipc";
 import { reportFailure } from "../../shared/logging";
@@ -37,15 +38,10 @@ export function useWidgetEvents({
   const [locations, setLocations] = useState<Location[]>([]);
   const [selectedWidgetId, setSelectedWidgetId] = useState<string | null>(null);
   const [draggingWidgetId, setDraggingWidgetId] = useState<string | null>(null);
-  const [placementState, setPlacementState] = useState<{
-    monitor: string;
-    wx: number;
-    wy: number;
-    luma: number;
-  } | null>(null);
+  const [placementState, setPlacementState] = useState<WidgetPlacement | null>(null);
   const [liveLuma, setLiveLuma] = useState<number | null>(null);
 
-  const placementRef = useRef<{ monitor: string; wx: number; wy: number; luma: number } | null>(null);
+  const placementRef = useRef<WidgetPlacement | null>(null);
   const liveLumaRef = useRef<number | null>(null);
   const liveLumaSeqRef = useRef(-1);
   const bootRef = useRef<WidgetBoot | null>(null);
@@ -74,12 +70,7 @@ export function useWidgetEvents({
         setPaused(nextBoot.paused);
         setHoverInsideImmediate(nextBoot.hoverInside);
         if (nextBoot.placement) {
-          const initial = {
-            monitor: nextBoot.placement.monitor,
-            wx: nextBoot.placement.rect.x,
-            wy: nextBoot.placement.rect.y,
-            luma: nextBoot.placement.luma,
-          };
+          const initial = nextBoot.placement;
           placementRef.current = initial;
           setPlacementState(initial);
         }
@@ -176,15 +167,9 @@ export function useWidgetEvents({
         on.placement((placement) => {
           if (!active || placement.id !== id) return;
           const prev = placementRef.current;
-          const next = {
-            monitor: placement.monitor,
-            wx: placement.rect.x,
-            wy: placement.rect.y,
-            luma: placement.luma,
-          };
-          placementRef.current = next;
+          placementRef.current = placement;
           if (!draggingIdRef.current) {
-            setPlacementState(next);
+            setPlacementState(placement);
           }
 
           const plate = plateRef.current;
@@ -299,6 +284,7 @@ export function useWidgetEvents({
               setPlacementState(placementRef.current);
             }
           }
+          draggingIdRef.current = state.id;
           setDraggingWidgetId(state.id);
         }),
       ],

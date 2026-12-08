@@ -302,6 +302,7 @@ pub async fn apply_wallpaper(
 
     let updated = state.config.get();
     sync_glass_plate_overrides(app, &updated, &specs);
+    crate::desktop::wallpaper::trigger_refresh_debounced();
     Ok(())
 }
 
@@ -451,6 +452,7 @@ pub fn stop_live(app: &AppHandle, monitor: Option<String>) -> Result<(), AppErro
 
     let updated = state.config.get();
     sync_runtime(app, &updated);
+    crate::desktop::wallpaper::trigger_refresh_debounced();
     Ok(())
 }
 
@@ -635,7 +637,7 @@ fn sync_glass_plate_overrides(app: &AppHandle, cfg: &Config, live_specs: &[Resol
     });
 }
 
-fn is_live_id(cfg: &Config, wallpaper_id: &str) -> bool {
+pub(crate) fn is_live_id(cfg: &Config, wallpaper_id: &str) -> bool {
     is_live_id_with_customs(&cfg.wallpaper.custom_items, wallpaper_id)
 }
 

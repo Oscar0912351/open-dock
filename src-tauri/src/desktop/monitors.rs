@@ -29,6 +29,8 @@ pub struct MonitorInfo {
     pub plate_path: String,
     pub glass_plate_path: String,
     pub avg_luma: f32,
+    pub moving_wallpaper: bool,
+    pub sky_contour: Vec<u8>,
     pub is_primary: bool,
 }
 
@@ -47,6 +49,8 @@ impl MonitorInfo {
             plate_path: String::new(),
             glass_plate_path: String::new(),
             avg_luma: 0.15,
+            moving_wallpaper: false,
+            sky_contour: Vec::new(),
             is_primary: m.is_primary,
         }
     }
@@ -74,6 +78,7 @@ pub struct WidgetPlacement {
     pub monitor: String,
     pub rect: RectF,
     pub luma: f32,
+    pub detail: f32,
 }
 
 pub fn list_tauri_monitors(app: &AppHandle) -> Vec<TauriMonitorSnapshot> {
@@ -158,7 +163,7 @@ pub fn compute_widget_placement(
         width: ww as f64 / scale,
         height: wh as f64 / scale,
     };
-    let luma = entry.luma.average_for_rect(
+    let (luma, detail) = entry.luma.sample(
         entry.info.logical_size.width,
         entry.info.logical_size.height,
         rect,
@@ -169,6 +174,7 @@ pub fn compute_widget_placement(
         monitor: entry.info.name.clone(),
         rect,
         luma,
+        detail,
     })
 }
 
@@ -291,11 +297,18 @@ pub fn resolve_placement_with_size(
     })
 }
 
+pub struct SceneLayout<'a> {
+    pub entries: &'a [MonitorEntry],
+    pub cluster_sizes: &'a std::collections::HashMap<uuid::Uuid, (f64, f64)>,
+    pub preferred: Option<(f64, f64)>,
+}
+
 pub fn first_free_slot(
     monitors: &[MonitorInfo],
     target_monitor: Option<&str>,
     existing: &[WidgetInstance],
     base_size: (f64, f64),
+    scene: Option<&SceneLayout<'_>>,
 ) -> Placement {
     let Some(mon) = target_monitor
         .and_then(|name| monitors.iter().find(|m| m.name == name))
@@ -325,7 +338,9 @@ pub fn first_free_slot(
     let occupied: Vec<RectF> = existing
         .iter()
         .filter_map(|w| {
-            let geom = resolve_placement(w, monitors)?;
+            let size = scene.and_then(|s| s.cluster_sizes.get(&w.id).copied());
+            let geom =
+                resolve_placement_with_size(w, monitors, size.unwrap_or_else(|| w.base_size()))?;
             if geom.monitor_name != mon.name {
                 return None;
             }
@@ -342,6 +357,25 @@ pub fn first_free_slot(
     const GAP: f64 = 12.0;
     const COL_STEP: f64 = 144.0;
     const ROW_STEP: f64 = 12.0;
+
+    if let Some(scene) = scene {
+        let grid = scene
+            .entries
+            .iter()
+            .find(|e| {
+                e.info.name == mon.name && !e.info.plate_path.is_empty() && !e.info.moving_wallpaper
+            })
+            .map(|e| &e.luma);
+        let (x, y) = scene_slot(mon, base_size, &occupied, grid, scene.preferred);
+        return Placement {
+            monitor: MonitorKey {
+                name: mon.name.clone(),
+                rect: mon.rect,
+            },
+            x,
+            y,
+        };
+    }
 
     let start_x = (work_w - MARGIN - bw).max(0.0);
     let max_y = (work_h - MARGIN - bh).max(MARGIN);
@@ -397,6 +431,105 @@ pub fn first_free_slot(
     }
 }
 
+/// Score quiet regions only when creating a widget. Never reflow a saved layout.
+fn scene_slot(
+    mon: &MonitorInfo,
+    size: (f64, f64),
+    occupied: &[RectF],
+    grid: Option<&LumaGrid>,
+    preferred: Option<(f64, f64)>,
+) -> (f64, f64) {
+    let scale = mon.scale.max(0.5);
+    let w = f64::from(mon.work_area.width) / scale;
+    let h = f64::from(mon.work_area.height) / scale;
+    let (bw, bh) = (size.0.min(w), size.1.min(h));
+    let offset_x = f64::from(mon.work_area.x - mon.rect.x) / scale;
+    let offset_y = f64::from(mon.work_area.y - mon.rect.y) / scale;
+    const GAP: f64 = 12.;
+    let overlap_at = |x: f64, y: f64| -> f64 {
+        occupied
+            .iter()
+            .map(|r| {
+                ((x + bw + GAP).min(r.x + r.width + GAP) - x.max(r.x)).max(0.)
+                    * ((y + bh + GAP).min(r.y + r.height + GAP) - y.max(r.y)).max(0.)
+            })
+            .sum()
+    };
+    if let Some((x, y)) = preferred.filter(|&(x, y)| {
+        x >= 0. && x + bw <= w && y >= 0. && y + bh <= h && overlap_at(x, y) == 0.
+    }) {
+        return (x, y);
+    }
+    let mut best = (f64::INFINITY, f64::INFINITY, 0.0, 0.0);
+    let mut candidate = |x: f64, y: f64| {
+        let overlap = overlap_at(x, y);
+        if overlap > best.0 {
+            return false;
+        }
+        let detail = grid.map_or(0., |g| {
+            g.sample(
+                mon.logical_size.width,
+                mon.logical_size.height,
+                RectF {
+                    x: x + offset_x,
+                    y: y + offset_y,
+                    width: bw,
+                    height: bh,
+                },
+            )
+            .1
+        });
+        if (overlap, f64::from(detail)) < (best.0, best.1) {
+            best = (overlap, f64::from(detail), x, y);
+        }
+        overlap == 0. && detail < 0.0001
+    };
+    // Fixed sampling budget independent of resolution. Try the usual top-right first.
+    let axis = |extent: f64, cells: usize| {
+        let margin = 20.0_f64.min(extent / 2.);
+        (0..=cells)
+            .map(|i| margin + (extent - 2. * margin) * i as f64 / cells as f64)
+            .collect::<Vec<_>>()
+    };
+    let mut xs = axis(w - bw, 16);
+    xs.reverse();
+    let mut ys = axis(h - bh, 10);
+    xs.extend([0., w - bw]);
+    ys.extend([0., h - bh]);
+    for x in xs {
+        for &y in &ys {
+            if candidate(x, y) {
+                return (x, y);
+            }
+        }
+    }
+    // A narrow free space can fall between samples. Sweep obstacle boundaries
+    // only on a crowded desktop, instead of scoring O(n²) extra candidates.
+    if best.0 > 0. {
+        for x in std::iter::once(0.)
+            .chain(occupied.iter().map(|r| r.x + r.width + GAP))
+            .filter(|x| *x + bw <= w)
+        {
+            let mut blockers: Vec<_> = occupied
+                .iter()
+                .filter(|r| r.x < x + bw + GAP && r.x + r.width + GAP > x)
+                .collect();
+            blockers.sort_unstable_by(|a, b| a.y.total_cmp(&b.y));
+            let mut y = 0.0_f64;
+            for r in blockers {
+                if y + bh + GAP <= r.y {
+                    break;
+                }
+                y = y.max(r.y + r.height + GAP);
+            }
+            if y + bh <= h {
+                return (x, y);
+            }
+        }
+    }
+    (best.2, best.3)
+}
+
 fn rect_contains(rect: RectI, x: i32, y: i32) -> bool {
     x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
 }
@@ -440,6 +573,8 @@ mod tests {
             plate_path: String::new(),
             glass_plate_path: String::new(),
             avg_luma: 0.15,
+            moving_wallpaper: false,
+            sky_contour: Vec::new(),
             is_primary,
         }
     }
@@ -474,13 +609,44 @@ mod tests {
     }
 
     #[test]
+    fn scene_slot_prefers_quiet_texture_but_never_at_the_cost_of_free_space() {
+        let mut m = mon("side", -1280, 1280, 720, 1.25, false);
+        // Taskbar on the left; texture is sampled in monitor space, not work space.
+        m.work_area.x += 100;
+        m.work_area.width -= 100;
+        let image = image::RgbImage::from_fn(640, 360, |x, y| {
+            let v = if x < 320 {
+                128
+            } else if (x + y) % 2 == 0 {
+                255
+            } else {
+                0
+            };
+            image::Rgb([v, v, v])
+        });
+        let grid = LumaGrid::from_rgb_image(&image);
+        let size = (220., 126.);
+        let (x, _) = scene_slot(&m, size, &[], Some(&grid), None);
+        assert!(x + size.0 <= 640. / 1.25 - 80.);
+        let blocked = RectF {
+            x: 0.,
+            y: 0.,
+            width: 640. / 1.25 - 80.,
+            height: m.logical_size.height,
+        };
+        let (x, y) = scene_slot(&m, size, &[blocked], Some(&grid), Some((20., 20.)));
+        assert!(x >= blocked.width + 12.);
+        assert!(x + size.0 <= f64::from(m.work_area.width) / m.scale && y >= 0.);
+    }
+
+    #[test]
     fn first_free_slot_avoids_overlaps() {
         let m1 = mon(r"\\.\DISPLAY1", 0, 1920, 1080, 1.0, true);
         let monitors = vec![m1.clone()];
         let mut placed: Vec<WidgetInstance> = Vec::new();
 
         for _ in 0..4 {
-            let slot = first_free_slot(&monitors, None, &placed, (276.0, 132.0));
+            let slot = first_free_slot(&monitors, None, &placed, (276.0, 132.0), None);
             for prev in &placed {
                 let dx = (slot.x - prev.placement.x).abs();
                 let dy = (slot.y - prev.placement.y).abs();

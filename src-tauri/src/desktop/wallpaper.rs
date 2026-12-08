@@ -71,6 +71,7 @@ struct ComposeFingerprint {
     tauri_monitors: Vec<TauriMonitorSnapshot>,
     mtimes: Vec<(String, u128)>,
     live_overrides: Vec<(String, String, u128)>,
+    moving_monitors: Vec<String>,
     glass_theme: ThemeId,
     glass_strength_pct: i32,
 }
@@ -176,24 +177,33 @@ fn compose_if_changed(
     let snapshot = query_desktop_wallpaper(desktop_wp);
     let state = app.state::<AppState>();
     let live_overrides = state.live_plate_overrides.read().clone();
-    let appearance = state.config.read_with(|c| c.appearance.clone());
+    let cfg = state.config.get();
+    let appearance = &cfg.appearance;
     let glass_theme = appearance.theme_id;
     let glass_strength = appearance.glass_strength;
     let glass_strength_pct = (glass_strength * 100.0).round() as i32;
-    let fingerprint = build_fingerprint(
+    let mut fingerprint = build_fingerprint(
         &snapshot,
         &tauri_monitors,
         &live_overrides,
         glass_theme,
         glass_strength_pct,
     );
+    fingerprint.moving_monitors = tauri_monitors
+        .iter()
+        .filter(|mon| {
+            crate::wallpaper::resolve_assignment_for_monitor(&cfg.wallpaper, &mon.name)
+                .is_some_and(|a| crate::wallpaper::is_live_id(&cfg, &a.wallpaper_id))
+        })
+        .map(|mon| mon.name.clone())
+        .collect();
     if !force && last_fingerprint.as_ref() == Some(&fingerprint) {
         return;
     }
 
     let plates_dir = crate::paths::data_root().join("plates");
 
-    let entries = compose_entries(
+    let mut entries = compose_entries(
         &plates_dir,
         &snapshot,
         &tauri_monitors,
@@ -201,6 +211,9 @@ fn compose_if_changed(
         glass_theme,
         glass_strength,
     );
+    for entry in &mut entries {
+        entry.info.moving_wallpaper = fingerprint.moving_monitors.contains(&entry.info.name);
+    }
     let infos: Vec<MonitorInfo> = entries.iter().map(|e| e.info.clone()).collect();
 
     let geometry_changed = last_fingerprint
@@ -225,8 +238,8 @@ fn compose_if_changed(
     }
     if geometry_changed {
         crate::windows::widget::reposition_all(app.clone());
-        monitors::emit_all_placements(app, &entries);
     }
+    monitors::emit_all_placements(app, &entries);
     log::debug!("Tapetplader opdateret for {} skærm(e)", infos.len());
 }
 
@@ -268,6 +281,7 @@ fn build_fingerprint(
         tauri_monitors: tauri_monitors.to_vec(),
         mtimes,
         live_overrides,
+        moving_monitors: Vec::new(),
         glass_theme,
         glass_strength_pct,
     }
@@ -394,6 +408,15 @@ fn compose_entries(
                     String::new()
                 },
                 avg_luma,
+                moving_wallpaper: false,
+                sky_contour: sharp_img
+                    .as_ref()
+                    .filter(|_| {
+                        matches!(source, PlateSource::File(_))
+                            && !live_overrides.contains_key(&mon.name)
+                    })
+                    .map(super::plate::sky_contour)
+                    .unwrap_or_default(),
                 is_primary: mon.is_primary,
             },
             luma,

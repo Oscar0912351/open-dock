@@ -210,6 +210,26 @@
    så lag-skift til "Altid øverst" ikke ændrer glassets farve/tyngde. */
 .engine-tint .glass-surface { background: var(--surface-solid); opacity: 1; }
 .engine-tint .glass-surface::after { display: none; }
+.widget-root.is-scene .glass-surface {
+  background: rgb(var(--scrim-rgb));
+  opacity: var(--scene-veil);
+}
+.is-scene .widget::before,
+.is-scene .glass-anchor-layer,
+.is-scene .glass-scrim,
+.is-scene .glass-ambient,
+.is-scene .glass-veil,
+.is-scene .glass-surface::after {
+  display: none;
+}
+.widget-root.is-scene {
+  --ink-3: var(--ink-2);
+  --text-shadow: none;
+}
+.is-scene.is-editing .glass-surface,
+.is-scene .widget:focus-within .glass-surface {
+  opacity: max(.72, var(--scene-veil));
+}
 .is-paused .eq i,
 .is-paused .prog > i,
 .is-paused .c-media-prog-edge > i,

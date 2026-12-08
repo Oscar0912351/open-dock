@@ -1,95 +1,152 @@
-/* Settings agent-kilder */
-.cc-agent-note {
-  margin: 0;
-  padding: 10px 16px;
-  color: var(--c-ink-3);
-  font-size: 12px;
-  line-height: 1.4;
+/* Update banner — only shown when an update needs attention or is downloading */
+.cc-update-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--c-r-m);
+  border: 1px solid var(--c-line-2);
+  background: var(--c-surface-1);
+  box-shadow: var(--c-card-shadow);
 }
 
-.cc-agent-sources {
+.cc-update-banner.is-ready {
+  border-color: var(--c-ok-line);
+  background: var(--c-ok-bg);
+}
+
+.cc-update-banner.is-error {
+  border-color: var(--c-danger-line);
+  background: var(--c-danger-bg);
+}
+
+.cc-update-banner-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--c-r-s);
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-line);
+  color: var(--c-ink-1);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.cc-update-banner.is-ready .cc-update-banner-icon {
+  color: var(--c-ok);
+  border-color: var(--c-ok-line);
+}
+
+.cc-update-banner.is-error .cc-update-banner-icon {
+  color: var(--c-danger);
+  border-color: var(--c-danger-line);
+}
+
+.cc-update-banner-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cc-update-banner-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-ink-1);
+  line-height: 1.25;
+}
+
+.cc-update-banner-body {
+  font-size: 12px;
+  color: var(--c-ink-2);
+  line-height: 1.35;
+}
+
+.cc-update-banner-action {
+  flex: none;
+}
+
+/* Connections list rows */
+.cc-conn-row {
+  min-height: 62px;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 13px;
   border-top: 1px solid var(--c-line);
 }
 
-.cc-agent-list {
-  list-style: none;
-  margin: 0;
-  padding: 0 16px 4px;
+.cc-conn-row:first-child {
+  border-top: 0;
+}
+
+.cc-conn-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--c-r-s);
+  border: 1px solid var(--c-line);
+  background: var(--c-surface-2);
+  color: var(--c-ink-2);
+  display: grid;
+  place-items: center;
+  flex: none;
+  overflow: hidden;
+}
+
+.cc-conn-icon.is-lg {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+}
+
+.cc-conn-avatar {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.cc-conn-copy {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 2px;
 }
 
-.cc-agent-list li {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 2px 12px;
-  padding: 8px 10px;
-  border: 1px solid var(--c-line);
-  border-radius: 8px;
-}
-
-.cc-agent-label {
-  grid-column: 1;
-  color: var(--c-ink-1);
-  font-size: 12px;
+.cc-conn-title {
+  font-size: 13.5px;
   font-weight: 500;
+  color: var(--c-ink-1);
+  line-height: 1.25;
 }
 
-.cc-agent-state {
-  grid-column: 2;
-  grid-row: 1;
-  color: var(--c-ink-3);
-  font-size: 11px;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.cc-agent-path {
-  grid-column: 1 / -1;
-  color: var(--c-ink-3);
-  font-family: ui-monospace, monospace;
-  font-size: 11px;
-  word-break: break-all;
-  user-select: text;
-}
-
-.cc-agent-list li.is-missing .cc-agent-state {
-  color: var(--c-warn);
-}
-
-.cc-agent-list li.is-missing .cc-agent-path {
-  color: var(--c-ink-4);
-}
-
-/* Settings fejllog */
-.cc-log-help {
-  margin: 0;
-  padding: 14px 16px 0;
-  color: var(--c-ink-3);
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-/* Settings CPU sensor service */
-.cc-sensor-state {
+.cc-conn-meta {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  font-weight: 500;
   color: var(--c-ink-3);
+  line-height: 1.35;
+  min-width: 0;
 }
 
-.cc-sensor-state.is-live {
-  color: var(--c-ink-1);
+.cc-conn-meta > span:last-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.cc-sensor-state.is-warn {
+.cc-conn-meta.is-ok {
+  color: var(--c-ink-2);
+}
+
+.cc-conn-meta.is-warn {
   color: var(--c-warn);
 }
 
-.cc-sensor-dot {
+.cc-conn-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -97,57 +154,201 @@
   flex: none;
 }
 
-.cc-sensor-state.is-live .cc-sensor-dot {
-  background: var(--c-ink-1);
+.cc-conn-meta.is-ok .cc-conn-dot,
+.cc-conn-pill.is-ok .cc-conn-dot {
+  background: var(--c-ok);
 }
 
-.cc-sensor-state.is-warn .cc-sensor-dot {
+.cc-conn-meta.is-warn .cc-conn-dot,
+.cc-conn-pill.is-warn .cc-conn-dot {
   background: var(--c-warn);
 }
 
-.cc-sensor-actions {
+.cc-conn-pill {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--c-ink-3);
+  line-height: 1.3;
+}
+
+.cc-conn-pill.is-ok {
+  color: var(--c-ink-1);
+}
+
+.cc-conn-pill.is-warn {
+  color: var(--c-warn);
+}
+
+.cc-conn-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+/* Support row */
+.cc-support-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex-shrink: 0;
 }
 
-.cc-sensor-error {
-  padding: 9px 16px;
-  border-top: 1px solid var(--c-danger-line);
+/* Inline errors in settings cards & drawers */
+.cc-inline-error {
+  padding: 10px 12px;
+  border: 1px solid var(--c-danger-line);
+  border-radius: var(--c-r-s);
   background: var(--c-danger-bg);
   color: var(--c-danger);
   font-size: 12px;
   line-height: 1.4;
 }
 
-/* Settings Discord integration row */
-.cc-discord-row {
+.cc-inline-error.is-flush {
+  padding: 9px 16px;
+  border: 0;
+  border-top: 1px solid var(--c-danger-line);
+  border-radius: 0;
+}
+
+/* About card */
+.cc-about-hero {
   display: flex;
   align-items: center;
-  gap: 13px;
-  padding: 14px 16px;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px;
   flex-wrap: wrap;
 }
 
-.cc-discord-mark,
+.cc-about-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cc-about-meta {
+  min-width: 0;
+}
+
+.cc-about-meta h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--c-ink-1);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cc-about-sub {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--c-ink-3);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cc-about-stats {
+  font-variant-numeric: tabular-nums;
+}
+
+.cc-about-update {
+  flex: none;
+}
+
+.cc-about-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--c-line);
+  flex-wrap: wrap;
+}
+
+.cc-about-footer-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cc-danger-link {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--c-r-xs);
+  background: transparent;
+  color: var(--c-danger);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--d-fast) var(--e-soft), border-color var(--d-fast) var(--e-soft);
+}
+
+.cc-danger-link:hover {
+  background: var(--c-danger-bg);
+  border-color: var(--c-danger-line);
+}
+
+/* Settings drawers */
+.cc-drawer-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--c-r-m);
+  border: 1px solid var(--c-line);
+  background: var(--c-surface-1);
+}
+
+.cc-drawer-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cc-drawer-status-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--c-ink-3);
+}
+
+.cc-drawer-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: var(--c-ink-2);
+}
+
+.cc-drawer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Discord drawer profile & custom app disclosure */
+.cc-discord-profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .cc-discord-avatar-wrap {
   width: 40px;
   height: 40px;
   border-radius: 50%;
   flex: none;
   overflow: hidden;
-}
-
-.cc-discord-mark {
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--c-line);
-  background: var(--c-surface-2);
-  color: var(--c-ink-2);
-}
-
-.cc-discord-avatar-wrap {
   border: 1px solid var(--c-line-2);
   background: var(--c-surface-2);
 }
@@ -172,7 +373,7 @@
 }
 
 .cc-discord-copy {
-  flex: 1 1 200px;
+  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -182,7 +383,7 @@
 .cc-discord-name-row {
   display: flex;
   align-items: baseline;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -197,7 +398,7 @@
 }
 
 .cc-discord-handle {
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--c-ink-3);
   line-height: 1.25;
   white-space: nowrap;
@@ -205,55 +406,51 @@
   text-overflow: ellipsis;
 }
 
-.cc-discord-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--c-ink-2);
-  line-height: 1.3;
+.cc-disclosure {
+  border: 1px solid var(--c-line);
+  border-radius: var(--c-r-m);
+  background: var(--c-surface-1);
+  overflow: hidden;
 }
 
-.cc-discord-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--c-ink-3);
+.cc-disclosure-trigger {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--c-ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  transition: background var(--d-fast) var(--e-soft), color var(--d-fast) var(--e-soft);
+}
+
+.cc-disclosure-trigger:hover {
+  background: var(--c-surface-2);
+  color: var(--c-ink-1);
+}
+
+.cc-disclosure-caret {
   flex: none;
+  color: var(--c-ink-3);
+  transition: transform var(--d-fast) var(--e-soft);
 }
 
-.cc-discord-meta.is-live .cc-discord-dot {
-  background: var(--c-ok);
+.cc-disclosure-caret.is-open {
+  transform: rotate(180deg);
 }
 
-.cc-discord-meta.is-warn {
-  color: var(--c-warn);
-}
-
-.cc-discord-meta.is-warn .cc-discord-dot {
-  background: var(--c-warn);
-}
-
-.cc-discord-desc {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--c-ink-2);
-}
-
-.cc-discord-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-/* Settings Discord custom app form */
-.cc-discord-custom {
+.cc-disclosure-body {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 13px 16px 15px;
+  padding: 12px 14px 14px;
   border-top: 1px solid var(--c-line);
 }
 
@@ -271,21 +468,28 @@
   align-items: center;
   gap: 8px;
   margin-top: 5px;
+  flex-wrap: wrap;
 }
 
 .cc-discord-redirect code {
   padding: 3px 7px;
   border: 1px solid var(--c-line);
-  border-radius: 6px;
+  border-radius: var(--c-r-xs);
   background: var(--c-surface-2);
   font-size: 11.5px;
   color: var(--c-ink-1);
   user-select: all;
 }
 
+.cc-discord-redirect .cc-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .cc-discord-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  display: flex;
+  flex-direction: column;
   gap: 10px;
 }
 
@@ -296,41 +500,115 @@
   min-width: 0;
 }
 
-.cc-discord-custom-actions {
+/* Agents drawer */
+.cc-agent-drawer-section {
   display: flex;
-  justify-content: flex-end;
+  flex-direction: column;
+  gap: 10px;
 }
 
-/* Settings About Plaque */
-.cc-about-hero {
+.cc-agent-count {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-ink-3);
+}
+
+.cc-agent-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--c-line);
+  border-radius: var(--c-r-m);
+  background: var(--c-surface-1);
+  overflow: hidden;
+}
+
+.cc-agent-list li {
+  border-top: 1px solid var(--c-line);
+}
+
+.cc-agent-list li:first-child {
+  border-top: 0;
+}
+
+.cc-agent-row-btn {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 16px;
-  flex-wrap: wrap;
+  gap: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: background var(--d-fast) var(--e-soft);
 }
 
-.cc-about-brand {
-  display: flex;
-  align-items: center;
-  gap: 14px;
+.cc-agent-row-btn:hover {
+  background: var(--c-surface-2);
 }
 
-.cc-about-meta h3 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
+.cc-agent-label {
   color: var(--c-ink-1);
-  display: flex;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.cc-agent-list li.is-missing .cc-agent-label {
+  color: var(--c-ink-2);
+}
+
+.cc-agent-row-right {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
+  flex: none;
 }
 
-.cc-about-meta p {
-  margin: 3px 0 0;
-  font-size: 12.5px;
+.cc-agent-state {
+  color: var(--c-ok);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.cc-agent-list li.is-missing .cc-agent-state {
+  color: var(--c-ink-3);
+  font-weight: 400;
+}
+
+.cc-agent-path-box {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--c-line);
+  background: var(--c-surface-2);
+}
+
+.cc-agent-path-kind {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--c-ink-3);
+}
+
+.cc-agent-path {
   color: var(--c-ink-2);
+  font-family: var(--ff-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  word-break: break-all;
+  user-select: text;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-disclosure-caret {
+    transition: none;
+  }
 }
 
 /* Weather location drawer results */
@@ -373,4 +651,3 @@
   font-size: 11.5px;
   color: var(--c-ink-3);
 }
-

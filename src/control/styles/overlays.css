@@ -20,6 +20,10 @@
   flex-direction: column;
 }
 
+.cc-drawer.is-wide {
+  width: 580px;
+}
+
 .cc-drawer-head {
   min-height: 54px;
   padding: 10px 14px 10px 18px;

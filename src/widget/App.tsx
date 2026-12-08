@@ -9,6 +9,7 @@ import { StateError } from "./components/States";
 import { useHoverReveal } from "./hooks/useHoverReveal";
 import { useWidgetEvents } from "./hooks/useWidgetEvents";
 import { renderWidget, WIDGET_REGISTRY } from "./registry";
+import { scenePresentation, sceneSkyPath } from "./scene";
 import {
   WidgetShell,
   type ClusterFrameInfo,
@@ -85,22 +86,23 @@ export function WidgetApp({ id }: WidgetAppProps) {
     kind === "cluster" || (WIDGET_REGISTRY[kind]?.allowedSizes.length ?? 0) > 1;
 
   const appearance = boot?.appearance;
-  const theme = instance?.themeOverride ?? appearance?.themeId ?? "aurora";
+  const preferredTheme = instance?.themeOverride ?? appearance?.themeId ?? "aurora";
   const engine = boot?.effectiveEngine ?? "tint";
   const liveBackdrop = boot?.liveBackdrop ?? false;
   const size = instance?.size ?? "m";
   const glassStrength = instance?.glassOverride ?? appearance?.glassStrength ?? 1.0;
 
-  const resolvedPlacement =
-    placementState ??
-    (boot?.placement
-      ? {
-          monitor: boot.placement.monitor,
-          wx: boot.placement.rect.x,
-          wy: boot.placement.rect.y,
-          luma: boot.placement.luma,
-        }
-      : null);
+  const resolvedPlacement = placementState ?? boot?.placement ?? null;
+  const scene = appearance?.integrateWidgets && instance?.layer === "desktop"
+    ? scenePresentation(preferredTheme,
+        monitor?.platePath && resolvedPlacement?.monitor === monitor.name ? resolvedPlacement : null,
+        monitor?.movingWallpaper ?? false)
+    : null;
+  const theme = scene?.theme ?? preferredTheme;
+  const integrate = scene !== null;
+  const skyPath = useMemo(() => integrate && !isEditing && !isDragging
+    ? sceneSkyPath(monitor, resolvedPlacement) : null,
+    [integrate, isEditing, isDragging, monitor, resolvedPlacement]);
 
   const hasPerWidgetGlassOverride =
     Boolean(instance?.themeOverride) || instance?.glassOverride != null;
@@ -112,8 +114,8 @@ export function WidgetApp({ id }: WidgetAppProps) {
           preblurred: !hasPerWidgetGlassOverride && Boolean(monitor.glassPlatePath),
           monitorLogicalW: monitor.logicalSize.width,
           monitorLogicalH: monitor.logicalSize.height,
-          wx: resolvedPlacement.wx,
-          wy: resolvedPlacement.wy,
+          wx: resolvedPlacement.rect.x,
+          wy: resolvedPlacement.rect.y,
           luma: resolvedPlacement.luma,
         }
       : null;
@@ -195,6 +197,8 @@ export function WidgetApp({ id }: WidgetAppProps) {
           if (id) fireIpc(ipc.editCycleSize(id), `edit_cycle_size (${id})`);
         }}
         glass={glassInfo}
+        sceneVeil={scene?.veil}
+        skyPath={skyPath}
         clusterFrame={activeClusterFrame}
         onContextMenu={(event) => {
           event.preventDefault();

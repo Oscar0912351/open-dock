@@ -320,6 +320,7 @@ export type AppearancePatch_Deserialize = {
 	radius?: RadiusPreset | null,
 	motion?: MotionPreset | null,
 	autoContrast?: boolean | null,
+	integrateWidgets?: boolean | null,
 };
 
 export type AppearancePatch_Serialize = {
@@ -330,6 +331,7 @@ export type AppearancePatch_Serialize = {
 	radius: RadiusPreset | null,
 	motion: MotionPreset | null,
 	autoContrast: boolean | null,
+	integrateWidgets: boolean | null,
 };
 
 export type Appearance_Deserialize = {
@@ -340,6 +342,7 @@ export type Appearance_Deserialize = {
 	radius: RadiusPreset,
 	motion: MotionPreset,
 	autoContrast: boolean,
+	integrateWidgets?: boolean,
 };
 
 export type Appearance_Serialize = {
@@ -350,6 +353,7 @@ export type Appearance_Serialize = {
 	radius: RadiusPreset,
 	motion: MotionPreset,
 	autoContrast: boolean,
+	integrateWidgets: boolean,
 };
 
 export type AutoRule = "none" | "expandWhenPlaying" | "collapseWhenIdle" | "expandWhenHighLoad" | "expandWhenActive" | "expandWhenInCall" | "fillRemainingSpace" | "showOnHover";
@@ -829,6 +833,8 @@ export type MonitorInfo = {
 	platePath: string,
 	glassPlatePath: string,
 	avgLuma: number,
+	movingWallpaper: boolean,
+	skyContour: number[],
 	isPrimary: boolean,
 };
 
@@ -1498,6 +1504,7 @@ export type WidgetPlacement = {
 	monitor: string,
 	rect: RectF,
 	luma: number,
+	detail: number,
 };
 
 export type WidgetPlacementEvent = WidgetPlacement;

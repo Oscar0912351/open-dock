@@ -43,12 +43,9 @@ pub fn add_widget_internal(
     }
 
     let state = app.state::<AppState>();
-    let monitor_infos: Vec<MonitorInfo> = state
-        .monitors
-        .read()
-        .iter()
-        .map(|entry| entry.info.clone())
-        .collect();
+    let entries = state.monitors.read().clone();
+    let cluster_sizes = state.cluster_sizes.read().clone();
+    let monitor_infos: Vec<MonitorInfo> = entries.iter().map(|entry| entry.info.clone()).collect();
 
     let instance = state.config.mutate(|cfg| {
         let placement = monitors::first_free_slot(
@@ -56,6 +53,13 @@ pub fn add_widget_internal(
             monitor.as_deref(),
             &cfg.widgets,
             size.base_size(),
+            cfg.appearance
+                .integrate_widgets
+                .then_some(&monitors::SceneLayout {
+                    entries: &entries,
+                    cluster_sizes: &cluster_sizes,
+                    preferred: None,
+                }),
         );
         let inst = WidgetInstance {
             id: Uuid::new_v4(),
@@ -228,12 +232,9 @@ pub fn remove_widget_by_id(app: &AppHandle, id: Uuid) -> Result<WidgetInstance, 
 #[specta::specta]
 pub async fn widget_duplicate(app: AppHandle, id: Uuid) -> Result<WidgetInstance, AppError> {
     let state = app.state::<AppState>();
-    let monitor_infos: Vec<MonitorInfo> = state
-        .monitors
-        .read()
-        .iter()
-        .map(|entry| entry.info.clone())
-        .collect();
+    let entries = state.monitors.read().clone();
+    let cluster_sizes = state.cluster_sizes.read().clone();
+    let monitor_infos: Vec<MonitorInfo> = entries.iter().map(|entry| entry.info.clone()).collect();
 
     let copy = state.config.mutate(|cfg| {
         let Some(source) = cfg.widgets.iter().find(|w| w.id == id).cloned() else {
@@ -253,7 +254,22 @@ pub async fn widget_duplicate(app: AppHandle, id: Uuid) -> Result<WidgetInstance
         dup.placement.x += 24.0;
         dup.placement.y += 24.0;
 
-        if let Some(mon) = monitors::find_target_monitor(&dup.placement.monitor, &monitor_infos) {
+        if cfg.appearance.integrate_widgets && dup.layer == Layer::Desktop {
+            let (bw, bh) = dup.base_size();
+            dup.placement = monitors::first_free_slot(
+                &monitor_infos,
+                Some(&dup.placement.monitor.name),
+                &cfg.widgets,
+                (bw * f64::from(dup.scale), bh * f64::from(dup.scale)),
+                Some(&monitors::SceneLayout {
+                    entries: &entries,
+                    cluster_sizes: &cluster_sizes,
+                    preferred: None,
+                }),
+            );
+        } else if let Some(mon) =
+            monitors::find_target_monitor(&dup.placement.monitor, &monitor_infos)
+        {
             let scale = mon.scale.max(0.5);
             let work_w = mon.work_area.width as f64 / scale;
             let work_h = mon.work_area.height as f64 / scale;
@@ -566,21 +582,35 @@ fn add_clusters_internal(
     monitor: Option<String>,
 ) -> Result<Vec<WidgetInstance>, AppError> {
     let state = app.state::<AppState>();
-    let monitor_infos: Vec<MonitorInfo> = state
-        .monitors
-        .read()
-        .iter()
-        .map(|entry| entry.info.clone())
-        .collect();
+    let entries = state.monitors.read().clone();
+    let cluster_sizes = state.cluster_sizes.read().clone();
+    let monitor_infos: Vec<MonitorInfo> = entries.iter().map(|entry| entry.info.clone()).collect();
 
     let created = state.config.mutate(|cfg| {
+        let mut scene = cfg
+            .appearance
+            .integrate_widgets
+            .then_some(monitors::SceneLayout {
+                entries: &entries,
+                cluster_sizes: &cluster_sizes,
+                preferred: None,
+            });
         let mut added = Vec::with_capacity(presets.len());
         let mut prev_bottom_y: Option<f64> = None;
         let mut group_x: Option<f64> = None;
 
         for mut cluster in presets {
             let base_size = cluster.initial_base_size();
-            let placement = if let (Some(x), Some(next_y)) = (group_x, prev_bottom_y) {
+            let placement = if let Some(scene) = scene.as_mut() {
+                scene.preferred = group_x.zip(prev_bottom_y).map(|(x, y)| (x, y + 12.));
+                monitors::first_free_slot(
+                    &monitor_infos,
+                    monitor.as_deref(),
+                    &cfg.widgets,
+                    base_size,
+                    Some(scene),
+                )
+            } else if let (Some(x), Some(next_y)) = (group_x, prev_bottom_y) {
                 let mon = monitor
                     .as_deref()
                     .and_then(|name| monitor_infos.iter().find(|m| m.name == name))
@@ -605,6 +635,7 @@ fn add_clusters_internal(
                             monitor.as_deref(),
                             &cfg.widgets,
                             base_size,
+                            None,
                         )
                     }
                 } else {
@@ -613,6 +644,7 @@ fn add_clusters_internal(
                         monitor.as_deref(),
                         &cfg.widgets,
                         base_size,
+                        None,
                     )
                 }
             } else {
@@ -621,6 +653,7 @@ fn add_clusters_internal(
                     monitor.as_deref(),
                     &cfg.widgets,
                     base_size,
+                    None,
                 )
             };
 

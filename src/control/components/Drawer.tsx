@@ -15,6 +15,7 @@ export function Drawer({
   title,
   subtitle,
   footer,
+  wide = false,
   onClose,
   children,
 }: {
@@ -22,6 +23,7 @@ export function Drawer({
   title: string;
   subtitle?: string;
   footer?: ReactNode;
+  wide?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -53,7 +55,7 @@ export function Drawer({
       aria-label={title}
       onClick={onClose}
     >
-      <div className="cc-drawer" onClick={(e) => e.stopPropagation()}>
+      <div className={`cc-drawer${wide ? " is-wide" : ""}`} onClick={(e) => e.stopPropagation()}>
         <div className="cc-drawer-head">
           <div className="cc-drawer-head-copy">
             <h3>{title}</h3>

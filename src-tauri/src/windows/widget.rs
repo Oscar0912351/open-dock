@@ -274,7 +274,7 @@ pub fn ready(app: &AppHandle, id: &str) -> Result<WidgetBoot, AppError> {
     ) != glass::LiveBackdropMode::Off;
     let effective_engine = glass::effective_engine_in_context(
         appearance.glass_engine,
-        instance.glass_override_engine,
+        appearance.widget_engine_override(&instance),
         instance.size,
         glass::is_windows_11(),
         game_overlay,
@@ -444,7 +444,7 @@ pub fn apply_instance_live(app: &AppHandle, instance: &WidgetInstance) {
     ) != glass::LiveBackdropMode::Off;
     let effective_engine = glass::effective_engine_in_context(
         config.appearance.glass_engine,
-        instance.glass_override_engine,
+        config.appearance.widget_engine_override(instance),
         instance.size,
         glass::is_windows_11(),
         game_overlay,
@@ -507,7 +507,7 @@ pub fn reapply_glass_all(app: &AppHandle) {
         ) != glass::LiveBackdropMode::Off;
         let effective_engine = glass::effective_engine_in_context(
             config.appearance.glass_engine,
-            widget.glass_override_engine,
+            config.appearance.widget_engine_override(widget),
             widget.size,
             win11,
             game_overlay,

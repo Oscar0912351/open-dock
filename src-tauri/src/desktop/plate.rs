@@ -2,6 +2,7 @@ use std::{
     collections::HashSet,
     fs,
     path::{Path, PathBuf},
+    sync::{Arc, LazyLock},
 };
 
 use image::{
@@ -98,9 +99,9 @@ pub struct ComposeSpec {
 
 #[derive(Debug, Clone)]
 pub struct LumaGrid {
-    pub cols: usize,
-    pub rows: usize,
-    pub values: Vec<f32>,
+    // Summed-area tables of E[L] and E[L²]. Widget moves and candidate slots
+    // each need four reads, even for a large widget on a high-DPI screen.
+    sums: Arc<[[f64; 2]]>,
 }
 
 impl Default for LumaGrid {
@@ -111,109 +112,151 @@ impl Default for LumaGrid {
 
 impl LumaGrid {
     pub fn uniform(value: f32) -> Self {
-        let clamped = value.clamp(0.0, 1.0);
-        Self {
-            cols: LUMA_COLS,
-            rows: LUMA_ROWS,
-            values: vec![clamped; LUMA_COLS * LUMA_ROWS],
+        let l = f64::from(value.clamp(0.0, 1.0));
+        Self::build(|_, _| [l, l * l])
+    }
+
+    fn build(mut cell: impl FnMut(usize, usize) -> [f64; 2]) -> Self {
+        let stride = LUMA_COLS + 1;
+        let mut sums = vec![[0.0; 2]; stride * (LUMA_ROWS + 1)];
+        for y in 0..LUMA_ROWS {
+            let mut row = [0.0; 2];
+            for x in 0..LUMA_COLS {
+                let moments = cell(x, y);
+                let i = (y + 1) * stride + x + 1;
+                for k in 0..2 {
+                    row[k] += moments[k];
+                    sums[i][k] = sums[i - stride][k] + row[k];
+                }
+            }
         }
+        Self { sums: sums.into() }
     }
 
     pub fn from_rgb_image(img: &RgbImage) -> Self {
         let width = img.width().max(1);
         let height = img.height().max(1);
-        let mut values = Vec::with_capacity(LUMA_COLS * LUMA_ROWS);
-
-        for row in 0..LUMA_ROWS {
+        Self::build(|col, row| {
             let y0 = (row as u64 * height as u64 / LUMA_ROWS as u64) as u32;
             let y1 = (((row + 1) as u64 * height as u64) / LUMA_ROWS as u64)
                 .max(y0 as u64 + 1)
                 .min(height as u64) as u32;
 
-            for col in 0..LUMA_COLS {
-                let x0 = (col as u64 * width as u64 / LUMA_COLS as u64) as u32;
-                let x1 = (((col + 1) as u64 * width as u64) / LUMA_COLS as u64)
-                    .max(x0 as u64 + 1)
-                    .min(width as u64) as u32;
+            let x0 = (col as u64 * width as u64 / LUMA_COLS as u64) as u32;
+            let x1 = (((col + 1) as u64 * width as u64) / LUMA_COLS as u64)
+                .max(x0 as u64 + 1)
+                .min(width as u64) as u32;
 
-                let mut sum = 0.0_f64;
-                let mut count = 0_u64;
-                for py in y0..y1 {
-                    for px in x0..x1 {
-                        let p = img.get_pixel(px, py);
-                        sum += srgb_to_luma(p[0], p[1], p[2]) as f64;
-                        count += 1;
-                    }
+            let mut sum = 0.0_f64;
+            let mut squares = 0.0;
+            for py in y0..y1 {
+                for px in x0..x1 {
+                    let p = img.get_pixel(px, py);
+                    let l = f64::from(srgb_to_luma(p[0], p[1], p[2]));
+                    sum += l;
+                    squares += l * l;
                 }
-                let avg = if count > 0 {
-                    (sum / count as f64) as f32
-                } else {
-                    0.0
-                };
-                values.push(avg.clamp(0.0, 1.0));
             }
-        }
-
-        Self {
-            cols: LUMA_COLS,
-            rows: LUMA_ROWS,
-            values,
-        }
+            let count = f64::from(x1 - x0) * f64::from(y1 - y0);
+            [sum / count, squares / count]
+        })
     }
 
-    pub fn average_for_rect(
+    /// Mean linear luminance and its standard deviation, including fine texture within cells.
+    pub fn sample(
         &self,
         monitor_logical_w: f64,
         monitor_logical_h: f64,
         rect: RectF,
-    ) -> f32 {
-        if self.values.is_empty() || monitor_logical_w <= 0.0 || monitor_logical_h <= 0.0 {
-            return 0.15;
+    ) -> (f32, f32) {
+        if monitor_logical_w <= 0.0 || monitor_logical_h <= 0.0 {
+            return (0.15, 0.5);
         }
-        let x0 = (rect.x / monitor_logical_w * self.cols as f64).floor() as isize;
-        let x1 = ((rect.x + rect.width) / monitor_logical_w * self.cols as f64).ceil() as isize;
-        let y0 = (rect.y / monitor_logical_h * self.rows as f64).floor() as isize;
-        let y1 = ((rect.y + rect.height) / monitor_logical_h * self.rows as f64).ceil() as isize;
-
-        let cx0 = x0.clamp(0, self.cols as isize - 1) as usize;
-        let cx1 = x1.clamp(cx0 as isize + 1, self.cols as isize) as usize;
-        let cy0 = y0.clamp(0, self.rows as isize - 1) as usize;
-        let cy1 = y1.clamp(cy0 as isize + 1, self.rows as isize) as usize;
-
-        let mut sum = 0.0_f64;
-        let mut count = 0_usize;
-        for row in cy0..cy1 {
-            for col in cx0..cx1 {
-                sum += self.values[row * self.cols + col] as f64;
-                count += 1;
-            }
-        }
-        if count > 0 {
-            (sum / count as f64).clamp(0.0, 1.0) as f32
-        } else {
-            0.15
-        }
+        let sx = LUMA_COLS as f64 / monitor_logical_w;
+        let sy = LUMA_ROWS as f64 / monitor_logical_h;
+        let x0 = ((rect.x * sx) as usize).min(LUMA_COLS - 1);
+        let y0 = ((rect.y * sy) as usize).min(LUMA_ROWS - 1);
+        let x1 = (((rect.x + rect.width) * sx).ceil() as usize).clamp(x0 + 1, LUMA_COLS);
+        let y1 = (((rect.y + rect.height) * sy).ceil() as usize).clamp(y0 + 1, LUMA_ROWS);
+        let at = |x, y| self.sums[y * (LUMA_COLS + 1) + x];
+        let [a, b, c, d] = [at(x1, y1), at(x0, y1), at(x1, y0), at(x0, y0)];
+        let n = ((x1 - x0) * (y1 - y0)) as f64;
+        let mean = (a[0] - b[0] - c[0] + d[0]) / n;
+        let variance = (a[1] - b[1] - c[1] + d[1]) / n - mean * mean;
+        (mean.clamp(0.0, 1.0) as f32, variance.max(0.0).sqrt() as f32)
     }
 
     pub fn average(&self) -> f32 {
-        if self.values.is_empty() {
-            return 0.15;
-        }
-        let sum: f64 = self.values.iter().map(|&v| v as f64).sum();
-        (sum / self.values.len() as f64).clamp(0.0, 1.0) as f32
+        (self.sums[(LUMA_ROWS + 1) * (LUMA_COLS + 1) - 1][0] / (LUMA_ROWS * LUMA_COLS) as f64)
+            as f32
     }
 }
 
 pub fn srgb_to_luma(r: u8, g: u8, b: u8) -> f32 {
-    fn linearize(channel: u8) -> f32 {
-        let c = channel as f32 / 255.0;
-        if c <= 0.04045 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
+    static LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
+        std::array::from_fn(|channel| {
+            let c = channel as f32 / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    });
+    let lut = &*LINEAR;
+    0.2126 * lut[r as usize] + 0.7152 * lut[g as usize] + 0.0722 * lut[b as usize]
+}
+
+/// Optional silhouette for clear-sky landscapes. Follow blue sky connected to
+/// the top; do not invent foreground for portraits, solid fills, or lone blue objects.
+/// Each entry is the normalized boundary height (1..254); zero means unknown.
+pub fn sky_contour(img: &RgbImage) -> Vec<u8> {
+    const COLS: usize = 256;
+    let (w, h) = img.dimensions();
+    if w < COLS as u32 || h < 128 {
+        return Vec::new();
+    }
+    let is_sky = |x, y| {
+        let [r, g, b] = img.get_pixel(x, y).0.map(i16::from);
+        b > 90 && b - r > 24 && g - r > 10 && b >= g + 5
+    };
+    let mut heights = [0u8; COLS];
+    for (i, boundary) in heights.iter_mut().enumerate() {
+        let x = i as u32 * (w - 1) / (COLS as u32 - 1);
+        if !is_sky(x, 0) {
+            continue;
+        }
+        let mut gap = 0;
+        for row in 1..250u32 {
+            if is_sky(x, row * (h - 1) / 255) {
+                gap = 0;
+            } else {
+                gap += 1;
+                if gap == 3 {
+                    if row >= 9 {
+                        *boundary = (row - 2) as u8;
+                    }
+                    break;
+                }
+            }
         }
     }
-    (0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b)).clamp(0.0, 1.0)
+    // Require a broad, locally coherent edge. Unsupported columns remain unknown.
+    let mut contour = heights;
+    for i in 1..COLS - 1 {
+        if heights[i - 1] == 0
+            || heights[i + 1] == 0
+            || heights[i].abs_diff(heights[i - 1]) > 12
+            || heights[i].abs_diff(heights[i + 1]) > 12
+        {
+            contour[i] = 0;
+        }
+    }
+    if contour.iter().filter(|v| **v > 0).count() < COLS / 4 {
+        Vec::new()
+    } else {
+        contour.to_vec()
+    }
 }
 
 pub fn output_dimensions(monitor_w: u32, monitor_h: u32) -> (u32, u32) {
@@ -1003,6 +1046,22 @@ mod tests {
     }
 
     #[test]
+    fn skyline_uses_image_coordinates_and_rejects_unbroken_sky() {
+        let img = RgbImage::from_fn(512, 256, |x, y| {
+            if y < 64 + x / 8 {
+                Rgb([85, 160, 220])
+            } else {
+                Rgb([40, 64, 45])
+            }
+        });
+        let contour = sky_contour(&img);
+        assert_eq!(contour.len(), 256);
+        assert!(contour[128].abs_diff(96) <= 1);
+        let solid = RgbImage::from_pixel(512, 256, Rgb([85, 160, 220]));
+        assert!(sky_contour(&solid).is_empty());
+    }
+
+    #[test]
     fn compose_tile_and_solid_and_luma_grid_work() {
         let mon = RectPx {
             x: 0,
@@ -1051,7 +1110,7 @@ mod tests {
             }
         }
         let grid = LumaGrid::from_rgb_image(&split);
-        let dark_luma = grid.average_for_rect(
+        let (dark_luma, dark_detail) = grid.sample(
             1920.0,
             1080.0,
             RectF {
@@ -1061,7 +1120,7 @@ mod tests {
                 height: 200.0,
             },
         );
-        let bright_luma = grid.average_for_rect(
+        let (bright_luma, _) = grid.sample(
             1920.0,
             1080.0,
             RectF {
@@ -1073,6 +1132,18 @@ mod tests {
         );
         assert!(dark_luma < 0.05);
         assert!(bright_luma > 0.95);
+        assert!(dark_detail < 0.001);
+        let (_, detail) = grid.sample(
+            960.0,
+            540.0,
+            RectF {
+                x: 0.,
+                y: 0.,
+                width: 960.,
+                height: 540.,
+            },
+        );
+        assert!((detail - 0.5).abs() < 0.001);
     }
 
     #[test]

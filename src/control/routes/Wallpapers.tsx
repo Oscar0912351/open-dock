@@ -41,6 +41,7 @@ const FPS_OPTIONS = [
 export function Wallpapers() {
   const locale = useControlStore((s) => s.locale);
   const wallpaperCfg = useControlStore((s) => s.config?.wallpaper);
+  const integrateWidgets = useControlStore((s) => s.config?.appearance.integrateWidgets ?? false);
   const monitors = useControlStore((s) => s.monitors);
   const pushToast = useControlStore((s) => s.pushToast);
 
@@ -670,6 +671,17 @@ export function Wallpapers() {
           )}
         </div>
       </div>
+
+      <SettingRow
+        title={t("wallpapers.settings.integrateWidgets")}
+        help={t("wallpapers.settings.integrateWidgetsHelp")}
+      >
+        <Switch
+          checked={integrateWidgets}
+          ariaLabel={t("wallpapers.settings.integrateWidgets")}
+          onChange={(enabled) => runIpc(ipc.appearancePatch({ integrateWidgets: enabled }), "appearance_patch")}
+        />
+      </SettingRow>
 
       <div className="cc-wp-filters">
       <Segmented<KindFilter>
