@@ -1,9 +1,8 @@
-import { ArrowClockwise, X } from "@phosphor-icons/react";
+import { ArrowClockwise } from "@phosphor-icons/react";
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { ChangeKind, ReleaseEntry, WhatsNew } from "../../shared/bindings";
 import { t } from "../../shared/i18n";
-import { DockLogo } from "../../shared/icons/DockLogo";
 import { ipc } from "../../shared/ipc";
 import { reportFailure } from "../../shared/logging";
 import { useUpdateStatus } from "../routes/settings/hooks";
@@ -21,28 +20,25 @@ const KIND_LABEL: Record<ChangeKind, string> = {
   fixed: "whatsNew.kindFixed",
 };
 
-export type WhatsNewTone = "ok" | "busy" | "danger";
-
-/** Ændringsnoter fra opdateringsmanifestet, én række pr. ændring og nyeste
+/** Ændringsnoter fra opdateringsmanifestet, samlet pr. type og med nyeste
     udgave øverst. Teksten er usigneret og vises derfor altid som ren tekst. */
 export function WhatsNewDialog({
-  eyebrow,
-  tone,
   subtitle,
   version,
   releases,
   progress = null,
+  status = null,
   error = null,
   actions,
   onClose,
 }: {
-  eyebrow: string;
-  tone: WhatsNewTone;
   subtitle: string;
   version: string;
   releases: ReleaseEntry[];
   /** Download-fremdrift 0-100, eller null når intet hentes. */
   progress?: number | null;
+  /** Kort tilstandstekst til venstre i bunden, fx "Henter 42 %". */
+  status?: string | null;
   error?: string | null;
   actions: ReactNode;
   onClose: () => void;
@@ -60,23 +56,8 @@ export function WhatsNewDialog({
         onClick={(event) => event.stopPropagation()}
       >
         <header className="cc-whatsnew-head">
-          <DockLogo size={30} />
-          <div className="cc-whatsnew-head-copy">
-            <span className={`cc-whatsnew-eyebrow is-${tone}`}>{eyebrow}</span>
-            <h3 id={titleId}>{t("whatsNew.title")}</h3>
-            <p className="cc-whatsnew-sub">
-              <span>{subtitle}</span>
-              {version && <span className="cc-titlebar-version">v{version}</span>}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="cc-iconbtn"
-            aria-label={t("window.close")}
-            onClick={onClose}
-          >
-            <X size={16} aria-hidden="true" />
-          </button>
+          <h3 id={titleId}>{t("whatsNew.title")}</h3>
+          <p>{subtitle}</p>
         </header>
 
         <div className="cc-whatsnew-body">
@@ -90,18 +71,20 @@ export function WhatsNewDialog({
                   )}
                 </h4>
               )}
-              <ul className="cc-whatsnew-list">
-                {KIND_ORDER.flatMap((kind) =>
-                  release.changes
-                    .filter((change) => change.kind === kind)
-                    .map((change, index) => (
-                      <li key={`${kind}-${index}`}>
-                        <span className={`cc-whatsnew-kind is-${kind}`}>{t(KIND_LABEL[kind])}</span>
-                        <span className="cc-whatsnew-text">{change.text}</span>
-                      </li>
-                    )),
-                )}
-              </ul>
+              <dl className="cc-whatsnew-groups">
+                {KIND_ORDER.map((kind) => {
+                  const changes = release.changes.filter((change) => change.kind === kind);
+                  if (changes.length === 0) return null;
+                  return (
+                    <div key={kind} className="cc-whatsnew-group">
+                      <dt>{t(KIND_LABEL[kind])}</dt>
+                      {changes.map((change, index) => (
+                        <dd key={index}>{change.text}</dd>
+                      ))}
+                    </div>
+                  );
+                })}
+              </dl>
             </section>
           ))}
         </div>
@@ -116,7 +99,14 @@ export function WhatsNewDialog({
             <span style={{ transform: `scaleX(${progress / 100})` }} />
           </div>
         )}
-        <footer className="cc-whatsnew-foot">{actions}</footer>
+        <footer className="cc-whatsnew-foot">
+          {status && (
+            <span className="cc-whatsnew-status" role="status">
+              {status}
+            </span>
+          )}
+          {actions}
+        </footer>
       </div>
     </div>,
     getOverlayPortalRoot(),
@@ -168,20 +158,29 @@ export function WhatsNewHost({ enabled }: { enabled: boolean }) {
     const failed = update.state === "failed" || Boolean(update.error);
     return (
       <WhatsNewDialog
-        eyebrow={update.statusLabel}
-        tone={failed ? "danger" : ready ? "ok" : "busy"}
-        subtitle={t("whatsNew.pendingBuild", { date: formatBuildDate(latest.buildId) })}
+        subtitle={
+          failed
+            ? t("whatsNew.pendingBuild", { date: formatBuildDate(latest.buildId) })
+            : update.bannerMessage
+        }
         version={latest.version}
         releases={pending}
         progress={update.downloading ? update.downloadPct : null}
+        status={
+          !update.downloading
+            ? null
+            : update.downloadPct !== null
+              ? t("settings.updateDownloading", { pct: update.downloadPct })
+              : t("settings.updateStatusDownloading")
+        }
         error={update.error}
         onClose={closePending}
         actions={
-          <>
-            <Button variant="ghost" onClick={closePending}>
-              {t("whatsNew.later")}
-            </Button>
-            {ready ? (
+          ready ? (
+            <>
+              <Button variant="ghost" onClick={closePending}>
+                {t("whatsNew.later")}
+              </Button>
               <Button
                 variant="primary"
                 autoFocus
@@ -193,13 +192,16 @@ export function WhatsNewHost({ enabled }: { enabled: boolean }) {
                   ? t("settings.updateInstalling")
                   : t("settings.updateRestart")}
               </Button>
-            ) : update.downloading ? (
-              <Button variant="secondary" disabled>
-                {update.downloadPct !== null
-                  ? t("settings.updateDownloading", { pct: update.downloadPct })
-                  : t("settings.updateStatusDownloading")}
+            </>
+          ) : update.downloading ? (
+            <Button variant="secondary" autoFocus onClick={closePending}>
+              {t("window.close")}
+            </Button>
+          ) : (
+            <>
+              <Button variant="ghost" onClick={closePending}>
+                {t("window.close")}
               </Button>
-            ) : (
               <Button
                 variant="secondary"
                 disabled={update.busy !== null}
@@ -207,8 +209,8 @@ export function WhatsNewHost({ enabled }: { enabled: boolean }) {
               >
                 {update.busy === "check" ? t("settings.updateChecking") : t("settings.updateRetry")}
               </Button>
-            )}
-          </>
+            </>
+          )
         }
       />
     );
@@ -217,8 +219,6 @@ export function WhatsNewHost({ enabled }: { enabled: boolean }) {
   if (installed) {
     return (
       <WhatsNewDialog
-        eyebrow={t("whatsNew.installed")}
-        tone="ok"
         subtitle={t("whatsNew.installedBuild", { date: formatBuildDate(installed.toBuildId) })}
         version={installed.version}
         releases={installed.releases}

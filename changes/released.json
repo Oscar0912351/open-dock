@@ -1,6 +1,24 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1796767258,
+    "changes": [
+      {
+        "kind": "improved",
+        "text": "\"Hvad er nyt\" vises nu i et samlet vindue midt i kontrolcentret, med udgavens dato i stedet for kun versionsnummeret. Du kan åbne det fra knappen i titellinjen, mens opdateringen hentes og når den er klar."
+      },
+      {
+        "kind": "improved",
+        "text": "Open Dock tjekker nu selv for opdateringer en gang i timen og når du åbner kontrolcentret, så en ny udgave bliver fundet uden at du genstarter appen. Tjekket venter, mens du har en app i fuld skærm."
+      },
+      {
+        "kind": "fixed",
+        "text": "Skiftet mellem dock og skrivebordsscene er roligere. Teksten ligger nu bag et vindue, du trækker ind over skrivebordet, og docken kommer tilbage sammen med sit glas i stedet for i ryk."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1796765402,
     "changes": [
       {

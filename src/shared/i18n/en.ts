@@ -688,7 +688,6 @@ export const en: Messages = {
   whatsNew: {
     title: "What's new",
     show: "See what's new",
-    installed: "Updated",
     installedBuild: "You are now running the build from {date}.",
     pendingBuild: "The build from {date}",
     later: "Later",

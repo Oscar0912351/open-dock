@@ -686,7 +686,6 @@ export const da = {
   whatsNew: {
     title: "Hvad er nyt",
     show: "Se hvad der er nyt",
-    installed: "Opdateret",
     installedBuild: "Du kører nu udgaven fra {date}.",
     pendingBuild: "Udgaven fra {date}",
     later: "Senere",
