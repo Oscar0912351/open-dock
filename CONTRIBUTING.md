@@ -50,7 +50,7 @@ cargo deny check --manifest-path src-tauri/Cargo.toml
 
 ## Release Notes
 
-Every user-visible change (new feature, improvement, bug fix) gets its own file in `changes/`, shown in the app under "Hvad er nyt" when the update arrives. See [`changes/README.md`](./changes/README.md) for the format. Internal changes (refactors, tests, CI, docs) need no file. `npm run publish` archives the notes to `changes/released.json` and `CHANGELOG.md` and clears them once the release is published.
+Every user-visible change (new feature, improvement, bug fix) gets its own file in `changes/`, shown in the app under "Hvad er nyt" when the update arrives. Notes are written in English. See [`changes/README.md`](./changes/README.md) for the format. Internal changes (refactors, tests, CI, docs) need no file. `npm run publish` archives the notes to `changes/released.json` and `CHANGELOG.md` and clears them once the release is published.
 
 Optional: `npm run hooks:install` adds a `prepare-commit-msg` hook to this repo only. It turns an empty or default `chore(...): opdatering` message into the release notes you staged. A message you write yourself is always kept.
 

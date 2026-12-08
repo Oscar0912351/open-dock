@@ -1,31 +1,31 @@
-# Ændringsnoter
+# Release notes
 
-Hver ændring brugeren kan mærke (ny funktion, forbedring, rettet fejl) får sin
-egen fil her. Appen viser dem under "Hvad er nyt", når opdateringen er klar og
-igen én gang efter genstarten.
+Every change a user can notice (new feature, improvement, bug fix) gets its own
+file here. The app shows them under "What's new" when an update is ready, and
+once more after the restart.
 
 ```md
 ---
-type: rettet
+type: fixed
 ---
-Vejr-widgeten viser nu en rolig fejlbesked, når der ikke er forbindelse.
+The weather widget now shows a calm error message when there is no connection.
 ```
 
-- Filnavn: kort og beskrivende, fx `vejr-fejlstate.md`. Én ændring pr. fil.
-- `type`: `ny`, `forbedret` eller `rettet`.
-- Teksten skrives til brugeren, på dansk, i én til to sætninger (højst 400 tegn).
-  Ingen filnavne, funktionsnavne eller interne detaljer.
-- Interne ændringer (refaktor, tests, CI, docs) får ingen fil.
+- File name: short and descriptive, e.g. `weather-error-state.md`. One change per file.
+- `type`: `new`, `improved` or `fixed`.
+- Write the text in English, for the user, in one or two sentences (400
+  characters at most). No file names, function names or internal details.
+- Internal changes (refactors, tests, CI, docs) need no file.
 
-`npm run build:tauri` samler filerne i `latest.json`. `npm run publish` flytter
-dem til `released.json` og `CHANGELOG.md` og sletter dem, når releasen er
-udgivet. Et fejlet eller lokalt build rydder intet.
+`npm run build:tauri` collects the files into `latest.json`. `npm run publish`
+moves them to `released.json` and `CHANGELOG.md` and deletes them once the
+release is published. A failed or local build clears nothing.
 
-## Commit-besked
+## Commit message
 
-Med hooken installeret (`npm run hooks:install`, én gang pr. klon) bliver
-commit-beskeden automatisk de ændringsnoter der er staget i commit'en, fx
-`feat(open-dock): Ny timer-widget (+1)` med alle noterne i brødteksten. Det
-gælder når beskeden er tom eller push.bat's standard `chore(...): opdatering`.
-Skriver du selv en besked, bliver den stående. Uden stagede noter er beskeden
-uændret.
+With the hook installed (`npm run hooks:install`, once per clone) the commit
+message becomes the release notes staged in that commit, e.g.
+`feat(open-dock): New timer widget (+1)` with every note in the body. This
+applies when the message is empty or push.bat's default `chore(...): opdatering`.
+A message you write yourself is kept. Without staged notes the message is
+unchanged.

@@ -84,7 +84,7 @@ if (auth.error || auth.status !== 0) {
 }
 
 const tag = `v${version}-b${buildId}`;
-const date = new Date(buildId * 1000).toLocaleString("da-DK");
+const date = new Date(buildId * 1000).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 const title = `Open Dock ${version} (build ${date})`;
 
 console.log(`Udgiver ${tag} til ${REPO} …`);
@@ -96,7 +96,7 @@ const args = [
   "--latest",
   "--target", "main",
   "--title", title,
-  "--notes", [renderMarkdown(pending.changes), `Bygget ${date}.`].filter(Boolean).join("\n\n"),
+  "--notes", [renderMarkdown(pending.changes), `Built ${date}.`].filter(Boolean).join("\n\n"),
 ];
 const gh = spawnSync("gh", args, { stdio: "inherit" });
 if (gh.status !== 0) {
