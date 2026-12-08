@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 // Drift-vagt: bindings.ts genereres af `npm run bindings` (export_bindings-
 // testen) ud fra collect_commands!/collect_events! i ipc_bindings.rs. Hvis
 // nogen tilføjer en kommando eller event uden at regenerere, eller glemmer at
-// registrere den i builderen, fejler denne test i CI i stedet for ved runtime.
+// registrere den i builderen, fejler denne test i stedet for ved runtime.
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");

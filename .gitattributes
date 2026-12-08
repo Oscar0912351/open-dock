@@ -1,5 +1,5 @@
 # Genereret af tauri-specta under cargo test — skrives altid med LF uanset
 # platform. Uden denne linje får Windows-checkout (core.autocrlf=true) CRLF i
-# arbejdskopien, og CI'ens `git diff --exit-code` på filen bliver en tilfældig
-# linjeendings-test i stedet for en synk-test.
+# arbejdskopien, og `git diff` på filen efter `cargo test` viser linjeendinger
+# i stedet for reelle ændringer i bindings.
 src/shared/bindings.ts text eol=lf

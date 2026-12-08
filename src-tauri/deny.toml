@@ -1,5 +1,5 @@
 # cargo-deny-konfiguration for Open Dock.
-# Køres som CI-gate: advisories (sikkerhed), licenses (compliance for en
+# Køres før push: advisories (sikkerhed), licenses (compliance for en
 # distribueret binær), bans (duplikerede/konkurrerende crates) og sources
 # (kun crates.io — ingen ukendte registre eller git-afhængigheder).
 
