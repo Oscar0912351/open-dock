@@ -1,14 +1,11 @@
 import {
   Check,
-  GearSix,
   Play,
   Plus,
   SpinnerGap,
   Stop,
   Trash,
-  UploadSimple,
   WarningCircle,
-  X,
 } from "@phosphor-icons/react";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -16,7 +13,6 @@ import type { MonitorWallpaper } from "../../shared/bindings";
 import type { WallpaperEngineStatus } from "../../shared/bindings";
 import type { WallpaperFit } from "../../shared/bindings";
 import type { WallpaperItem } from "../../shared/bindings";
-import type { WallpaperResolution } from "../../shared/bindings";
 import type { WindowsQualityStatus } from "../../shared/bindings";
 import { t } from "../../shared/i18n";
 import { ipc, on, subscribeAll, toAssetUrl } from "../../shared/ipc";
@@ -27,16 +23,11 @@ import { Segmented } from "../components/Segmented";
 import { Select } from "../components/Select";
 import { Slider } from "../components/Slider";
 import { Switch } from "../components/Switch";
-import { useControlStore } from "../store";
 import { runIpc } from "../runIpc";
+import { useControlStore } from "../store";
+import { WallpaperSettingsDrawer } from "./wallpapers/WallpaperSettingsDrawer";
 
 type KindFilter = "all" | "shader" | "photo" | "custom";
-
-const FPS_OPTIONS = [
-  { value: "24", label: "24 FPS" },
-  { value: "30", label: "30 FPS" },
-  { value: "60", label: "60 FPS" },
-] as const;
 
 export function Wallpapers() {
   const locale = useControlStore((s) => s.locale);
@@ -64,8 +55,8 @@ export function Wallpapers() {
   const [kindFilter, setKindFilter] = useState<KindFilter>("all");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
-  const [engineMenuOpen, setEngineMenuOpen] = useState(false);
-  const engineMenuRef = useRef<HTMLDivElement>(null);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const closeOptions = useCallback(() => setOptionsOpen(false), []);
 
   const [speedDraft, setSpeedDraft] = useState<{ base: number; pct: number } | null>(null);
   const [brightnessDraft, setBrightnessDraft] = useState<{ base: number; pct: number } | null>(
@@ -142,27 +133,6 @@ export function Wallpapers() {
       if (brightnessTimer.current !== null) window.clearTimeout(brightnessTimer.current);
     };
   }, [refreshCatalog]);
-
-  useEffect(() => {
-    if (!engineMenuOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!engineMenuRef.current?.contains(event.target as Node)) {
-        setEngineMenuOpen(false);
-      }
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        setEngineMenuOpen(false);
-      }
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown, true);
-    };
-  }, [engineMenuOpen]);
 
   const effectiveTarget = useMemo(() => {
     if (targetMonitor === "*") return "*";
@@ -343,14 +313,10 @@ export function Wallpapers() {
   ];
 
   const activeError = errorMsg ?? engineStatus.lastError;
-  const statusTone =
-    engineStatus.runState === "running"
-      ? "is-live"
-      : engineStatus.runState === "error"
-        ? "is-error"
-        : engineStatus.runState === "idle"
-          ? ""
-          : "is-paused";
+  const targetMonitorLabel =
+    monitors.length > 1
+      ? monitorOptions.find((m) => m.value === effectiveTarget)?.label
+      : undefined;
 
   const showScalingControl =
     activeItem !== null &&
@@ -381,185 +347,11 @@ export function Wallpapers() {
           <p className="cc-page-subtitle">{t("wallpapers.subtitle")}</p>
         </div>
         <div className="cc-wp-header-actions">
-          <div className="cc-wp-gear-wrap" ref={engineMenuRef}>
-            <button
-              type="button"
-              className={`cc-wp-gear-btn${engineMenuOpen ? " is-open" : ""}`}
-              aria-label={t("wallpapers.sections.engine")}
-              aria-haspopup="dialog"
-              aria-expanded={engineMenuOpen}
-              title={t("wallpapers.sections.engine")}
-              onClick={() => setEngineMenuOpen((open) => !open)}
-            >
-              <GearSix size={16} aria-hidden="true" />
-            </button>
-
-            {engineMenuOpen && (
-              <div
-                className="cc-wp-popover"
-                role="dialog"
-                aria-label={t("wallpapers.sections.engine")}
-              >
-                <div className="cc-wp-popover-head">
-                  <div className="cc-wp-popover-title-wrap">
-                    <h3>{t("wallpapers.sections.engine")}</h3>
-                    <span className="cc-wp-popover-status">
-                      <span className={`cc-wp-status-dot ${statusTone}`} aria-hidden="true" />
-                      <span className="trunc">{statusText}</span>
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="cc-iconbtn"
-                    aria-label={t("window.close")}
-                    onClick={() => setEngineMenuOpen(false)}
-                  >
-                    <X size={15} aria-hidden="true" />
-                  </button>
-                </div>
-
-                <div className="cc-wp-popover-body">
-                  {showScalingControl && activeAssignment && (
-                    <div className="cc-wp-popover-group">
-                      <span className="cc-wp-popover-group-label">
-                        {t("wallpapers.sections.scaling")}
-                      </span>
-                      <SettingRow
-                        title={t("wallpapers.controls.fit")}
-                        help={t("wallpapers.controls.fitHelp")}
-                        stacked
-                      >
-                        <Segmented<WallpaperFit>
-                          value={activeAssignment.fit}
-                          ariaLabel={t("wallpapers.controls.fit")}
-                          options={scalingOptions}
-                          onChange={(fit) =>
-                            runIpc(ipc.wallpaperUpdateAssignment(effectiveTarget, { fit }), `wallpaper_update_assignment (${effectiveTarget})`)
-                          }
-                        />
-                      </SettingRow>
-                    </div>
-                  )}
-
-                  <div className="cc-wp-popover-group">
-                    <span className="cc-wp-popover-group-label">
-                      {t("wallpapers.sections.performance")}
-                    </span>
-                    <SettingRow
-                      title={t("wallpapers.settings.fpsCap")}
-                      help={t("wallpapers.settings.fpsCapHelp")}
-                      stacked
-                    >
-                      <Segmented<string>
-                        value={String(engine.fpsCap)}
-                        ariaLabel={t("wallpapers.settings.fpsCap")}
-                        options={FPS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-                        onChange={(val) => runIpc(ipc.wallpaperEnginePatch({ fpsCap: Number(val) }), "wallpaper_engine_patch")}
-                      />
-                    </SettingRow>
-                    <SettingRow
-                      title={t("wallpapers.settings.resolution")}
-                      help={t("wallpapers.settings.resolutionHelp")}
-                      stacked
-                    >
-                      <Segmented<WallpaperResolution>
-                        value={engine.resolution}
-                        ariaLabel={t("wallpapers.settings.resolution")}
-                        options={[
-                          { value: "native", label: t("wallpapers.settings.resolutionNative") },
-                          {
-                            value: "balanced",
-                            label: t("wallpapers.settings.resolutionBalanced"),
-                          },
-                        ]}
-                        onChange={(resolution) =>
-                          runIpc(ipc.wallpaperEnginePatch({ resolution }), "wallpaper_engine_patch")
-                        }
-                      />
-                    </SettingRow>
-                  </div>
-
-                  <div className="cc-wp-popover-group">
-                    <span className="cc-wp-popover-group-label">
-                      {t("wallpapers.sections.autoPause")}
-                    </span>
-                    <SettingRow
-                      title={t("wallpapers.settings.pauseCovered")}
-                      help={t("wallpapers.settings.pauseCoveredHelp")}
-                    >
-                      <Switch
-                        checked={engine.pauseWhenCovered}
-                        ariaLabel={t("wallpapers.settings.pauseCovered")}
-                        onChange={(pauseWhenCovered) =>
-                          runIpc(ipc.wallpaperEnginePatch({ pauseWhenCovered }), "wallpaper_engine_patch")
-                        }
-                      />
-                    </SettingRow>
-                    <SettingRow
-                      title={t("wallpapers.settings.pauseFullscreen")}
-                      help={t("wallpapers.settings.pauseFullscreenHelp")}
-                    >
-                      <Switch
-                        checked={engine.pauseOnFullscreen}
-                        ariaLabel={t("wallpapers.settings.pauseFullscreen")}
-                        onChange={(pauseOnFullscreen) =>
-                          runIpc(ipc.wallpaperEnginePatch({ pauseOnFullscreen }), "wallpaper_engine_patch")
-                        }
-                      />
-                    </SettingRow>
-                    <SettingRow
-                      title={t("wallpapers.settings.pauseBattery")}
-                      help={t("wallpapers.settings.pauseBatteryHelp")}
-                    >
-                      <Switch
-                        checked={engine.pauseOnBattery}
-                        ariaLabel={t("wallpapers.settings.pauseBattery")}
-                        onChange={(pauseOnBattery) =>
-                          runIpc(ipc.wallpaperEnginePatch({ pauseOnBattery }), "wallpaper_engine_patch")
-                        }
-                      />
-                    </SettingRow>
-                  </div>
-
-                  <div className="cc-wp-popover-group">
-                    <span className="cc-wp-popover-group-label">
-                      {t("wallpapers.sections.quality")}
-                    </span>
-                    <SettingRow
-                      title={t("wallpapers.settings.syncGlass")}
-                      help={t("wallpapers.settings.syncGlassHelp")}
-                    >
-                      <Switch
-                        checked={engine.syncGlassPlates}
-                        ariaLabel={t("wallpapers.settings.syncGlass")}
-                        onChange={(syncGlassPlates) =>
-                          runIpc(ipc.wallpaperEnginePatch({ syncGlassPlates }), "wallpaper_engine_patch")
-                        }
-                      />
-                    </SettingRow>
-                    <SettingRow
-                      title={t("wallpapers.settings.windowsQuality")}
-                      help={t("wallpapers.settings.windowsQualityHelp")}
-                    >
-                      <Switch
-                        checked={winQuality?.losslessEnabled ?? false}
-                        disabled={!winQuality}
-                        ariaLabel={t("wallpapers.settings.windowsQuality")}
-                        onChange={(enabled) => void handleToggleWindowsQuality(enabled)}
-                      />
-                    </SettingRow>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
+          <Button variant="secondary" onClick={() => setOptionsOpen(true)}>
+            {t("wallpapers.optionsBtn")}
+          </Button>
           <Button variant="primary" disabled={importing} onClick={() => void handleImport()}>
-            {importing ? (
-              <SpinnerGap size={14} className="cc-wp-spin" aria-hidden="true" />
-            ) : (
-              <UploadSimple size={14} aria-hidden="true" />
-            )}
+            {importing && <SpinnerGap size={14} className="cc-wp-spin" aria-hidden="true" />}
             <span>{importing ? t("wallpapers.importing") : t("wallpapers.importBtn")}</span>
           </Button>
         </div>
@@ -821,6 +613,21 @@ export function Wallpapers() {
           })}
         </div>
       )}
+
+      <WallpaperSettingsDrawer
+        open={optionsOpen}
+        onClose={closeOptions}
+        engine={engine}
+        engineStatus={engineStatus}
+        statusText={statusText}
+        winQuality={winQuality}
+        onToggleWindowsQuality={(enabled) => void handleToggleWindowsQuality(enabled)}
+        showScalingControl={showScalingControl}
+        activeAssignment={activeAssignment}
+        scalingOptions={scalingOptions}
+        effectiveTarget={effectiveTarget}
+        targetMonitorLabel={targetMonitorLabel}
+      />
     </div>
   );
 }

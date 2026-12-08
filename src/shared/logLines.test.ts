@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { entriesToText, filterEntries, parseLogLines, summarize } from "./logLines";
+import {
+  buildLogTimeline,
+  collapseRepeatedEntries,
+  entriesToText,
+  filterEntries,
+  formatLogTime,
+  parseLogLines,
+  searchGroupedEntries,
+  summarize,
+} from "./logLines";
 
 describe("parseLogLines", () => {
   it("læser tauri-plugin-log-formatet", () => {
@@ -95,5 +104,74 @@ describe("entriesToText", () => {
     expect(entriesToText(entries)).toBe(
       "[2026-12-05][10:00:00][a][ERROR] fejl\n  fortsættelse\n[2026-12-05][10:00:01][a][INFO] info",
     );
+  });
+});
+
+describe("buildLogTimeline og collapseRepeatedEntries", () => {
+  it("sorterer nyeste øverst på tværs af filer", () => {
+    const timeline = buildLogTimeline([
+      {
+        name: "open-dock.log",
+        lines: [
+          "[2026-12-08][10:00:00][update][INFO] først",
+          "[2026-12-08][10:02:00][update][WARN] sidst",
+        ],
+      },
+      {
+        name: "other.log",
+        lines: ["[2026-12-08][10:01:00][cmd][ERROR] midt"],
+      },
+    ]);
+    expect(timeline.map((e) => e.message)).toEqual(["sidst", "midt", "først"]);
+  });
+
+  it("samler gentagne ens hændelser med tæller", () => {
+    const timeline = buildLogTimeline([
+      {
+        name: "open-dock.log",
+        lines: [
+          "[2026-12-08][10:00:01][provider:system][WARN] pipe lukket",
+          "[2026-12-08][10:00:02][provider:system][WARN] pipe lukket",
+          "[2026-12-08][10:00:03][provider:system][WARN] pipe lukket",
+          "[2026-12-08][10:00:04][update][INFO] ok",
+        ],
+      },
+    ]);
+    const grouped = collapseRepeatedEntries(timeline);
+    expect(grouped).toHaveLength(2);
+    expect(grouped[0]).toMatchObject({ count: 1, entry: { message: "ok" } });
+    expect(grouped[1]).toMatchObject({
+      count: 3,
+      entry: { message: "pipe lukket", timestamp: "2026-12-08 10:00:03" },
+    });
+    expect(grouped[1]?.rawLines).toHaveLength(3);
+  });
+
+  it("søger i både besked og områdenavn", () => {
+    const timeline = buildLogTimeline([
+      {
+        name: "open-dock.log",
+        lines: [
+          "[2026-12-08][10:00:01][provider:discord][WARN] forbindelse tabt",
+          "[2026-12-08][10:00:02][update][INFO] nyeste version",
+        ],
+      },
+    ]);
+    const groups = collapseRepeatedEntries(timeline);
+    expect(searchGroupedEntries(groups, "forbindelse")).toHaveLength(1);
+    expect(
+      searchGroupedEntries(groups, "opdatering", (target) =>
+        target === "update" ? "Opdatering" : "App",
+      ),
+    ).toHaveLength(1);
+  });
+});
+
+describe("formatLogTime", () => {
+  it("viser kun klokkeslæt for i dag og dato for tidligere dage", () => {
+    const now = new Date(2026, 11, 8, 21, 0, 0);
+    expect(formatLogTime("2026-12-08 20:53:33", now)).toBe("20:53:33");
+    expect(formatLogTime("2026-12-07 09:15:00", now)).toContain("09:15");
+    expect(formatLogTime("2026-12-07 09:15:00", now)).toContain("7.");
   });
 });

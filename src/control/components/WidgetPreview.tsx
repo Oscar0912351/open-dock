@@ -169,8 +169,8 @@ export const WidgetPreview = memo(function WidgetPreview({
     return monitors.find((m) => m.isPrimary) ?? monitors[0] ?? null;
   }, [monitors, livePlacement, instance]);
 
-  const scene = appearance.integrateWidgets && instance?.layer === "desktop"
-    ? scenePresentation(preferredTheme, livePlacement ?? null, targetMonitor?.movingWallpaper ?? false)
+  const scene = appearance.integrateWidgets && instance
+    ? scenePresentation(preferredTheme, targetMonitor, livePlacement ?? null, instance.layer)
     : null;
   const effectiveTheme = scene?.theme ?? preferredTheme;
   const integrate = scene !== null;
@@ -284,6 +284,7 @@ export const WidgetPreview = memo(function WidgetPreview({
           theme={effectiveTheme}
           engine={scene ? "tint" : previewEngine}
           sceneVeil={scene?.veil}
+          sceneOnTop={integrate && instance?.layer === "top"}
           skyPath={skyPath}
           radius={appearance.radius}
           motion={appearance.motion}

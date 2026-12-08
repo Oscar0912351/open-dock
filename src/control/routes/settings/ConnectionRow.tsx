@@ -17,14 +17,12 @@ export function StatusPill({
 }
 
 export function ConnectionRow({
-  icon,
   title,
   meta,
   tone,
   showDot = false,
   children,
 }: {
-  icon: ReactNode;
   title: string;
   meta: ReactNode;
   tone?: StatusTone;
@@ -33,9 +31,6 @@ export function ConnectionRow({
 }) {
   return (
     <div className="cc-conn-row">
-      <div className="cc-conn-icon" aria-hidden="true">
-        {icon}
-      </div>
       <div className="cc-conn-copy">
         <span className="cc-conn-title">{title}</span>
         <span className={`cc-conn-meta${tone ? ` is-${tone}` : ""}`}>

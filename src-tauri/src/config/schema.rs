@@ -358,15 +358,6 @@ impl Appearance {
             self.integrate_widgets = enabled;
         }
     }
-
-    pub fn widget_engine_override(&self, widget: &WidgetInstance) -> Option<GlassEngine> {
-        if self.integrate_widgets && widget.layer == Layer::Desktop {
-            // Transparent webview + CSS ink/veil; neither DWM blur nor a capture host is needed.
-            Some(GlassEngine::Tint)
-        } else {
-            widget.glass_override_engine
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]

@@ -1,4 +1,3 @@
-import { CaretDown } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 import { t } from "../../../shared/i18n";
 import { ipc } from "../../../shared/ipc";
@@ -71,7 +70,10 @@ export function AgentsDrawer({
             {sortedSources.map((source) => {
               const isOpen = expandedId === source.id;
               return (
-                <li key={source.id} className={source.exists ? "" : "is-missing"}>
+                <li
+                  key={source.id}
+                  className={`${source.exists ? "" : "is-missing"}${isOpen ? " is-open" : ""}`.trim()}
+                >
                   <button
                     type="button"
                     className="cc-agent-row-btn"
@@ -79,15 +81,8 @@ export function AgentsDrawer({
                     onClick={() => setExpandedId(isOpen ? null : source.id)}
                   >
                     <span className="cc-agent-label">{source.label}</span>
-                    <span className="cc-agent-row-right">
-                      <span className="cc-agent-state">
-                        {source.exists ? t("agents.found") : t("agents.notInstalled")}
-                      </span>
-                      <CaretDown
-                        size={12}
-                        className={`cc-disclosure-caret${isOpen ? " is-open" : ""}`}
-                        aria-hidden="true"
-                      />
+                    <span className="cc-agent-state">
+                      {source.exists ? t("agents.found") : t("agents.notInstalled")}
                     </span>
                   </button>
                   {isOpen && (

@@ -284,6 +284,7 @@
 
 .cc-seg.is-full .cc-seg-btn {
   flex: 1;
+  min-width: 0;
 }
 
 .cc-seg-thumb {

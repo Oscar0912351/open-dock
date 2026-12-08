@@ -13,7 +13,7 @@ use windows::{
     },
 };
 
-use crate::config::schema::{GlassEngine, Layer, ThemeId, WidgetSize};
+use crate::config::schema::{Appearance, GlassEngine, Layer, ThemeId, WidgetInstance, WidgetSize};
 
 #[repr(C)]
 struct OsVersionInfoW {
@@ -101,6 +101,44 @@ pub enum LiveBackdropMode {
     Off,
     NativeHostBackdrop,
     CaptureD2d,
+}
+
+pub struct WidgetGlassMode {
+    pub scene: bool,
+    pub engine: GlassEngine,
+    pub backdrop: LiveBackdropMode,
+}
+
+pub fn widget_glass_mode(
+    appearance: &Appearance,
+    widget: &WidgetInstance,
+    game_overlay: bool,
+    windows_11: bool,
+    wallpaper_backdrop: LiveBackdropMode,
+) -> WidgetGlassMode {
+    // Top is a z-order preference, not proof that a game is behind the widget.
+    let scene = appearance.integrate_widgets && !game_overlay;
+    let engine = if scene {
+        GlassEngine::Tint
+    } else {
+        effective_engine_in_context(
+            appearance.glass_engine,
+            widget.glass_override_engine,
+            widget.size,
+            windows_11,
+            game_overlay,
+            wallpaper_backdrop != LiveBackdropMode::Off,
+        )
+    };
+    WidgetGlassMode {
+        scene,
+        engine,
+        backdrop: if engine == GlassEngine::Wallpaper {
+            wallpaper_backdrop
+        } else {
+            LiveBackdropMode::Off
+        },
+    }
 }
 
 pub fn resolve_live_backdrop_mode(
@@ -247,6 +285,33 @@ fn set_corner_preference(hwnd: HWND, pref: DWM_WINDOW_CORNER_PREFERENCE) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{defaults::default_widget, schema::WidgetKind};
+
+    #[test]
+    fn top_cluster_blends_outside_games_and_restores_its_glass() {
+        let mut cluster = default_widget(WidgetKind::Cluster, None);
+        cluster.layer = Layer::Top;
+        cluster.glass_override_engine = Some(GlassEngine::Wallpaper);
+        let mut appearance = Appearance {
+            glass_engine: GlassEngine::Tint,
+            ..Appearance::default()
+        };
+        let capture = LiveBackdropMode::CaptureD2d;
+        for (enabled, game, scene, engine, backdrop) in [
+            (false, false, false, GlassEngine::Wallpaper, capture),
+            (true, false, true, GlassEngine::Tint, LiveBackdropMode::Off),
+            (true, true, false, GlassEngine::Wallpaper, capture),
+            (true, false, true, GlassEngine::Tint, LiveBackdropMode::Off),
+            (false, false, false, GlassEngine::Wallpaper, capture),
+        ] {
+            appearance.integrate_widgets = enabled;
+            let mode = widget_glass_mode(&appearance, &cluster, game, true, capture);
+            assert_eq!(
+                (mode.scene, mode.engine, mode.backdrop),
+                (scene, engine, backdrop)
+            );
+        }
+    }
 
     #[test]
     fn effective_engine_preserves_wallpaper_and_handles_acrylic_fallbacks() {

@@ -1,4 +1,3 @@
-import { CaretDown, Check, Copy, Headset } from "@phosphor-icons/react";
 import { useState } from "react";
 import { t } from "../../../shared/i18n";
 import { Button } from "../../components/Button";
@@ -74,7 +73,7 @@ export function DiscordDrawer({
     >
       <div className="cc-drawer-panel">
         <div className="cc-discord-profile">
-          {discord.linked ? (
+          {discord.linked && (
             <div
               className={`cc-discord-avatar-wrap${discord.avatarSrc ? "" : " is-fallback"}`}
             >
@@ -91,10 +90,6 @@ export function DiscordDrawer({
                   {discord.avatarInitial}
                 </span>
               )}
-            </div>
-          ) : (
-            <div className="cc-conn-icon is-lg" aria-hidden="true">
-              <Headset size={18} />
             </div>
           )}
 
@@ -169,11 +164,9 @@ export function DiscordDrawer({
           onClick={() => setShowCustomApp((v) => !v)}
         >
           <span>{t("discord.advancedCustomApp")}</span>
-          <CaretDown
-            size={14}
-            className={`cc-disclosure-caret${showCustomApp ? " is-open" : ""}`}
-            aria-hidden="true"
-          />
+          <span className="cc-disclosure-state">
+            {showCustomApp ? t("settings.hide") : t("settings.show")}
+          </span>
         </button>
 
         {showCustomApp && (
@@ -190,17 +183,7 @@ export function DiscordDrawer({
                     className="cc-link-btn"
                     onClick={() => void handleCopyRedirect()}
                   >
-                    {copiedRedirect ? (
-                      <>
-                        <Check size={12} aria-hidden="true" />
-                        <span>{t("discord.rpcCopied")}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={12} aria-hidden="true" />
-                        <span>{t("discord.rpcCopy")}</span>
-                      </>
-                    )}
+                    {copiedRedirect ? t("discord.rpcCopied") : t("discord.rpcCopy")}
                   </button>
                 </div>
               </div>

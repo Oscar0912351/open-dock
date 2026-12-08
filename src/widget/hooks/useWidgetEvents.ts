@@ -235,6 +235,7 @@ export function useWidgetEvents({
               ? {
                   ...prev,
                   appearance: glassState.appearance,
+                  sceneActive: glassState.sceneActive,
                   effectiveEngine: glassState.effectiveEngine,
                   liveBackdrop: glassState.liveBackdrop,
                 }

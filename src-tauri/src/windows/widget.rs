@@ -265,27 +265,13 @@ pub fn ready(app: &AppHandle, id: &str) -> Result<WidgetBoot, AppError> {
     let game_overlay = widget_game_overlay_active(app, hwnd, instance.layer);
     zorder::set_widget_game_overlay(hwnd, game_overlay);
 
-    let live_backdrop_available = glass::resolve_live_backdrop_mode(
-        GlassEngine::Wallpaper,
-        instance.layer,
-        glass::is_windows_11(),
-        glass::is_windows_10_2004_or_newer(),
-        backdrop::system_transparency_enabled(),
-    ) != glass::LiveBackdropMode::Off;
-    let effective_engine = glass::effective_engine_in_context(
-        appearance.glass_engine,
-        appearance.widget_engine_override(&instance),
-        instance.size,
-        glass::is_windows_11(),
-        game_overlay,
-        live_backdrop_available,
-    );
-    let live_backdrop = apply_widget_glass_and_backdrop(
+    let glass = apply_widget_glass(
         app,
         &window,
         &instance,
         &appearance,
-        effective_engine,
+        game_overlay,
+        backdrop::system_transparency_enabled(),
         &monitor_infos,
     );
 
@@ -329,8 +315,9 @@ pub fn ready(app: &AppHandle, id: &str) -> Result<WidgetBoot, AppError> {
     Ok(WidgetBoot {
         instance,
         appearance,
-        effective_engine,
-        live_backdrop,
+        scene_active: glass.scene_active,
+        effective_engine: glass.effective_engine,
+        live_backdrop: glass.live_backdrop,
         monitor,
         placement,
         start_delay_ms,
@@ -435,36 +422,16 @@ pub fn apply_instance_live(app: &AppHandle, instance: &WidgetInstance) {
         sync_widget_click_through(hwnd, instance.click_through, edit_mode, &label);
     }
 
-    let live_backdrop_available = glass::resolve_live_backdrop_mode(
-        GlassEngine::Wallpaper,
-        instance.layer,
-        glass::is_windows_11(),
-        glass::is_windows_10_2004_or_newer(),
-        backdrop::system_transparency_enabled(),
-    ) != glass::LiveBackdropMode::Off;
-    let effective_engine = glass::effective_engine_in_context(
-        config.appearance.glass_engine,
-        config.appearance.widget_engine_override(instance),
-        instance.size,
-        glass::is_windows_11(),
-        game_overlay,
-        live_backdrop_available,
-    );
-    let live_backdrop = apply_widget_glass_and_backdrop(
+    let glass_payload = apply_widget_glass(
         app,
         &window,
         instance,
         &config.appearance,
-        effective_engine,
+        game_overlay,
+        backdrop::system_transparency_enabled(),
         &monitor_infos,
     );
-
-    let glass_payload = WidgetGlassState {
-        appearance: config.appearance.clone(),
-        effective_engine,
-        live_backdrop,
-    };
-    if let Err(err) = crate::events::WidgetGlass(glass_payload.clone()).emit_to(app, &label) {
+    if let Err(err) = crate::events::WidgetGlass(glass_payload).emit_to(app, &label) {
         log::warn!("Kunne ikke sende widget://glass til {label}: {err}");
     }
 
@@ -478,8 +445,6 @@ pub fn apply_instance_live(app: &AppHandle, instance: &WidgetInstance) {
 pub fn reapply_glass_all(app: &AppHandle) {
     let state = app.state::<AppState>();
     let config = state.config.get();
-    let win11 = glass::is_windows_11();
-    let win10_2004 = glass::is_windows_10_2004_or_newer();
     let transparency_enabled = backdrop::system_transparency_enabled();
     let monitor_infos: Vec<MonitorInfo> = state
         .monitors
@@ -498,58 +463,59 @@ pub fn reapply_glass_all(app: &AppHandle) {
             .ok()
             .map(|raw| widget_game_overlay_active(app, HWND(raw.0 as _), widget.layer))
             .unwrap_or(false);
-        let live_backdrop_available = glass::resolve_live_backdrop_mode(
-            GlassEngine::Wallpaper,
-            widget.layer,
-            win11,
-            win10_2004,
-            transparency_enabled,
-        ) != glass::LiveBackdropMode::Off;
-        let effective_engine = glass::effective_engine_in_context(
-            config.appearance.glass_engine,
-            config.appearance.widget_engine_override(widget),
-            widget.size,
-            win11,
-            game_overlay,
-            live_backdrop_available,
-        );
-        let live_backdrop = apply_widget_glass_and_backdrop(
+        let payload = apply_widget_glass(
             app,
             &window,
             widget,
             &config.appearance,
-            effective_engine,
+            game_overlay,
+            transparency_enabled,
             &monitor_infos,
         );
-        let payload = WidgetGlassState {
-            appearance: config.appearance.clone(),
-            effective_engine,
-            live_backdrop,
-        };
-        if let Err(error) = crate::events::WidgetGlass(payload.clone()).emit_to(app, &label) {
+        if let Err(error) = crate::events::WidgetGlass(payload).emit_to(app, &label) {
             log::warn!("Kunne ikke sende widget://glass til {label}: {error}");
         }
     }
 }
 
-fn apply_widget_glass_and_backdrop(
+fn apply_widget_glass(
     app: &AppHandle,
     window: &WebviewWindow,
     instance: &WidgetInstance,
     appearance: &Appearance,
-    effective_engine: GlassEngine,
+    game_overlay: bool,
+    transparency_enabled: bool,
+    monitors: &[MonitorInfo],
+) -> WidgetGlassState {
+    let win11 = glass::is_windows_11();
+    let wallpaper_mode = glass::resolve_live_backdrop_mode(
+        GlassEngine::Wallpaper,
+        instance.layer,
+        win11,
+        glass::is_windows_10_2004_or_newer(),
+        transparency_enabled,
+    );
+    let mode = glass::widget_glass_mode(appearance, instance, game_overlay, win11, wallpaper_mode);
+    let effective_theme = instance.theme_override.unwrap_or(appearance.theme_id);
+    glass::apply_window_glass(window, mode.engine, effective_theme);
+    let live_backdrop =
+        apply_widget_backdrop(app, window, instance, appearance, mode.backdrop, monitors);
+    WidgetGlassState {
+        appearance: appearance.clone(),
+        scene_active: mode.scene,
+        effective_engine: mode.engine,
+        live_backdrop,
+    }
+}
+
+fn apply_widget_backdrop(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    instance: &WidgetInstance,
+    appearance: &Appearance,
+    mode: glass::LiveBackdropMode,
     monitors: &[MonitorInfo],
 ) -> bool {
-    let effective_theme = instance.theme_override.unwrap_or(appearance.theme_id);
-    glass::apply_window_glass(window, effective_engine, effective_theme);
-
-    let mode = glass::resolve_live_backdrop_mode(
-        effective_engine,
-        instance.layer,
-        glass::is_windows_11(),
-        glass::is_windows_10_2004_or_newer(),
-        backdrop::system_transparency_enabled(),
-    );
     let Ok(raw_hwnd) = window.hwnd() else {
         return false;
     };
@@ -559,7 +525,7 @@ fn apply_widget_glass_and_backdrop(
         .unwrap_or(1.0);
     let base_width = effective_base_size(app, instance).0;
     let spec = BackdropSpec {
-        theme: effective_theme,
+        theme: instance.theme_override.unwrap_or(appearance.theme_id),
         glass_strength: instance.glass_override.unwrap_or(appearance.glass_strength),
         radius: appearance.radius,
         size: instance.size,

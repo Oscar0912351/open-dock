@@ -1,19 +1,25 @@
-import type { MonitorInfo, ThemeId, WidgetPlacement } from "../shared/bindings";
+import type { Layer, MonitorInfo, ThemeId, WidgetPlacement } from "../shared/bindings";
 
 /** The wallpaper is visible through the window itself. Give ink a backing
  * only where texture or a mid-tone would make small labels hard to read. */
 export function scenePresentation(
   preferred: ThemeId,
-  sample: Pick<WidgetPlacement, "luma" | "detail"> | null,
-  moving: boolean,
+  monitor: MonitorInfo | null,
+  placement: WidgetPlacement | null,
+  layer: Layer,
 ): { theme: ThemeId; veil: number } {
   // A video poster is not a measurement of the frame currently on screen.
-  if (!sample || moving) return { theme: preferred, veil: 0.88 };
-  const { luma, detail } = sample;
+  if (!monitor?.platePath || monitor.movingWallpaper || placement?.monitor !== monitor.name) {
+    return { theme: preferred, veil: 0.88 };
+  }
+  const { luma, detail } = placement;
   const darkInk = luma > 0.24;
   const theme = darkInk ? "laerk" : preferred === "laerk" ? "aurora" : preferred;
   const midTone = darkInk ? (0.55 - luma) / 0.31 : (luma - 0.04) / 0.20;
-  const veil = Math.max(0.025, Math.min(0.88, Math.max(0, midTone) * 0.44 + detail * 2.4));
+  // A topmost widget may be over an app of the opposite brightness. Its
+  // feathered backing protects the content without capturing other windows.
+  const veil = Math.max(layer === "top" ? 0.64 : 0.025,
+    Math.min(0.88, Math.max(0, midTone) * 0.44 + detail * 2.4));
   return { theme, veil };
 }
 

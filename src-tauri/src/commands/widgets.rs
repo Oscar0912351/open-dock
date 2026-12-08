@@ -254,7 +254,7 @@ pub async fn widget_duplicate(app: AppHandle, id: Uuid) -> Result<WidgetInstance
         dup.placement.x += 24.0;
         dup.placement.y += 24.0;
 
-        if cfg.appearance.integrate_widgets && dup.layer == Layer::Desktop {
+        if cfg.appearance.integrate_widgets {
             let (bw, bh) = dup.base_size();
             dup.placement = monitors::first_free_slot(
                 &monitor_infos,

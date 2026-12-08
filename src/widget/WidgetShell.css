@@ -226,6 +226,18 @@
   --ink-3: var(--ink-2);
   --text-shadow: none;
 }
+.widget-root.scene-on-top {
+  --ink-2: var(--ink-1);
+}
+.scene-on-top .glass-surface {
+  /* Keep full contrast under the content; fade only inside the outer padding. */
+  --fade-x: calc(var(--px) * var(--u));
+  --fade-y: calc(var(--py) * var(--u));
+  mask-image:
+    linear-gradient(to right, transparent, black var(--fade-x), black calc(100% - var(--fade-x)), transparent),
+    linear-gradient(to bottom, transparent, black var(--fade-y), black calc(100% - var(--fade-y)), transparent);
+  mask-composite: intersect;
+}
 .is-scene.is-editing .glass-surface,
 .is-scene .widget:focus-within .glass-surface {
   opacity: max(.72, var(--scene-veil));

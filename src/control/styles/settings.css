@@ -2,8 +2,9 @@
 .cc-update-banner {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px 16px;
   border-radius: var(--c-r-m);
   border: 1px solid var(--c-line-2);
   background: var(--c-surface-1);
@@ -18,28 +19,6 @@
 .cc-update-banner.is-error {
   border-color: var(--c-danger-line);
   background: var(--c-danger-bg);
-}
-
-.cc-update-banner-icon {
-  width: 30px;
-  height: 30px;
-  border-radius: var(--c-r-s);
-  background: var(--c-surface-2);
-  border: 1px solid var(--c-line);
-  color: var(--c-ink-1);
-  display: grid;
-  place-items: center;
-  flex: none;
-}
-
-.cc-update-banner.is-ready .cc-update-banner-icon {
-  color: var(--c-ok);
-  border-color: var(--c-ok-line);
-}
-
-.cc-update-banner.is-error .cc-update-banner-icon {
-  color: var(--c-danger);
-  border-color: var(--c-danger-line);
 }
 
 .cc-update-banner-copy {
@@ -67,44 +46,19 @@
   flex: none;
 }
 
-/* Connections list rows */
+/* Connections list rows — same clean typographic rhythm as Generelt */
 .cc-conn-row {
-  min-height: 62px;
+  min-height: 58px;
   padding: 12px 16px;
   display: flex;
   align-items: center;
-  gap: 13px;
+  justify-content: space-between;
+  gap: 16px;
   border-top: 1px solid var(--c-line);
 }
 
 .cc-conn-row:first-child {
   border-top: 0;
-}
-
-.cc-conn-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: var(--c-r-s);
-  border: 1px solid var(--c-line);
-  background: var(--c-surface-2);
-  color: var(--c-ink-2);
-  display: grid;
-  place-items: center;
-  flex: none;
-  overflow: hidden;
-}
-
-.cc-conn-icon.is-lg {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-}
-
-.cc-conn-avatar {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
 }
 
 .cc-conn-copy {
@@ -128,7 +82,7 @@
   gap: 6px;
   font-size: 12px;
   color: var(--c-ink-3);
-  line-height: 1.35;
+  line-height: 1.38;
   min-width: 0;
 }
 
@@ -344,8 +298,8 @@
 }
 
 .cc-discord-avatar-wrap {
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   flex: none;
   overflow: hidden;
@@ -366,7 +320,7 @@
 }
 
 .cc-discord-avatar-fallback {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--c-ink-1);
   user-select: none;
@@ -436,14 +390,11 @@
   color: var(--c-ink-1);
 }
 
-.cc-disclosure-caret {
-  flex: none;
+.cc-disclosure-state {
+  font-size: 11.5px;
+  font-weight: 500;
   color: var(--c-ink-3);
-  transition: transform var(--d-fast) var(--e-soft);
-}
-
-.cc-disclosure-caret.is-open {
-  transform: rotate(180deg);
+  flex: none;
 }
 
 .cc-disclosure-body {
@@ -479,12 +430,6 @@
   font-size: 11.5px;
   color: var(--c-ink-1);
   user-select: all;
-}
-
-.cc-discord-redirect .cc-link-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
 }
 
 .cc-discord-fields {
@@ -560,13 +505,6 @@
   color: var(--c-ink-2);
 }
 
-.cc-agent-row-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-}
-
 .cc-agent-state {
   color: var(--c-ok);
   font-size: 11.5px;
@@ -603,12 +541,6 @@
   line-height: 1.45;
   word-break: break-all;
   user-select: text;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cc-disclosure-caret {
-    transition: none;
-  }
 }
 
 /* Weather location drawer results */

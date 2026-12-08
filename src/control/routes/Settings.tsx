@@ -1,16 +1,3 @@
-import {
-  CaretRight,
-  Check,
-  Copy,
-  Cpu,
-  Desktop,
-  FolderOpen,
-  Headset,
-  Moon,
-  PushPin,
-  Robot,
-  Sun,
-} from "@phosphor-icons/react";
 import { useState } from "react";
 import type { ControlTheme, Language, Layer } from "../../shared/bindings";
 import { formatBytes } from "../../shared/format";
@@ -135,16 +122,8 @@ export function Settings() {
               value={general.controlTheme}
               ariaLabel={t("settings.uiTheme")}
               options={[
-                {
-                  value: "dark",
-                  label: t("settings.uiThemeDark"),
-                  icon: <Moon size={13} aria-hidden="true" />,
-                },
-                {
-                  value: "light",
-                  label: t("settings.uiThemeLight"),
-                  icon: <Sun size={13} aria-hidden="true" />,
-                },
+                { value: "dark", label: t("settings.uiThemeDark") },
+                { value: "light", label: t("settings.uiThemeLight") },
               ]}
               onChange={(controlTheme) => runIpc(ipc.generalPatch({ controlTheme }), "general_patch")}
             />
@@ -183,16 +162,8 @@ export function Settings() {
                 ariaLabel={t("settings.widgetLayer")}
                 fullWidth
                 options={[
-                  {
-                    value: "desktop",
-                    label: t("layer.desktop"),
-                    icon: <Desktop size={13} aria-hidden="true" />,
-                  },
-                  {
-                    value: "top",
-                    label: t("layer.top"),
-                    icon: <PushPin size={13} aria-hidden="true" />,
-                  },
+                  { value: "desktop", label: t("layer.desktop") },
+                  { value: "top", label: t("layer.top") },
                 ]}
                 onChange={(layer) => {
                   for (const w of widgets) {
@@ -212,19 +183,6 @@ export function Settings() {
         <span className="cc-section-label">{t("discord.rpcSection")}</span>
         <Card compact>
           <ConnectionRow
-            icon={
-              discord.linked && discord.avatarSrc ? (
-                <img
-                  className="cc-conn-avatar"
-                  src={discord.avatarSrc}
-                  alt={discord.displayName}
-                  draggable={false}
-                  onError={discord.markAvatarFailed}
-                />
-              ) : (
-                <Headset size={17} />
-              )
-            }
             title={t("discord.rpcTitle")}
             meta={discordMeta}
             tone={discord.linked || discord.hasError ? discord.tone : undefined}
@@ -232,11 +190,13 @@ export function Settings() {
           >
             {discord.linked || discord.hasError ? (
               <Button variant="ghost" onClick={() => setOpenDrawer("discord")}>
-                <span>{t("settings.manage")}</span>
-                <CaretRight size={13} aria-hidden="true" />
+                {t("settings.manage")}
               </Button>
             ) : (
               <>
+                <Button variant="ghost" onClick={() => setOpenDrawer("discord")}>
+                  {t("settings.setUp")}
+                </Button>
                 <Button
                   variant="secondary"
                   disabled={discord.busy !== null || discord.status === null}
@@ -250,38 +210,24 @@ export function Settings() {
                     ? t("discord.rpcConnectingShort")
                     : t("discord.rpcConnectShort")}
                 </Button>
-                <button
-                  type="button"
-                  className="cc-iconbtn"
-                  aria-label={t("settings.manageItem", { name: t("discord.rpcTitle") })}
-                  title={t("settings.manage")}
-                  onClick={() => setOpenDrawer("discord")}
-                >
-                  <CaretRight size={14} aria-hidden="true" />
-                </button>
               </>
             )}
           </ConnectionRow>
 
           <ConnectionRow
-            icon={<Cpu size={17} />}
             title={t("settings.cpuSensor")}
             meta={sensor.summary}
             tone={sensor.tone}
             showDot={sensor.isActive || sensor.tone === "warn"}
           >
             <Button variant="ghost" onClick={() => setOpenDrawer("sensor")}>
-              <span>
-                {sensor.isInstalled || sensor.isUnsupported
-                  ? t("settings.manage")
-                  : t("settings.setUp")}
-              </span>
-              <CaretRight size={13} aria-hidden="true" />
+              {sensor.isInstalled || sensor.isUnsupported
+                ? t("settings.manage")
+                : t("settings.setUp")}
             </Button>
           </ConnectionRow>
 
           <ConnectionRow
-            icon={<Robot size={17} />}
             title={t("agents.drawerTitle")}
             meta={agentsMeta}
             tone={agentSources.error ? "warn" : undefined}
@@ -295,8 +241,7 @@ export function Settings() {
               }
             />
             <Button variant="ghost" onClick={() => setOpenDrawer("agents")}>
-              <span>{t("agents.sourcesBtn")}</span>
-              <CaretRight size={13} aria-hidden="true" />
+              {t("agents.sourcesBtn")}
             </Button>
           </ConnectionRow>
         </Card>
@@ -313,25 +258,14 @@ export function Settings() {
                 disabled={reportState === "copying"}
                 onClick={() => void handleCopyReport()}
               >
-                {reportState === "copied" ? (
-                  <>
-                    <Check size={13} aria-hidden="true" />
-                    <span>{t("settings.reportCopied")}</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy size={13} aria-hidden="true" />
-                    <span>
-                      {reportState === "copying"
-                        ? t("settings.reportCopying")
-                        : t("settings.copyReport")}
-                    </span>
-                  </>
-                )}
+                {reportState === "copied"
+                  ? t("settings.reportCopied")
+                  : reportState === "copying"
+                    ? t("settings.reportCopying")
+                    : t("settings.copyReport")}
               </Button>
               <Button variant="ghost" onClick={() => setOpenDrawer("logs")}>
-                <span>{t("settings.viewLog")}</span>
-                <CaretRight size={13} aria-hidden="true" />
+                {t("settings.viewLog")}
               </Button>
             </div>
           </SettingRow>
@@ -349,7 +283,7 @@ export function Settings() {
         <Card compact>
           <div className="cc-about-hero">
             <div className="cc-about-brand">
-              <DockLogo size={34} />
+              <DockLogo size={32} />
               <div className="cc-about-meta">
                 <h3>
                   <span>{t("app.name")}</span>
@@ -412,8 +346,7 @@ export function Settings() {
                 size="sm"
                 onClick={() => fireIpc(ipc.appOpenFolder("data"), "app_open_folder (data)")}
               >
-                <FolderOpen size={13} aria-hidden="true" />
-                <span>{t("settings.openDataFolder")}</span>
+                {t("settings.openDataFolder")}
               </Button>
               <Button
                 variant="ghost"
@@ -460,7 +393,7 @@ export function Settings() {
         wide
         onClose={() => setOpenDrawer(null)}
       >
-        {openDrawer === "logs" && <LogViewer />}
+        {openDrawer === "logs" && <LogViewer inDrawer />}
       </Drawer>
 
       <ConfirmDialog

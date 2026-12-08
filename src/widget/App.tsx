@@ -93,10 +93,8 @@ export function WidgetApp({ id }: WidgetAppProps) {
   const glassStrength = instance?.glassOverride ?? appearance?.glassStrength ?? 1.0;
 
   const resolvedPlacement = placementState ?? boot?.placement ?? null;
-  const scene = appearance?.integrateWidgets && instance?.layer === "desktop"
-    ? scenePresentation(preferredTheme,
-        monitor?.platePath && resolvedPlacement?.monitor === monitor.name ? resolvedPlacement : null,
-        monitor?.movingWallpaper ?? false)
+  const scene = boot?.sceneActive && instance
+    ? scenePresentation(preferredTheme, monitor, resolvedPlacement, instance.layer)
     : null;
   const theme = scene?.theme ?? preferredTheme;
   const integrate = scene !== null;
@@ -198,6 +196,7 @@ export function WidgetApp({ id }: WidgetAppProps) {
         }}
         glass={glassInfo}
         sceneVeil={scene?.veil}
+        sceneOnTop={integrate && instance?.layer === "top"}
         skyPath={skyPath}
         clusterFrame={activeClusterFrame}
         onContextMenu={(event) => {

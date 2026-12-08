@@ -22,7 +22,7 @@ use tauri::{Manager, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_log::{Target, TargetKind};
 
-pub(crate) fn shutdown_app(app: &tauri::AppHandle) {
+fn shutdown_app(app: &tauri::AppHandle) {
     static SHUTDOWN_DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if SHUTDOWN_DONE.swap(true, std::sync::atomic::Ordering::AcqRel) {
         return;
@@ -196,7 +196,9 @@ pub fn run() {
                     .try_state::<AppState>()
                     .map(|s| s.quitting.load(std::sync::atomic::Ordering::Acquire))
                     .unwrap_or(true);
-                if !quitting {
+                if quitting {
+                    shutdown_app(app_handle);
+                } else {
                     api.prevent_exit();
                 }
             }

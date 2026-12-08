@@ -54,6 +54,7 @@ pub struct EditDragging {
 #[serde(rename_all = "camelCase")]
 pub struct WidgetGlassState {
     pub appearance: Appearance,
+    pub scene_active: bool,
     pub effective_engine: GlassEngine,
     pub live_backdrop: bool,
 }
@@ -93,6 +94,7 @@ pub struct AppStatus {
 pub struct WidgetBoot {
     pub instance: WidgetInstance,
     pub appearance: Appearance,
+    pub scene_active: bool,
     pub effective_engine: GlassEngine,
     pub live_backdrop: bool,
     pub monitor: Option<MonitorInfo>,

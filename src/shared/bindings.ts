@@ -1327,6 +1327,7 @@ export type WidgetBoot = WidgetBoot_Serialize;
 export type WidgetBoot_Deserialize = {
 	instance: WidgetInstance_Deserialize,
 	appearance: Appearance_Deserialize,
+	sceneActive: boolean,
 	effectiveEngine: GlassEngine,
 	liveBackdrop: boolean,
 	monitor?: MonitorInfo | null,
@@ -1341,6 +1342,7 @@ export type WidgetBoot_Deserialize = {
 export type WidgetBoot_Serialize = {
 	instance: WidgetInstance_Serialize,
 	appearance: Appearance_Serialize,
+	sceneActive: boolean,
 	effectiveEngine: GlassEngine,
 	liveBackdrop: boolean,
 	monitor: MonitorInfo | null,
@@ -1395,12 +1397,14 @@ export type WidgetGlassState = WidgetGlassState_Serialize;
 
 export type WidgetGlassState_Deserialize = {
 	appearance: Appearance_Deserialize,
+	sceneActive: boolean,
 	effectiveEngine: GlassEngine,
 	liveBackdrop: boolean,
 };
 
 export type WidgetGlassState_Serialize = {
 	appearance: Appearance_Serialize,
+	sceneActive: boolean,
 	effectiveEngine: GlassEngine,
 	liveBackdrop: boolean,
 };

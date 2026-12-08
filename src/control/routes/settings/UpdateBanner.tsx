@@ -1,4 +1,3 @@
-import { ArrowClockwise, DownloadSimple, Warning } from "@phosphor-icons/react";
 import { t } from "../../../shared/i18n";
 import { Button } from "../../components/Button";
 import type { useUpdateStatus } from "./hooks";
@@ -18,15 +17,6 @@ export function UpdateBanner({
       className={`cc-update-banner${isFailed ? " is-error" : isReady ? " is-ready" : ""}`}
       role={isFailed ? "alert" : "status"}
     >
-      <div className="cc-update-banner-icon" aria-hidden="true">
-        {isFailed ? (
-          <Warning size={16} />
-        ) : isReady ? (
-          <ArrowClockwise size={16} />
-        ) : (
-          <DownloadSimple size={16} />
-        )}
-      </div>
       <div className="cc-update-banner-copy">
         <span className="cc-update-banner-title">{update.statusLabel}</span>
         <span className="cc-update-banner-body">{update.bannerMessage}</span>

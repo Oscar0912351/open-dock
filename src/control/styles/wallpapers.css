@@ -281,7 +281,7 @@
   align-self: flex-start;
 }
 
-/* Header actions & engine settings popover */
+/* Header actions & settings drawer */
 .cc-wp-header-actions {
   display: flex;
   align-items: center;
@@ -289,112 +289,44 @@
   flex: none;
 }
 
-.cc-wp-gear-wrap {
-  position: relative;
-}
-
-.cc-wp-gear-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--c-r-s);
-  border: 1px solid var(--c-line);
-  background: var(--c-surface-1);
-  color: var(--c-ink-2);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  padding: 0;
-  transition:
-    background var(--d-fast) var(--e-soft),
-    border-color var(--d-fast) var(--e-soft),
-    color var(--d-fast) var(--e-soft);
-}
-
-.cc-wp-gear-btn svg {
-  transition: transform 220ms var(--e-out);
-}
-
-.cc-wp-gear-btn:hover {
-  background: var(--c-surface-2);
-  border-color: var(--c-line-2);
-  color: var(--c-ink-1);
-}
-
-.cc-wp-gear-btn.is-open {
-  background: var(--c-surface-2);
-  border-color: var(--c-accent);
-  color: var(--c-ink-1);
-}
-
-.cc-wp-gear-btn.is-open svg {
-  transform: rotate(45deg);
-}
-
-@keyframes cc-wp-popover-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.cc-wp-popover {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 60;
-  width: 420px;
-  max-width: calc(100vw - 48px);
-  max-height: min(540px, calc(100vh - 132px));
-  border-radius: var(--c-r-l);
-  background: var(--c-popover);
-  border: 1px solid var(--c-line-2);
-  box-shadow: var(--c-popover-shadow);
-  backdrop-filter: blur(24px);
+.cc-wp-drawer-section {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  transform-origin: top right;
-  animation: cc-wp-popover-in 160ms var(--e-out) both;
+  gap: 8px;
 }
 
-.cc-wp-popover-head {
-  padding: 12px 10px 12px 16px;
-  border-bottom: 1px solid var(--c-line);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+.cc-wp-drawer-card .cc-setting-row {
+  min-height: 46px;
+  padding: 10px 14px;
+  gap: 12px;
+}
+
+.cc-wp-drawer-card .cc-setting-row.is-stacked {
+  padding: 11px 14px 12px;
+  gap: 9px;
+}
+
+.cc-wp-drawer-card .cc-setting-row:not(.is-stacked) > div:last-child {
   flex: none;
 }
 
-.cc-wp-popover-title-wrap {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.cc-wp-popover-title-wrap h3 {
-  margin: 0;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--c-ink-1);
-}
-
-.cc-wp-popover-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  color: var(--c-ink-3);
+.cc-wp-drawer-card .cc-seg-btn {
+  padding: 0 9px;
   font-variant-numeric: tabular-nums;
 }
 
-.cc-wp-status-dot {
+.cc-wp-engine-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-ink-2);
+}
+
+.cc-wp-engine-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -402,64 +334,24 @@
   flex: none;
 }
 
-.cc-wp-status-dot.is-live {
-  background: var(--c-ink-1);
+.cc-wp-engine-status.is-ok .cc-wp-engine-dot {
+  background: var(--c-ok);
 }
 
-.cc-wp-status-dot.is-paused {
+.cc-wp-engine-status.is-warn {
+  color: var(--c-warn);
+}
+
+.cc-wp-engine-status.is-warn .cc-wp-engine-dot {
   background: var(--c-warn);
 }
 
-.cc-wp-status-dot.is-error {
+.cc-wp-engine-status.is-error {
+  color: var(--c-danger);
+}
+
+.cc-wp-engine-status.is-error .cc-wp-engine-dot {
   background: var(--c-danger);
-}
-
-.cc-wp-popover-body {
-  overflow-y: auto;
-  padding: 12px 16px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.cc-wp-popover-body::-webkit-scrollbar {
-  width: 6px;
-}
-
-.cc-wp-popover-body::-webkit-scrollbar-thumb {
-  background: var(--c-line-2);
-  border-radius: 3px;
-}
-
-.cc-wp-popover-group {
-  display: flex;
-  flex-direction: column;
-}
-
-.cc-wp-popover-group-label {
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--c-ink-3);
-  margin-bottom: 4px;
-}
-
-.cc-wp-popover-group .cc-setting-row {
-  padding: 10px 0;
-}
-
-.cc-wp-popover-group .cc-setting-row:first-of-type {
-  padding-top: 6px;
-}
-
-.cc-wp-popover-group .cc-setting-row:last-of-type {
-  padding-bottom: 0;
-}
-
-.cc-wp-popover-group .cc-setting-row.is-stacked > div:last-child,
-.cc-wp-popover-group .cc-seg {
-  width: 100%;
 }
 
 /* Live animated badge on wallpaper cards */

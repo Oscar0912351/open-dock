@@ -79,7 +79,8 @@ pub fn quit_app(app: &AppHandle) {
             .quitting
             .store(true, std::sync::atomic::Ordering::Release);
     }
-    crate::shutdown_app(app);
+    // The updater can call this from a worker. Only the event-loop thread may
+    // release the WinEvent hook and destroy the desktop watcher window.
     app.exit(0);
 }
 

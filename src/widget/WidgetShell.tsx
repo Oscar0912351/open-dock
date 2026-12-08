@@ -76,6 +76,7 @@ interface WidgetShellProps {
   accent?: string | null;
   autoContrast?: boolean;
   sceneVeil?: number;
+  sceneOnTop?: boolean;
   skyPath?: string | null;
   startDelayMs?: number;
   kind: string;
@@ -114,6 +115,7 @@ export function WidgetShell({
   accent = null,
   autoContrast = true,
   sceneVeil,
+  sceneOnTop,
   skyPath,
   startDelayMs = 0,
   kind,
@@ -203,6 +205,7 @@ export function WidgetShell({
     `radius-${radius}`,
     `engine-${engine}`,
     sceneVeil != null ? "is-scene" : "",
+    sceneOnTop ? "scene-on-top" : "",
     liveBackdrop && !preview ? "is-live-backdrop" : "",
     liveMeasured ? "is-live-measured" : "",
     `motion-${motion}`,
