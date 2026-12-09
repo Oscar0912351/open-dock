@@ -1,6 +1,16 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1796845714,
+    "changes": [
+      {
+        "kind": "fixed",
+        "text": "Live glass now keeps showing the windows behind widgets when widgets are included in screenshots and recordings on supported Windows 11 versions."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1796839234,
     "changes": [
       {
