@@ -43,14 +43,14 @@ use windows_numerics::Vector2;
 
 use crate::config::schema::{Layer, RadiusPreset, ThemeId, VerticalAnchor, WidgetSize};
 
+use super::capture_protection;
 use super::glass::{self, LiveBackdropMode};
 
 use capture::{CaptureTargetSpec, SendSwapChain};
 use effects::{build_effect_brush, build_surface_brush};
 use squircle::{build_clip, spec_clip_key};
 use window::{
-    align_backdrop_to_widget, create_backdrop_hwnd, ensure_class_registered,
-    set_exclude_from_capture, widget_is_topmost,
+    align_backdrop_to_widget, create_backdrop_hwnd, ensure_class_registered, widget_is_topmost,
 };
 
 pub use capture::{
@@ -149,6 +149,15 @@ struct BackdropRuntime {
     entries: HashMap<isize, BackdropEntry>,
 }
 
+fn clear_live_glass_capture(hwnd: HWND) {
+    if let Err(error) = capture_protection::set_live_glass_required(hwnd, false) {
+        log::warn!(
+            "Kunne ikke fjerne live-glas capturebeskyttelse på {}: {error}",
+            hwnd.0 as isize
+        );
+    }
+}
+
 thread_local! {
     static RUNTIME: RefCell<Option<BackdropRuntime>> = const { RefCell::new(None) };
     static SYNCING: Cell<bool> = const { Cell::new(false) };
@@ -184,7 +193,7 @@ fn remove_entry_locked(rt: &mut BackdropRuntime, key: isize, widget_hwnd: HWND) 
     capture::unregister(key);
     unsafe {
         if IsWindow(Some(widget_hwnd)).as_bool() {
-            let _ = set_exclude_from_capture(widget_hwnd, false);
+            clear_live_glass_capture(widget_hwnd);
         }
     }
     if let Some(old) = rt.entries.remove(&key) {
@@ -221,7 +230,7 @@ fn create_entry_for_mode(
         LiveBackdropMode::NativeHostBackdrop => {
             unsafe {
                 if IsWindow(Some(widget_hwnd)).as_bool() {
-                    let _ = set_exclude_from_capture(widget_hwnd, false);
+                    clear_live_glass_capture(widget_hwnd);
                 }
             }
             let backdrop_hwnd = match create_backdrop_hwnd(rect, topmost, true) {
@@ -312,12 +321,12 @@ fn create_entry_for_mode(
                     return None;
                 }
             };
-            if let Err(err) = set_exclude_from_capture(widget_hwnd, true)
-                .and_then(|_| set_exclude_from_capture(backdrop_hwnd, true))
+            if let Err(err) = capture_protection::set_live_glass_required(widget_hwnd, true)
+                .and_then(|_| capture_protection::set_live_glass_required(backdrop_hwnd, true))
             {
                 log::warn!("SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE) fejlede: {err}");
                 unsafe {
-                    let _ = set_exclude_from_capture(widget_hwnd, false);
+                    clear_live_glass_capture(widget_hwnd);
                     let _ = DestroyWindow(backdrop_hwnd);
                 }
                 return None;
@@ -334,7 +343,7 @@ fn create_entry_for_mode(
                 Ok(None) => {
                     log::warn!("Capture register_sync returnerede ingen swapchain for ny widget");
                     unsafe {
-                        let _ = set_exclude_from_capture(widget_hwnd, false);
+                        clear_live_glass_capture(widget_hwnd);
                         let _ = DestroyWindow(backdrop_hwnd);
                     }
                     return None;
@@ -342,7 +351,7 @@ fn create_entry_for_mode(
                 Err(reason) => {
                     log::warn!("Capture live glass kunne ikke startes: {reason}");
                     unsafe {
-                        let _ = set_exclude_from_capture(widget_hwnd, false);
+                        clear_live_glass_capture(widget_hwnd);
                         let _ = DestroyWindow(backdrop_hwnd);
                     }
                     return None;
@@ -361,7 +370,7 @@ fn create_entry_for_mode(
                         log::warn!("CreateDesktopWindowTarget (capture) fejlede: {err}");
                         capture::unregister(key);
                         unsafe {
-                            let _ = set_exclude_from_capture(widget_hwnd, false);
+                            clear_live_glass_capture(widget_hwnd);
                             let _ = DestroyWindow(backdrop_hwnd);
                         }
                         return None;
@@ -375,7 +384,7 @@ fn create_entry_for_mode(
                     drop(target);
                     capture::unregister(key);
                     unsafe {
-                        let _ = set_exclude_from_capture(widget_hwnd, false);
+                        clear_live_glass_capture(widget_hwnd);
                         let _ = DestroyWindow(backdrop_hwnd);
                     }
                     return None;
@@ -404,7 +413,7 @@ fn create_entry_for_mode(
                 drop(target);
                 capture::unregister(key);
                 unsafe {
-                    let _ = set_exclude_from_capture(widget_hwnd, false);
+                    clear_live_glass_capture(widget_hwnd);
                     let _ = DestroyWindow(backdrop_hwnd);
                 }
                 return None;
@@ -505,6 +514,7 @@ pub fn apply(widget_hwnd: HWND, requested_mode: LiveBackdropMode, spec: Backdrop
             .or_else(|| {
                 if requested_mode == LiveBackdropMode::NativeHostBackdrop
                     && glass::is_windows_10_2004_or_newer()
+                    && capture_protection::capture_d2d_allowed()
                 {
                     log::warn!("Native HostBackdrop fejlede; falder tilbage til CaptureD2d");
                     create_entry_for_mode(
@@ -1018,7 +1028,7 @@ pub fn detach(widget_hwnd: HWND) {
     capture::unregister(key);
     unsafe {
         if IsWindow(Some(widget_hwnd)).as_bool() {
-            let _ = set_exclude_from_capture(widget_hwnd, false);
+            clear_live_glass_capture(widget_hwnd);
         }
     }
     if !super::is_ui_thread() {
@@ -1051,7 +1061,7 @@ pub fn shutdown_all() {
                     let w_hwnd = HWND(w_raw as _);
                     unsafe {
                         if IsWindow(Some(w_hwnd)).as_bool() {
-                            let _ = set_exclude_from_capture(w_hwnd, false);
+                            clear_live_glass_capture(w_hwnd);
                         }
                     }
                     drop(entry.visual);
@@ -1070,7 +1080,7 @@ pub fn shutdown_all() {
             let w_hwnd = HWND(w_raw as _);
             unsafe {
                 if IsWindow(Some(w_hwnd)).as_bool() {
-                    let _ = set_exclude_from_capture(w_hwnd, false);
+                    clear_live_glass_capture(w_hwnd);
                 }
             }
         }

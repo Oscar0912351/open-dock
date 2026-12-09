@@ -132,6 +132,10 @@ pub struct General {
     pub control_theme: ControlTheme,
     pub autostart: bool,
     pub system_interval_ms: u32,
+    /// Om widgets må medtages i skærmbilleder og skærmoptagelser. Felt-niveau-default,
+    /// så eksisterende config.json uden nøglen fortsat skjuler dem.
+    #[serde(default)]
+    pub include_in_capture: bool,
     /// Læser agents-provideren de lokale agent-datakilder? Felt-niveau-default, så
     /// eksisterende config.json uden nøglen fortsat kan indlæses.
     #[serde(default = "default_agents_enabled")]
@@ -149,6 +153,7 @@ impl Default for General {
             control_theme: ControlTheme::Dark,
             autostart: true,
             system_interval_ms: 1000,
+            include_in_capture: false,
             agents_enabled: true,
         }
     }
@@ -161,6 +166,7 @@ pub struct GeneralPatch {
     pub control_theme: Option<ControlTheme>,
     pub autostart: Option<bool>,
     pub system_interval_ms: Option<u32>,
+    pub include_in_capture: Option<bool>,
     pub agents_enabled: Option<bool>,
 }
 
@@ -177,6 +183,9 @@ impl General {
         }
         if let Some(interval_ms) = patch.system_interval_ms {
             self.system_interval_ms = normalize_system_interval(interval_ms);
+        }
+        if let Some(include_in_capture) = patch.include_in_capture {
+            self.include_in_capture = include_in_capture;
         }
         if let Some(agents_enabled) = patch.agents_enabled {
             self.agents_enabled = agents_enabled;

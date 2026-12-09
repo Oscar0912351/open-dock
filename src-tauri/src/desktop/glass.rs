@@ -88,7 +88,7 @@ pub fn effective_engine_in_context(
     // farve ved fokus-skift. Wallpaper beholdes når et live backdrop findes — både
     // native host backdrop og CaptureD2d (desktop duplication viser den komponerede
     // skærm, altså også spillet bag widgetten). Kun helt uden live backdrop
-    // (før Win10 2004) falder vi tilbage til tint.
+    // (før Win10 2004, eller når brugeren medtager widgets i captures) falder vi tilbage til tint.
     match normal {
         GlassEngine::Acrylic => GlassEngine::Acrylic,
         GlassEngine::Wallpaper if live_backdrop_available => GlassEngine::Wallpaper,
@@ -147,13 +147,14 @@ pub fn resolve_live_backdrop_mode(
     windows_11: bool,
     windows_10_2004: bool,
     transparency_enabled: bool,
+    capture_d2d_allowed: bool,
 ) -> LiveBackdropMode {
     if engine != GlassEngine::Wallpaper {
         return LiveBackdropMode::Off;
     }
     if windows_11 && transparency_enabled {
         LiveBackdropMode::NativeHostBackdrop
-    } else if windows_10_2004 {
+    } else if windows_10_2004 && capture_d2d_allowed {
         LiveBackdropMode::CaptureD2d
     } else {
         LiveBackdropMode::Off
@@ -425,48 +426,127 @@ mod tests {
     #[test]
     fn live_backdrop_mode_selects_native_capture_or_off() {
         assert_eq!(
-            resolve_live_backdrop_mode(GlassEngine::Wallpaper, Layer::Top, true, true, true),
+            resolve_live_backdrop_mode(GlassEngine::Wallpaper, Layer::Top, true, true, true, true),
             LiveBackdropMode::NativeHostBackdrop
         );
         assert_eq!(
-            resolve_live_backdrop_mode(GlassEngine::Wallpaper, Layer::Top, true, true, false),
+            resolve_live_backdrop_mode(GlassEngine::Wallpaper, Layer::Top, true, true, false, true),
             LiveBackdropMode::CaptureD2d
         );
         assert_eq!(
-            resolve_live_backdrop_mode(GlassEngine::Wallpaper, Layer::Top, false, true, true),
+            resolve_live_backdrop_mode(GlassEngine::Wallpaper, Layer::Top, false, true, true, true),
             LiveBackdropMode::CaptureD2d
         );
         assert_eq!(
-            resolve_live_backdrop_mode(GlassEngine::Wallpaper, Layer::Top, false, true, false),
+            resolve_live_backdrop_mode(
+                GlassEngine::Wallpaper,
+                Layer::Top,
+                false,
+                true,
+                false,
+                true
+            ),
             LiveBackdropMode::CaptureD2d
         );
         assert_eq!(
-            resolve_live_backdrop_mode(GlassEngine::Wallpaper, Layer::Top, false, false, true),
+            resolve_live_backdrop_mode(
+                GlassEngine::Wallpaper,
+                Layer::Top,
+                false,
+                false,
+                true,
+                true
+            ),
             LiveBackdropMode::Off
         );
         assert_eq!(
-            resolve_live_backdrop_mode(GlassEngine::Wallpaper, Layer::Desktop, true, true, true),
+            resolve_live_backdrop_mode(
+                GlassEngine::Wallpaper,
+                Layer::Desktop,
+                true,
+                true,
+                true,
+                true
+            ),
             LiveBackdropMode::NativeHostBackdrop
         );
         assert_eq!(
-            resolve_live_backdrop_mode(GlassEngine::Wallpaper, Layer::Desktop, true, true, false),
+            resolve_live_backdrop_mode(
+                GlassEngine::Wallpaper,
+                Layer::Desktop,
+                true,
+                true,
+                false,
+                true
+            ),
             LiveBackdropMode::CaptureD2d
         );
         assert_eq!(
-            resolve_live_backdrop_mode(GlassEngine::Wallpaper, Layer::Desktop, false, true, true),
+            resolve_live_backdrop_mode(
+                GlassEngine::Wallpaper,
+                Layer::Desktop,
+                false,
+                true,
+                true,
+                true
+            ),
             LiveBackdropMode::CaptureD2d
         );
         assert_eq!(
-            resolve_live_backdrop_mode(GlassEngine::Wallpaper, Layer::Desktop, false, false, true),
+            resolve_live_backdrop_mode(
+                GlassEngine::Wallpaper,
+                Layer::Desktop,
+                false,
+                false,
+                true,
+                true
+            ),
             LiveBackdropMode::Off
         );
         assert_eq!(
-            resolve_live_backdrop_mode(GlassEngine::Acrylic, Layer::Top, true, true, true),
+            resolve_live_backdrop_mode(GlassEngine::Acrylic, Layer::Top, true, true, true, true),
             LiveBackdropMode::Off
         );
         assert_eq!(
-            resolve_live_backdrop_mode(GlassEngine::Tint, Layer::Top, true, true, true),
+            resolve_live_backdrop_mode(GlassEngine::Tint, Layer::Top, true, true, true, true),
             LiveBackdropMode::Off
+        );
+    }
+
+    #[test]
+    fn live_backdrop_capture_mode_is_disabled_when_widgets_are_included() {
+        assert_eq!(
+            resolve_live_backdrop_mode(
+                GlassEngine::Wallpaper,
+                Layer::Top,
+                false,
+                true,
+                true,
+                false
+            ),
+            LiveBackdropMode::Off
+        );
+        assert_eq!(
+            resolve_live_backdrop_mode(
+                GlassEngine::Wallpaper,
+                Layer::Desktop,
+                true,
+                true,
+                false,
+                false
+            ),
+            LiveBackdropMode::Off
+        );
+        assert_eq!(
+            resolve_live_backdrop_mode(
+                GlassEngine::Wallpaper,
+                Layer::Desktop,
+                true,
+                true,
+                true,
+                false
+            ),
+            LiveBackdropMode::NativeHostBackdrop
         );
     }
 }

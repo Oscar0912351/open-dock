@@ -579,6 +579,7 @@ mod tests {
 
         let loaded = ConfigStore::load_from_dir(dir.clone(), None, None);
         assert!(loaded.get().general.agents_enabled);
+        assert!(!loaded.get().general.include_in_capture);
 
         let _ = fs::remove_dir_all(&dir);
     }

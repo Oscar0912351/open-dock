@@ -300,6 +300,12 @@ pub async fn app_reset(window: tauri::Window, app: AppHandle) -> Result<(), AppE
         Ok(())
     })?;
     let next = state.config.get();
+    let include_in_capture = next.general.include_in_capture;
+    if let Err(error) = crate::desktop::run_on_ui_thread_sync(&app, move || {
+        crate::desktop::capture_protection::set_include_in_capture(include_in_capture);
+    }) {
+        log::warn!("Kunne ikke nulstille capturebeskyttelse på UI-tråden: {error}");
+    }
     crate::commands::config::sync_autostart(&app, next.general.autostart);
     fullscreen::recompute_pause(&app);
     crate::tray::sync(&app);

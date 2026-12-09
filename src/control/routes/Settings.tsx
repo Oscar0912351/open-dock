@@ -1,5 +1,6 @@
 import {
   ArrowCounterClockwise,
+  Camera,
   CaretRight,
   Check,
   Copy,
@@ -173,6 +174,20 @@ export function Settings() {
               checked={general.autostart}
               ariaLabel={t("settings.autostart")}
               onChange={(autostart) => runIpc(ipc.generalPatch({ autostart }), "general_patch")}
+            />
+          </SettingRow>
+
+          <SettingRow
+            icon={<Camera size={18} />}
+            title={t("settings.includeInCapture")}
+            help={t("settings.includeInCaptureHelp")}
+          >
+            <Switch
+              checked={general.includeInCapture}
+              ariaLabel={t("settings.includeInCapture")}
+              onChange={(includeInCapture) =>
+                runIpc(ipc.generalPatch({ includeInCapture }), "general_patch")
+              }
             />
           </SettingRow>
 

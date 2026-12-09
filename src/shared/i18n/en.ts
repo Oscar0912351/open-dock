@@ -93,6 +93,7 @@ export const en: Messages = {
     disk: "Disk",
     uptime: "Running for {h} h {m} m",
     unsupported: "Can't be measured",
+    showGraph: "Show graph for {metric}",
   },
   weather: {
     pickPlace: "Pick a place",
@@ -608,6 +609,9 @@ export const en: Messages = {
     uiThemeLight: "Light",
     autostart: "Start with Windows",
     autostartHelp: "Open Dock starts quietly down in the system tray corner when you sign in.",
+    includeInCapture: "Include widgets in screenshots and recordings",
+    includeInCaptureHelp:
+      "When off, widgets and their glass are hidden from screenshots and screen recordings. On some Windows setups, live glass is not used while they are included.",
     language: "Language",
     widgetLayer: "Widget placement",
     widgetLayerMixed:

@@ -91,6 +91,7 @@ export const da = {
     disk: "Disk",
     uptime: "Har kørt i {h} t {m} m",
     unsupported: "Kan ikke måles",
+    showGraph: "Vis graf for {metric}",
   },
   weather: {
     pickPlace: "Vælg et sted",
@@ -605,6 +606,9 @@ export const da = {
     uiThemeLight: "Lys",
     autostart: "Start med Windows",
     autostartHelp: "Open Dock starter i baggrunden, når du logger ind i Windows.",
+    includeInCapture: "Medtag widgets i skærmbilleder og optagelser",
+    includeInCaptureHelp:
+      "Slået fra skjules widgets og deres glas i skærmbilleder og skærmoptagelser. På nogle Windows-opsætninger bruges levende glas ikke, mens de medtages.",
     language: "Sprog",
     widgetLayer: "Widgets ligger",
     widgetLayerMixed:

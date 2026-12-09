@@ -645,6 +645,7 @@ export type GeneralPatch_Deserialize = {
 	controlTheme?: ControlTheme | null,
 	autostart?: boolean | null,
 	systemIntervalMs?: number | null,
+	includeInCapture?: boolean | null,
 	agentsEnabled?: boolean | null,
 };
 
@@ -653,6 +654,7 @@ export type GeneralPatch_Serialize = {
 	controlTheme: ControlTheme | null,
 	autostart: boolean | null,
 	systemIntervalMs: number | null,
+	includeInCapture: boolean | null,
 	agentsEnabled: boolean | null,
 };
 
@@ -661,6 +663,11 @@ export type General_Deserialize = {
 	controlTheme?: ControlTheme,
 	autostart: boolean,
 	systemIntervalMs: number,
+	/**
+	 *  Om widgets må medtages i skærmbilleder og skærmoptagelser. Felt-niveau-default,
+	 *  så eksisterende config.json uden nøglen fortsat skjuler dem.
+	 */
+	includeInCapture?: boolean,
 	/**
 	 *  Læser agents-provideren de lokale agent-datakilder? Felt-niveau-default, så
 	 *  eksisterende config.json uden nøglen fortsat kan indlæses.
@@ -673,6 +680,11 @@ export type General_Serialize = {
 	controlTheme: ControlTheme,
 	autostart: boolean,
 	systemIntervalMs: number,
+	/**
+	 *  Om widgets må medtages i skærmbilleder og skærmoptagelser. Felt-niveau-default,
+	 *  så eksisterende config.json uden nøglen fortsat skjuler dem.
+	 */
+	includeInCapture: boolean,
 	/**
 	 *  Læser agents-provideren de lokale agent-datakilder? Felt-niveau-default, så
 	 *  eksisterende config.json uden nøglen fortsat kan indlæses.

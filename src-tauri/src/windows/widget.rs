@@ -505,14 +505,16 @@ fn apply_widget_glass(
     monitors: &[MonitorInfo],
 ) -> WidgetGlassState {
     let win11 = glass::is_windows_11();
+    let state = app.state::<AppState>();
+    let capture_d2d_allowed = !state.config.read_with(|c| c.general.include_in_capture);
     let wallpaper_mode = glass::resolve_live_backdrop_mode(
         GlassEngine::Wallpaper,
         instance.layer,
         win11,
         glass::is_windows_10_2004_or_newer(),
         transparency_enabled,
+        capture_d2d_allowed,
     );
-    let state = app.state::<AppState>();
     // Each monitor on its own: an app on one screen leaves the other free.
     let target = monitors::find_target_monitor(&instance.placement.monitor, monitors);
     let clear = !state.edit_mode.load(Ordering::Acquire)

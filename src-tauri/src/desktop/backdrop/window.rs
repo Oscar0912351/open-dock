@@ -15,10 +15,9 @@ use windows::{
         System::LibraryLoader::GetModuleHandleW,
         UI::WindowsAndMessaging::{
             CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindow, GetWindowLongPtrW,
-            GetWindowRect, IsWindowVisible, RegisterClassExW, SetWindowDisplayAffinity,
-            SetWindowPos, GWL_EXSTYLE, GW_HWNDNEXT, HWND_NOTOPMOST, HWND_TOPMOST, SWP_HIDEWINDOW,
-            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
-            WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WNDCLASSEXW, WS_EX_NOACTIVATE,
+            GetWindowRect, IsWindowVisible, RegisterClassExW, SetWindowPos, GWL_EXSTYLE,
+            GW_HWNDNEXT, HWND_NOTOPMOST, HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE,
+            SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, WM_NCDESTROY, WNDCLASSEXW, WS_EX_NOACTIVATE,
             WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
             WS_POPUP,
         },
@@ -35,6 +34,9 @@ unsafe extern "system" fn backdrop_wnd_proc(
     wp: WPARAM,
     lp: LPARAM,
 ) -> LRESULT {
+    if msg == WM_NCDESTROY {
+        crate::desktop::capture_protection::unregister(hwnd);
+    }
     DefWindowProcW(hwnd, msg, wp, lp)
 }
 
@@ -56,15 +58,6 @@ pub(super) fn ensure_class_registered() -> windows_core::Result<()> {
     }
     let _ = CLASS_REGISTERED.set(());
     Ok(())
-}
-
-pub(super) fn set_exclude_from_capture(hwnd: HWND, exclude: bool) -> windows_core::Result<()> {
-    let affinity = if exclude {
-        WDA_EXCLUDEFROMCAPTURE
-    } else {
-        WDA_NONE
-    };
-    unsafe { SetWindowDisplayAffinity(hwnd, affinity) }
 }
 
 pub(super) fn create_backdrop_hwnd(
@@ -97,6 +90,7 @@ pub(super) fn create_backdrop_hwnd(
             None,
         )?
     };
+    crate::desktop::capture_protection::register_backdrop(hwnd);
 
     if use_host_backdrop {
         let enable = BOOL(1);

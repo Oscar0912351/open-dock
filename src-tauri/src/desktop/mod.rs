@@ -1,4 +1,5 @@
 pub mod backdrop;
+pub mod capture_protection;
 pub mod drag;
 pub mod fullscreen;
 pub mod glass;

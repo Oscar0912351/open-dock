@@ -80,6 +80,7 @@ pub fn general_patch(
     crate::commands::ensure_control_window(&window)?;
     let autostart_change = patch.autostart;
     let control_theme_change = patch.control_theme;
+    let include_in_capture_change = patch.include_in_capture;
     let state = app.state::<AppState>();
 
     state.config.mutate(|cfg| {
@@ -89,6 +90,16 @@ pub fn general_patch(
 
     if let Some(enabled) = autostart_change {
         sync_autostart(&app, enabled);
+    }
+
+    if let Some(include) = include_in_capture_change {
+        let handle = app.clone();
+        if let Err(error) = crate::desktop::run_on_ui_thread_sync(&app, move || {
+            crate::desktop::capture_protection::set_include_in_capture(include);
+            widget::reapply_glass_all(&handle);
+        }) {
+            log::warn!("Kunne ikke opdatere capturebeskyttelse på UI-tråden: {error}");
+        }
     }
 
     if let Some(theme) = control_theme_change {

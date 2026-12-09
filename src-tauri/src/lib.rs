@@ -140,6 +140,9 @@ pub fn run() {
             let initial_cfg = config_store.get();
             let onboarded = initial_cfg.onboarded;
             let initial_autostart = initial_cfg.general.autostart;
+            desktop::capture_protection::set_include_in_capture(
+                initial_cfg.general.include_in_capture,
+            );
             app.manage(AppState::new(config_store, Vec::new()));
             app.manage(update::UpdateTracker::default());
             let scheduler = providers::scheduler::Scheduler::new(app.handle().clone());

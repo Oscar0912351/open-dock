@@ -106,6 +106,7 @@ pub unsafe fn attach(
         return Err(error);
     }
     REGISTRY.lock().insert(hwnd.0 as isize, state);
+    super::capture_protection::register_widget(hwnd);
     Ok(())
 }
 
@@ -142,6 +143,7 @@ unsafe extern "system" fn widget_proc(
         }
         WM_NCDESTROY => {
             super::backdrop::detach(hwnd);
+            super::capture_protection::unregister(hwnd);
             let _ = RemoveWindowSubclass(hwnd, Some(widget_proc), id);
             REGISTRY.lock().remove(&(hwnd.0 as isize));
             drop(Arc::from_raw(data as *const HwndState));

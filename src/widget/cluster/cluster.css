@@ -245,6 +245,44 @@
   gap: calc(2 * var(--u));
   min-width: 0;
   flex: 1 1 0;
+  margin: calc(-2 * var(--u));
+  padding: calc(2 * var(--u));
+  border-radius: calc(6 * var(--u));
+  transition: background 150ms var(--e-soft);
+}
+
+.c-sys-stat:hover {
+  background: var(--panel);
+}
+
+/* Graf-skiftere i udvidet systemmodul */
+.c-sys-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(2 * var(--u));
+  min-width: 0;
+  flex: none;
+}
+
+.c-sys-chip {
+  border: 0;
+  background: transparent;
+  color: var(--ink-3);
+  font-family: var(--font-value);
+  font-size: calc(10 * var(--u));
+  font-weight: 500;
+  letter-spacing: .02em;
+  font-variant-numeric: tabular-nums;
+  padding: calc(2 * var(--u)) calc(4 * var(--u));
+  border-radius: calc(5 * var(--u));
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 150ms var(--e-soft), color 150ms var(--e-soft);
+}
+
+.c-sys-chip:hover {
+  background: var(--veil);
+  color: var(--ink-1);
 }
 
 .c-mini-bar {
