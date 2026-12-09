@@ -1,6 +1,20 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1796839234,
+    "changes": [
+      {
+        "kind": "new",
+        "text": "Widgets can now be included in screenshots and screen recordings from Settings. They are hidden by default, and the setting changes while Open Dock is running."
+      },
+      {
+        "kind": "improved",
+        "text": "The system graph now follows what you click: pick CPU, RAM or GPU in the dock to see its history, and switch between them directly in the expanded view."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1796767850,
     "changes": [
       {

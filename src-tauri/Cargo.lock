@@ -2921,6 +2921,7 @@ dependencies = [
  "webview2-com",
  "window-vibrancy",
  "windows",
+ "windows-collections",
  "windows-core",
  "windows-numerics",
 ]

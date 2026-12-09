@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         LazyLock,
     },
 };
@@ -16,6 +16,7 @@ const REASON_USER_PRIVACY: u8 = 1;
 const REASON_LIVE_GLASS_CAPTURE: u8 = 1 << 1;
 
 static INCLUDE_IN_CAPTURE: AtomicBool = AtomicBool::new(false);
+static REGISTRY_REVISION: AtomicU64 = AtomicU64::new(0);
 static WINDOWS: LazyLock<Mutex<HashMap<isize, CaptureWindowState>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -114,6 +115,7 @@ fn register(hwnd: HWND, role: CaptureWindowRole) {
         log_sync_error(hwnd, role, "registrering", &error);
     }
     windows.insert(hwnd.0 as isize, state);
+    REGISTRY_REVISION.fetch_add(1, Ordering::AcqRel);
 }
 
 pub fn register_widget(hwnd: HWND) {
@@ -125,7 +127,17 @@ pub fn register_backdrop(hwnd: HWND) {
 }
 
 pub fn unregister(hwnd: HWND) {
-    WINDOWS.lock().remove(&(hwnd.0 as isize));
+    if WINDOWS.lock().remove(&(hwnd.0 as isize)).is_some() {
+        REGISTRY_REVISION.fetch_add(1, Ordering::AcqRel);
+    }
+}
+
+pub fn registry_revision() -> u64 {
+    REGISTRY_REVISION.load(Ordering::Acquire)
+}
+
+pub fn registered_hwnds() -> Vec<HWND> {
+    WINDOWS.lock().keys().map(|raw| HWND(*raw as _)).collect()
 }
 
 pub fn set_include_in_capture(include: bool) {

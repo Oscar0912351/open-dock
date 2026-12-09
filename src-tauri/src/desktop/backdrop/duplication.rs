@@ -97,7 +97,7 @@ pub(super) const GAME_FRAME_INTERVAL: Duration = Duration::from_micros(6_944);
 /// selve loftet håndhæves af acquire-gaten.
 pub(super) const REDRAW_SLACK: Duration = Duration::from_millis(1);
 
-struct MonitorGpuPipeline {
+pub(super) struct MonitorGpuPipeline {
     mon_rect: RECT,
     device_name: [u16; 32],
     color_info: MonitorColorInfo,
@@ -234,7 +234,11 @@ fn create_desktop_texture_and_bitmap(
 }
 
 impl MonitorGpuPipeline {
-    fn create(mon_key: MonitorKey) -> Result<Self, String> {
+    pub(super) fn d3d_device(&self) -> &ID3D11Device {
+        &self.d3d_device
+    }
+
+    pub(super) fn create(mon_key: MonitorKey) -> Result<Self, String> {
         let (adapter, dxgi_output, mon_rect, device_name) = find_adapter_and_output(mon_key)?;
         let color_info = query_monitor_color_info(&device_name, &dxgi_output);
         let base_adapter: IDXGIAdapter = adapter
@@ -487,7 +491,7 @@ impl MonitorGpuPipeline {
         }
     }
 
-    fn ingest_desktop_frame(
+    pub(super) fn ingest_desktop_frame(
         &mut self,
         tex: &ID3D11Texture2D,
         desc: &D3D11_TEXTURE2D_DESC,
@@ -555,7 +559,7 @@ impl MonitorGpuPipeline {
         Ok(())
     }
 
-    fn prepare_for_draw(&mut self) {
+    pub(super) fn prepare_for_draw(&mut self) {
         let Some(area) = self.pending_pixels else {
             return;
         };
@@ -584,7 +588,7 @@ impl MonitorGpuPipeline {
         }
     }
 
-    fn measure_luma(&mut self, rect: RECT) -> Option<f32> {
+    pub(super) fn measure_luma(&mut self, rect: RECT) -> Option<f32> {
         let clipped = RECT {
             left: rect.left.max(self.mon_rect.left),
             top: rect.top.max(self.mon_rect.top),
@@ -727,7 +731,7 @@ impl MonitorGpuPipeline {
         Ok(true)
     }
 
-    fn create_widget_swapchain(
+    pub(super) fn create_widget_swapchain(
         &self,
         phys_w: u32,
         phys_h: u32,
@@ -754,7 +758,7 @@ impl MonitorGpuPipeline {
         }
     }
 
-    fn draw_target(
+    pub(super) fn draw_target(
         &self,
         spec: &CaptureTargetSpec,
         phys_w: u32,
@@ -847,7 +851,7 @@ fn union_bounds(previous: Option<RECT>, area: RECT) -> RECT {
     })
 }
 
-fn should_log_draw_error(last: &mut Option<(HRESULT, Instant)>, hr: HRESULT) -> bool {
+pub(super) fn should_log_draw_error(last: &mut Option<(HRESULT, Instant)>, hr: HRESULT) -> bool {
     let now = Instant::now();
     let log_it = match *last {
         None => true,
@@ -861,7 +865,7 @@ fn should_log_draw_error(last: &mut Option<(HRESULT, Instant)>, hr: HRESULT) -> 
     log_it
 }
 
-fn is_device_reset_hr(hr: HRESULT) -> bool {
+pub(super) fn is_device_reset_hr(hr: HRESULT) -> bool {
     hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET || hr == D2DERR_RECREATE_TARGET
 }
 
@@ -874,7 +878,7 @@ fn is_duplication_lost_hr(hr: HRESULT) -> bool {
         || hr == DXGI_ERROR_DEVICE_RESET
 }
 
-fn post_luma_to_widget(widget_hwnd: isize, luma: f32) {
+pub(super) fn post_luma_to_widget(widget_hwnd: isize, luma: f32) {
     let seq = store_live_luma(widget_hwnd, luma);
     let Some(label) = crate::desktop::zorder::label_for_hwnd(widget_hwnd) else {
         log::debug!(
@@ -894,7 +898,7 @@ fn post_luma_to_widget(widget_hwnd: isize, luma: f32) {
     }
 }
 
-fn post_swapchain_to_ui(widget_hwnd: isize, gen_id: u64, swap_chain: IDXGISwapChain1) {
+pub(super) fn post_swapchain_to_ui(widget_hwnd: isize, gen_id: u64, swap_chain: IDXGISwapChain1) {
     if !is_generation_current(widget_hwnd, gen_id) {
         return;
     }

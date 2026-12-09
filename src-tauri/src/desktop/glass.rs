@@ -101,6 +101,13 @@ pub enum LiveBackdropMode {
     Off,
     NativeHostBackdrop,
     CaptureD2d,
+    CaptureWgc,
+}
+
+impl LiveBackdropMode {
+    pub fn uses_capture(self) -> bool {
+        matches!(self, Self::CaptureD2d | Self::CaptureWgc)
+    }
 }
 
 pub struct WidgetGlassMode {
@@ -154,6 +161,10 @@ pub fn resolve_live_backdrop_mode(
     }
     if windows_11 && transparency_enabled {
         LiveBackdropMode::NativeHostBackdrop
+    } else if windows_11 && !capture_d2d_allowed {
+        // Når brugeren medtager widgets i captures kan DXGI ikke længere
+        // ekskludere dem globalt. WGC kan ekskludere dem kun i vores egen session.
+        LiveBackdropMode::CaptureWgc
     } else if windows_10_2004 && capture_d2d_allowed {
         LiveBackdropMode::CaptureD2d
     } else {
@@ -514,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn live_backdrop_capture_mode_is_disabled_when_widgets_are_included() {
+    fn live_backdrop_uses_wgc_when_widgets_are_included() {
         assert_eq!(
             resolve_live_backdrop_mode(
                 GlassEngine::Wallpaper,
@@ -535,7 +546,7 @@ mod tests {
                 false,
                 false
             ),
-            LiveBackdropMode::Off
+            LiveBackdropMode::CaptureWgc
         );
         assert_eq!(
             resolve_live_backdrop_mode(

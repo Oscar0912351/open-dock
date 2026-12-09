@@ -4,6 +4,7 @@ mod effects;
 mod hdr;
 mod squircle;
 mod timer;
+mod wgc;
 mod window;
 
 use std::{
@@ -313,7 +314,8 @@ fn create_entry_for_mode(
                 animating_clip: None,
             })
         }
-        LiveBackdropMode::CaptureD2d => {
+        LiveBackdropMode::CaptureD2d | LiveBackdropMode::CaptureWgc => {
+            let use_wgc = mode == LiveBackdropMode::CaptureWgc;
             let backdrop_hwnd = match create_backdrop_hwnd(rect, topmost, false) {
                 Ok(h) => h,
                 Err(err) => {
@@ -321,9 +323,13 @@ fn create_entry_for_mode(
                     return None;
                 }
             };
-            if let Err(err) = capture_protection::set_live_glass_required(widget_hwnd, true)
-                .and_then(|_| capture_protection::set_live_glass_required(backdrop_hwnd, true))
-            {
+            let affinity_result = if use_wgc {
+                Ok(())
+            } else {
+                capture_protection::set_live_glass_required(widget_hwnd, true)
+                    .and_then(|_| capture_protection::set_live_glass_required(backdrop_hwnd, true))
+            };
+            if let Err(err) = affinity_result {
                 log::warn!("SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE) fejlede: {err}");
                 unsafe {
                     clear_live_glass_capture(widget_hwnd);
@@ -333,6 +339,11 @@ fn create_entry_for_mode(
             }
 
             let sc = match capture::register_sync(CaptureTargetSpec {
+                backend: if use_wgc {
+                    capture::CaptureBackend::Wgc
+                } else {
+                    capture::CaptureBackend::Dxgi
+                },
                 widget_hwnd: key,
                 rect,
                 sigma,
@@ -429,7 +440,7 @@ fn create_entry_for_mode(
                 capture::request_redraw(key);
             }
             log::info!(
-                "Levende glas aktivt (CaptureD2d) for widget {key} (backdrop={}, vis={w_visible}, rect={}x{})",
+                "Levende glas aktivt ({mode:?}) for widget {key} (backdrop={}, vis={w_visible}, rect={}x{})",
                 backdrop_hwnd.0 as isize,
                 phys_w,
                 phys_h
@@ -440,7 +451,7 @@ fn create_entry_for_mode(
                 target,
                 visual,
                 spec,
-                mode: LiveBackdropMode::CaptureD2d,
+                mode,
                 window_rect: rect,
                 phys_size: (phys_w, phys_h),
                 sigma_sat,
@@ -514,13 +525,17 @@ pub fn apply(widget_hwnd: HWND, requested_mode: LiveBackdropMode, spec: Backdrop
             .or_else(|| {
                 if requested_mode == LiveBackdropMode::NativeHostBackdrop
                     && glass::is_windows_10_2004_or_newer()
-                    && capture_protection::capture_d2d_allowed()
                 {
-                    log::warn!("Native HostBackdrop fejlede; falder tilbage til CaptureD2d");
+                    let fallback = if capture_protection::capture_d2d_allowed() {
+                        LiveBackdropMode::CaptureD2d
+                    } else {
+                        LiveBackdropMode::CaptureWgc
+                    };
+                    log::warn!("Native HostBackdrop fejlede; falder tilbage til {fallback:?}");
                     create_entry_for_mode(
                         rt,
                         widget_hwnd,
-                        LiveBackdropMode::CaptureD2d,
+                        fallback,
                         spec,
                         rect,
                         phys_w,
@@ -601,9 +616,14 @@ pub fn apply(widget_hwnd: HWND, requested_mode: LiveBackdropMode, spec: Backdrop
         entry.spec = spec;
         entry.window_rect = rect;
         entry.window_visible = w_visible;
-        if entry.mode == LiveBackdropMode::CaptureD2d && (size_changed || rect_changed || vis_changed)
+        if entry.mode.uses_capture() && (size_changed || rect_changed || vis_changed)
         {
             capture::update_nonblocking(CaptureTargetSpec {
+                backend: if entry.mode == LiveBackdropMode::CaptureWgc {
+                    capture::CaptureBackend::Wgc
+                } else {
+                    capture::CaptureBackend::Dxgi
+                },
                 widget_hwnd: key,
                 rect,
                 sigma,
@@ -635,9 +655,7 @@ pub fn attach_capture_swapchain(widget_hwnd: HWND, generation: u64, swap_chain: 
         let Some(entry) = rt.entries.get(&key) else {
             return;
         };
-        if entry.mode != LiveBackdropMode::CaptureD2d
-            || !unsafe { IsWindow(Some(entry.backdrop_hwnd)).as_bool() }
-        {
+        if !entry.mode.uses_capture() || !unsafe { IsWindow(Some(entry.backdrop_hwnd)).as_bool() } {
             return;
         }
         match build_surface_brush(&rt.compositor, &swap_chain.0) {
@@ -715,9 +733,7 @@ pub fn sync_from_widget(widget_hwnd: HWND) {
             }
         }
 
-        if entry.mode == LiveBackdropMode::CaptureD2d
-            && (size_changed || rect_changed || vis_changed)
-        {
+        if entry.mode.uses_capture() && (size_changed || rect_changed || vis_changed) {
             entry.window_rect = rect;
             entry.window_visible = w_visible;
             let (sigma, sat) = compute_blur_and_saturation(
@@ -726,6 +742,11 @@ pub fn sync_from_widget(widget_hwnd: HWND) {
                 entry.spec.dpi_scale,
             );
             capture::update_nonblocking(CaptureTargetSpec {
+                backend: if entry.mode == LiveBackdropMode::CaptureWgc {
+                    capture::CaptureBackend::Wgc
+                } else {
+                    capture::CaptureBackend::Dxgi
+                },
                 widget_hwnd: key,
                 rect,
                 sigma,
@@ -758,7 +779,7 @@ pub fn set_window_visible(widget_hwnd: HWND, visible: bool) {
             return;
         };
         entry.window_visible = visible;
-        if entry.mode == LiveBackdropMode::CaptureD2d {
+        if entry.mode.uses_capture() {
             capture::set_paused(key, !(entry.window_visible && !entry.hidden_idle));
         }
         let b_hwnd = entry.backdrop_hwnd;
@@ -792,13 +813,13 @@ pub fn set_idle_visible(widget_hwnd: HWND, visible: bool, duration_ms: u32) {
         let w_visible = unsafe { IsWindowVisible(widget_hwnd).as_bool() };
         entry.window_visible = w_visible;
         if entry.hidden_idle == !visible {
-            if entry.mode == LiveBackdropMode::CaptureD2d {
+            if entry.mode.uses_capture() {
                 capture::set_paused(key, !(w_visible && !entry.hidden_idle));
             }
             return;
         }
         entry.hidden_idle = !visible;
-        if entry.mode == LiveBackdropMode::CaptureD2d {
+        if entry.mode.uses_capture() {
             capture::set_paused(key, !(w_visible && !entry.hidden_idle));
         }
         let b_hwnd = entry.backdrop_hwnd;

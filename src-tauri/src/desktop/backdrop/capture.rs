@@ -44,8 +44,15 @@ use windows::Win32::{
 pub struct SendSwapChain(pub IDXGISwapChain1);
 unsafe impl Send for SendSwapChain {}
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CaptureBackend {
+    Dxgi,
+    Wgc,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CaptureTargetSpec {
+    pub backend: CaptureBackend,
     pub widget_hwnd: isize,
     pub rect: RECT,
     pub sigma: f32,
@@ -93,6 +100,7 @@ pub(super) struct WorkerSharedState {
 
 pub(super) struct WorkerControl {
     pub(super) mon_key: MonitorKey,
+    pub(super) backend: CaptureBackend,
     pub(super) state: Mutex<WorkerSharedState>,
     pub(super) cv: Condvar,
     pub(super) thread: Mutex<Option<JoinHandle<()>>>,
@@ -101,8 +109,8 @@ pub(super) struct WorkerControl {
 #[derive(Default)]
 pub(super) struct CaptureCoordinator {
     pub(super) monitors: Vec<MonitorKey>,
-    pub(super) workers: HashMap<MonitorKey, Arc<WorkerControl>>,
-    pub(super) widget_monitor: HashMap<isize, MonitorKey>,
+    pub(super) workers: HashMap<(MonitorKey, CaptureBackend), Arc<WorkerControl>>,
+    pub(super) widget_monitor: HashMap<isize, (MonitorKey, CaptureBackend)>,
 }
 
 pub(super) static COORDINATOR: LazyLock<Mutex<CaptureCoordinator>> =
@@ -338,22 +346,22 @@ pub(super) fn select_monitor_for_rect(
 }
 
 pub(super) fn remove_widget_from_worker_locked(coord: &mut CaptureCoordinator, widget_hwnd: isize) {
-    let Some(old_mon) = coord.widget_monitor.remove(&widget_hwnd) else {
+    let Some(old_key) = coord.widget_monitor.remove(&widget_hwnd) else {
         return;
     };
-    if let Some(worker) = coord.workers.get(&old_mon).cloned() {
+    if let Some(worker) = coord.workers.get(&old_key).cloned() {
         let mut st = worker.state.lock();
         st.targets.remove(&widget_hwnd);
         let empty = st.targets.is_empty();
         if empty {
-            // Marker eksplicit shutdown så den gamle DXGI-tråd afslutter med
+            // Marker eksplicit shutdown så den gamle capture-tråd afslutter med
             // det samme og ikke konkurrerer med en evt. ny worker på samme skærm.
             st.shutdown = true;
         }
         worker.cv.notify_all();
         drop(st);
         if empty {
-            coord.workers.remove(&old_mon);
+            coord.workers.remove(&old_key);
         }
     }
 }
@@ -361,12 +369,15 @@ pub(super) fn remove_widget_from_worker_locked(coord: &mut CaptureCoordinator, w
 pub(super) fn get_or_spawn_worker_locked(
     coord: &mut CaptureCoordinator,
     mon_key: MonitorKey,
+    backend: CaptureBackend,
 ) -> Result<Arc<WorkerControl>, String> {
-    if let Some(existing) = coord.workers.get(&mon_key) {
+    let worker_key = (mon_key, backend);
+    if let Some(existing) = coord.workers.get(&worker_key) {
         return Ok(existing.clone());
     }
     let ctrl = Arc::new(WorkerControl {
         mon_key,
+        backend,
         state: Mutex::new(WorkerSharedState {
             targets: HashMap::new(),
             display_dirty: false,
@@ -379,11 +390,17 @@ pub(super) fn get_or_spawn_worker_locked(
     });
     let worker_ctrl = ctrl.clone();
     let handle = thread::Builder::new()
-        .name("opendock-glass-capture".into())
-        .spawn(move || monitor_worker_loop(worker_ctrl))
+        .name(match backend {
+            CaptureBackend::Dxgi => "opendock-glass-capture".into(),
+            CaptureBackend::Wgc => "opendock-glass-wgc".into(),
+        })
+        .spawn(move || match backend {
+            CaptureBackend::Dxgi => monitor_worker_loop(worker_ctrl),
+            CaptureBackend::Wgc => super::wgc::wgc_worker_loop(worker_ctrl),
+        })
         .map_err(|e| format!("Kunne ikke starte capture-tråd: {e}"))?;
     *ctrl.thread.lock() = Some(handle);
-    coord.workers.insert(mon_key, ctrl.clone());
+    coord.workers.insert(worker_key, ctrl.clone());
     Ok(ctrl)
 }
 
@@ -408,13 +425,16 @@ pub fn register_sync(spec: CaptureTargetSpec) -> Result<Option<SendSwapChain>, S
             return Err("Ingen aktiv DXGI-skærm fundet".into());
         };
 
-        let same_mon = coord.widget_monitor.get(&spec.widget_hwnd).copied() == Some(mon_key);
+        let same_mon =
+            coord.widget_monitor.get(&spec.widget_hwnd).copied() == Some((mon_key, spec.backend));
         if !same_mon {
             remove_widget_from_worker_locked(&mut coord, spec.widget_hwnd);
         }
 
-        let ctrl = get_or_spawn_worker_locked(&mut coord, mon_key)?;
-        coord.widget_monitor.insert(spec.widget_hwnd, mon_key);
+        let ctrl = get_or_spawn_worker_locked(&mut coord, mon_key, spec.backend)?;
+        coord
+            .widget_monitor
+            .insert(spec.widget_hwnd, (mon_key, spec.backend));
 
         let now = Instant::now();
         let mut st = ctrl.state.lock();
@@ -506,14 +526,16 @@ pub fn update_nonblocking(spec: CaptureTargetSpec) {
         return;
     };
     let prev_mon = coord.widget_monitor.get(&spec.widget_hwnd).copied();
-    let same_mon = prev_mon == Some(mon_key);
+    let same_mon = prev_mon == Some((mon_key, spec.backend));
 
     if !same_mon {
         remove_widget_from_worker_locked(&mut coord, spec.widget_hwnd);
-        let Ok(ctrl) = get_or_spawn_worker_locked(&mut coord, mon_key) else {
+        let Ok(ctrl) = get_or_spawn_worker_locked(&mut coord, mon_key, spec.backend) else {
             return;
         };
-        coord.widget_monitor.insert(spec.widget_hwnd, mon_key);
+        coord
+            .widget_monitor
+            .insert(spec.widget_hwnd, (mon_key, spec.backend));
         let gen_id = bump_generation(spec.widget_hwnd);
         let mut st = ctrl.state.lock();
         st.targets.insert(
@@ -544,7 +566,7 @@ pub fn update_nonblocking(spec: CaptureTargetSpec) {
         return;
     }
 
-    if let Some(ctrl) = coord.workers.get(&mon_key).cloned() {
+    if let Some(ctrl) = coord.workers.get(&(mon_key, spec.backend)).cloned() {
         drop(coord);
         let mut st = ctrl.state.lock();
         if let Some(t) = st.targets.get_mut(&spec.widget_hwnd) {
@@ -566,10 +588,10 @@ pub fn update_nonblocking(spec: CaptureTargetSpec) {
 
 pub fn update_params_nonblocking(widget_hwnd: isize, sigma: f32, sat: f32) {
     let coord = COORDINATOR.lock();
-    let Some(&mon_key) = coord.widget_monitor.get(&widget_hwnd) else {
+    let Some(&worker_key) = coord.widget_monitor.get(&widget_hwnd) else {
         return;
     };
-    let Some(ctrl) = coord.workers.get(&mon_key).cloned() else {
+    let Some(ctrl) = coord.workers.get(&worker_key).cloned() else {
         return;
     };
     drop(coord);
@@ -587,10 +609,10 @@ pub fn update_params_nonblocking(widget_hwnd: isize, sigma: f32, sat: f32) {
 
 pub fn set_paused(widget_hwnd: isize, paused: bool) {
     let coord = COORDINATOR.lock();
-    let Some(&mon_key) = coord.widget_monitor.get(&widget_hwnd) else {
+    let Some(&worker_key) = coord.widget_monitor.get(&widget_hwnd) else {
         return;
     };
-    let Some(ctrl) = coord.workers.get(&mon_key).cloned() else {
+    let Some(ctrl) = coord.workers.get(&worker_key).cloned() else {
         return;
     };
     drop(coord);
@@ -611,10 +633,10 @@ pub fn set_paused(widget_hwnd: isize, paused: bool) {
 
 pub fn set_game_overlay(widget_hwnd: isize, active: bool) {
     let coord = COORDINATOR.lock();
-    let Some(&mon_key) = coord.widget_monitor.get(&widget_hwnd) else {
+    let Some(&worker_key) = coord.widget_monitor.get(&widget_hwnd) else {
         return;
     };
-    let Some(ctrl) = coord.workers.get(&mon_key).cloned() else {
+    let Some(ctrl) = coord.workers.get(&worker_key).cloned() else {
         return;
     };
     drop(coord);
@@ -634,10 +656,10 @@ pub fn request_redraw(widget_hwnd: isize) {
         return;
     }
     let coord = COORDINATOR.lock();
-    let Some(&mon_key) = coord.widget_monitor.get(&widget_hwnd) else {
+    let Some(&worker_key) = coord.widget_monitor.get(&widget_hwnd) else {
         return;
     };
-    let Some(ctrl) = coord.workers.get(&mon_key).cloned() else {
+    let Some(ctrl) = coord.workers.get(&worker_key).cloned() else {
         return;
     };
     drop(coord);
@@ -734,11 +756,11 @@ pub(super) fn remove_worker_if_same(ctrl: &Arc<WorkerControl>) {
     let mut coord = COORDINATOR.lock();
     let matches = coord
         .workers
-        .get(&ctrl.mon_key)
+        .get(&(ctrl.mon_key, ctrl.backend))
         .map(|cur| Arc::ptr_eq(cur, ctrl))
         .unwrap_or(false);
     if matches {
-        coord.workers.remove(&ctrl.mon_key);
+        coord.workers.remove(&(ctrl.mon_key, ctrl.backend));
     }
 }
 
