@@ -48,6 +48,7 @@ const NoteClusterMod = memo(function NoteClusterMod({
   const latestRef = useRef(
     isPreviewSample ? PREVIEW_CLUSTER_NOTE : (noteTextCache.get(mod.id) ?? ""),
   );
+  const dirtyRef = useRef(false);
   const performSaveRef = useRef<(value: string) => Promise<void>>(async () => {});
 
   useEffect(() => {
@@ -71,6 +72,9 @@ const NoteClusterMod = memo(function NoteClusterMod({
     return () => {
       active = false;
       if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+      if (!isPreviewSample && dirtyRef.current) {
+        void performSaveRef.current(latestRef.current);
+      }
       if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
     };
   }, [mod.id, isPreviewSample]);
@@ -81,6 +85,9 @@ const NoteClusterMod = memo(function NoteClusterMod({
       const clipped = value.slice(0, 4000);
       try {
         await ipc.noteSave(mod.id, clipped);
+        if (latestRef.current === clipped) {
+          dirtyRef.current = false;
+        }
         setSaveFailed(false);
         if (retryTimerRef.current !== null) {
           window.clearTimeout(retryTimerRef.current);
@@ -109,6 +116,7 @@ const NoteClusterMod = memo(function NoteClusterMod({
       const clipped = next.slice(0, 4000);
       setText(clipped);
       latestRef.current = clipped;
+      dirtyRef.current = true;
       noteTextCache.set(mod.id, clipped);
       if (isPreviewSample) return;
       if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
@@ -125,9 +133,16 @@ const NoteClusterMod = memo(function NoteClusterMod({
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
-    if (isPreviewSample) return;
+    if (isPreviewSample || !dirtyRef.current) return;
     void performSave(latestRef.current);
   }, [isPreviewSample, performSave]);
+
+  useEffect(() => {
+    if (isPreviewSample) return;
+    const onWindowBlur = () => flushSave();
+    window.addEventListener("blur", onWindowBlur);
+    return () => window.removeEventListener("blur", onWindowBlur);
+  }, [isPreviewSample, flushSave]);
 
   const effectiveLoaded = isPreviewSample || loaded;
   const rows = useMemo(() => parseChecklist(text), [text]);

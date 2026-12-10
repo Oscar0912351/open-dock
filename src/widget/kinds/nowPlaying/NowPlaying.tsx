@@ -131,7 +131,9 @@ export function NowPlaying({
     fireIpc(ipc.mediaControl(action, prefArg), `media_control (${action.type})`);
   };
   const pickSource = (source: string) => {
-    fireIpc(ipc.mediaSelectSource(source), `media_select_source (${source})`);
+    // Klik på den aktive kilde fravælger den og vender tilbage til automatisk.
+    const next = snapshot.source === source ? null : source;
+    fireIpc(ipc.mediaSelectSource(next), `media_select_source (${source})`);
   };
 
   if (size === "pill") {

@@ -99,7 +99,10 @@ const MediaClusterMod = memo(function MediaClusterMod({
                       }
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (!preview) fireIpc(ipc.mediaSelectSource(session.source), `media_select_source (${session.source})`);
+                        if (!preview) {
+                          const next = media.source === session.source ? null : session.source;
+                          fireIpc(ipc.mediaSelectSource(next), `media_select_source (${session.source})`);
+                        }
                       }}
                     >
                       {session.source}

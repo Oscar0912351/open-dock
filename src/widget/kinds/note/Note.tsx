@@ -61,6 +61,7 @@ export function Note({ id, settings, editMode, preview = false, onAriaChange }: 
   const saveTimerRef = useRef<number | null>(null);
   const retryTimerRef = useRef<number | null>(null);
   const latestTextRef = useRef("");
+  const dirtyRef = useRef(false);
   const performSaveRef = useRef<(value: string) => Promise<void>>(async () => {});
 
   const effectiveText = isPreviewSample
@@ -94,6 +95,12 @@ export function Note({ id, settings, editMode, preview = false, onAriaChange }: 
     return () => {
       active = false;
       if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+      if (!isPreviewSample && dirtyRef.current) {
+        // Afvikling af komponenten (fx omsætning i klynge) må ikke tabe en
+        // afventende gemning — window.close når aldrig hertil, det håndteres
+        // af window-blur-flushen nedenfor.
+        void performSaveRef.current(latestTextRef.current);
+      }
       if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
     };
   }, [id, isPreviewSample]);
@@ -104,6 +111,9 @@ export function Note({ id, settings, editMode, preview = false, onAriaChange }: 
       const clipped = value.slice(0, 4000);
       try {
         await ipc.noteSave(id, clipped);
+        if (latestTextRef.current === clipped) {
+          dirtyRef.current = false;
+        }
         setSaveFailed(false);
         if (retryTimerRef.current !== null) {
           window.clearTimeout(retryTimerRef.current);
@@ -132,6 +142,7 @@ export function Note({ id, settings, editMode, preview = false, onAriaChange }: 
       const clipped = nextValue.slice(0, 4000);
       setText(clipped);
       latestTextRef.current = clipped;
+      dirtyRef.current = true;
       if (isPreviewSample) return;
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
@@ -149,9 +160,19 @@ export function Note({ id, settings, editMode, preview = false, onAriaChange }: 
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
-    if (isPreviewSample) return;
+    if (isPreviewSample || !dirtyRef.current) return;
     void performSave(latestTextRef.current);
   }, [isPreviewSample, performSave]);
+
+  // Window blurrer når brugeren klikker videre til en anden app eller bakke —
+  // det er den sikre flugtvej for ugemt tekst før vinduet kan lukkes, for
+  // textarea-blur fyres ikke når fokus forlader selve vinduet.
+  useEffect(() => {
+    if (isPreviewSample) return;
+    const onWindowBlur = () => flushSave();
+    window.addEventListener("blur", onWindowBlur);
+    return () => window.removeEventListener("blur", onWindowBlur);
+  }, [isPreviewSample, flushSave]);
 
   const enterEditing = useCallback(
     async (focusTarget: () => void) => {

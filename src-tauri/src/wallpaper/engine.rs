@@ -527,12 +527,36 @@ pub fn spawn_engine_thread(app: AppHandle) -> Option<Sender<EngineCmd>> {
     }
 }
 
+/// En surface der skulle have eksisteret, men ikke kunne bygges (typisk fordi
+/// GPU-enheden var ved at nulstille). Forsøges igen med backoff, så en
+/// forbigående driver-tilstand ikke efterlader baggrunden død permanent.
+struct PendingRebuild {
+    spec: ResolvedSurfaceSpec,
+    next_at: Instant,
+    attempt: usize,
+}
+
+const REBUILD_BACKOFF_SECS: [u64; 5] = [2, 5, 15, 30, 60];
+
+fn rebuild_delay(attempt: usize) -> Duration {
+    Duration::from_secs(REBUILD_BACKOFF_SECS[attempt.min(REBUILD_BACKOFF_SECS.len() - 1)])
+}
+
+fn defer_rebuild(pending: &mut Vec<PendingRebuild>, spec: ResolvedSurfaceSpec, attempt: usize) {
+    pending.push(PendingRebuild {
+        spec,
+        next_at: Instant::now() + rebuild_delay(attempt),
+        attempt: attempt + 1,
+    });
+}
+
 fn engine_loop(app: AppHandle, rx: mpsc::Receiver<EngineCmd>) {
     let _com = crate::util::ComGuard::init(windows::Win32::System::Com::COINIT_MULTITHREADED);
     let timer = WaitableTimer::new();
 
     let mut surfaces: Vec<MonitorSurface> = Vec::new();
     let mut specs_cache: Vec<ResolvedSurfaceSpec> = Vec::new();
+    let mut pending_rebuilds: Vec<PendingRebuild> = Vec::new();
     let mut engine_cfg = crate::config::schema::WallpaperEngineSettings::default();
     let mut global_pause: Option<PauseReason> = None;
     let mut last_error: Option<String> = None;
@@ -552,9 +576,27 @@ fn engine_loop(app: AppHandle, rx: mpsc::Receiver<EngineCmd>) {
         let cmd = if let Some(c) = pending_cmd.take() {
             Some(c)
         } else if surfaces.is_empty() {
-            match rx.recv() {
-                Ok(c) => Some(c),
-                Err(_) => break,
+            // Uden surfaces sover tråden — men afventende genopbygninger skal
+            // stadig vække den til deres deadline, ellers nås retry aldrig.
+            let wait = pending_rebuilds
+                .iter()
+                .map(|entry| entry.next_at)
+                .min()
+                .map(|deadline| {
+                    deadline
+                        .saturating_duration_since(Instant::now())
+                        .max(Duration::from_millis(50))
+                });
+            match wait {
+                Some(dur) => match rx.recv_timeout(dur) {
+                    Ok(c) => Some(c),
+                    Err(RecvTimeoutError::Timeout) => None,
+                    Err(RecvTimeoutError::Disconnected) => break,
+                },
+                None => match rx.recv() {
+                    Ok(c) => Some(c),
+                    Err(_) => break,
+                },
             }
         } else {
             match rx.try_recv() {
@@ -588,6 +630,7 @@ fn engine_loop(app: AppHandle, rx: mpsc::Receiver<EngineCmd>) {
                     EngineCmd::StopAll { ack } => {
                         specs_cache.clear();
                         surfaces.clear();
+                        pending_rebuilds.clear();
                         last_error = None;
                         rebuild_needed = false;
                         force_status = true;
@@ -622,6 +665,7 @@ fn engine_loop(app: AppHandle, rx: mpsc::Receiver<EngineCmd>) {
                         if specs.is_empty() {
                             specs_cache.clear();
                             surfaces.clear();
+                            pending_rebuilds.clear();
                             last_error = None;
                             rebuild_needed = false;
                             continue;
@@ -672,6 +716,7 @@ fn engine_loop(app: AppHandle, rx: mpsc::Receiver<EngineCmd>) {
 
             if rebuild_needed {
                 surfaces.clear();
+                pending_rebuilds.clear();
                 last_error = None;
                 for spec in &specs_cache {
                     match MonitorSurface::build(spec.clone(), engine_cfg.resolution) {
@@ -679,10 +724,11 @@ fn engine_loop(app: AppHandle, rx: mpsc::Receiver<EngineCmd>) {
                         Err(error) => {
                             let msg = error.to_string();
                             log::error!(
-                                "Kunne ikke starte live-baggrund på {}: {msg}",
+                                "Kunne ikke starte live-baggrund på {}: {msg} — forsøger igen",
                                 spec.monitor_name
                             );
                             last_error = Some(msg);
+                            defer_rebuild(&mut pending_rebuilds, spec.clone(), 0);
                         }
                     }
                 }
@@ -710,6 +756,63 @@ fn engine_loop(app: AppHandle, rx: mpsc::Receiver<EngineCmd>) {
         }
 
         pump_win32_messages();
+
+        // Afventende genopbygninger efter fejlede surface-builds (fx
+        // device-lost midt i en driver-nulstilling). Uden denne retry-sti
+        // forsvandt en ramt surface permanent, fordi intet genbesøgte den.
+        if !pending_rebuilds.is_empty() {
+            let now = Instant::now();
+            let mut idx = 0;
+            let mut rebuilt_any = false;
+            while idx < pending_rebuilds.len() {
+                if pending_rebuilds[idx].next_at > now {
+                    idx += 1;
+                    continue;
+                }
+                let entry = pending_rebuilds.remove(idx);
+                if !specs_cache
+                    .iter()
+                    .any(|s| s.monitor_name == entry.spec.monitor_name)
+                {
+                    continue;
+                }
+                match MonitorSurface::build(entry.spec.clone(), engine_cfg.resolution) {
+                    Ok(rebuilt) => {
+                        log::info!(
+                            "Live-baggrund på {} genskabt efter {} forsøg",
+                            entry.spec.monitor_name,
+                            entry.attempt + 1
+                        );
+                        surfaces.push(rebuilt);
+                        rebuilt_any = true;
+                    }
+                    Err(error) => {
+                        let msg = error.to_string();
+                        log::warn!(
+                            "Genopbygning af live-baggrund på {} fejlede: {msg}",
+                            entry.spec.monitor_name
+                        );
+                        last_error = Some(msg);
+                        defer_rebuild(&mut pending_rebuilds, entry.spec, entry.attempt);
+                    }
+                }
+            }
+            if rebuilt_any {
+                // Hold rækkefølgen som specs_cache så topology-matching ikke
+                // trigges af en ren permutation.
+                surfaces.sort_by_key(|s| {
+                    specs_cache
+                        .iter()
+                        .position(|spec| spec.monitor_name == s.spec.monitor_name)
+                        .unwrap_or(usize::MAX)
+                });
+                if pending_rebuilds.is_empty() {
+                    last_error = None;
+                }
+                force_status = true;
+                last_occlusion_check = Instant::now() - Duration::from_secs(1);
+            }
+        }
 
         if surfaces.is_empty() {
             let status = WallpaperEngineStatus {
@@ -764,10 +867,11 @@ fn engine_loop(app: AppHandle, rx: mpsc::Receiver<EngineCmd>) {
                             Err(error) => {
                                 let msg = error.to_string();
                                 log::error!(
-                                    "Kunne ikke genskabe live-baggrund efter oplåsning på {}: {msg}",
+                                    "Kunne ikke genskabe live-baggrund efter oplåsning på {}: {msg} — forsøger igen",
                                     spec.monitor_name
                                 );
                                 last_error = Some(msg);
+                                defer_rebuild(&mut pending_rebuilds, spec.clone(), 0);
                             }
                         }
                     }
@@ -886,8 +990,19 @@ fn engine_loop(app: AppHandle, rx: mpsc::Receiver<EngineCmd>) {
             for idx in lost_indices.into_iter().rev() {
                 let spec = surfaces[idx].spec.clone();
                 surfaces.remove(idx);
-                if let Ok(rebuilt) = MonitorSurface::build(spec, engine_cfg.resolution) {
-                    surfaces.insert(idx, rebuilt);
+                match MonitorSurface::build(spec.clone(), engine_cfg.resolution) {
+                    Ok(rebuilt) => {
+                        surfaces.insert(idx, rebuilt);
+                    }
+                    Err(error) => {
+                        let msg = error.to_string();
+                        log::warn!(
+                            "Kunne ikke genskabe live-baggrund efter device-lost på {}: {msg} — forsøger igen",
+                            spec.monitor_name
+                        );
+                        last_error = Some(msg);
+                        defer_rebuild(&mut pending_rebuilds, spec, 0);
+                    }
                 }
             }
         }

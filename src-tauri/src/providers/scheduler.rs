@@ -56,6 +56,16 @@ pub enum ProviderSnapshot {
     Agents(AgentsSnapshot),
 }
 
+/// Pin-tilstand for media-kilden. `manual` er brugerens eksplicitte valg fra
+/// kilde-chips (overstyrer alt indtil det fravælges eller appen genstartes);
+/// `sent` er den seneste effektive pin sendt til provideren, så uændrede
+/// genberegninger ikke udløser unødige rescanner.
+#[derive(Default)]
+struct MediaPin {
+    manual: Option<String>,
+    sent: Option<String>,
+}
+
 pub struct Scheduler {
     subs: Mutex<HashMap<SubKey, HashMap<String, usize>>>,
     lifecycle_lock: Mutex<()>,
@@ -66,6 +76,7 @@ pub struct Scheduler {
     weather: WeatherProvider,
     discord: DiscordProvider,
     agents: AgentsProvider,
+    media_pin: Mutex<MediaPin>,
 }
 
 impl Scheduler {
@@ -80,6 +91,7 @@ impl Scheduler {
             weather: WeatherProvider::new(),
             discord: DiscordProvider::new(),
             agents: AgentsProvider::new(),
+            media_pin: Mutex::new(MediaPin::default()),
         }
     }
 
@@ -163,11 +175,9 @@ impl Scheduler {
 
         if should_start {
             self.start_key(&sub_key);
-        } else if kind == ProviderKind::Media
-            && !self.paused.load(Ordering::Acquire)
-            && sub_key.key.is_some()
-        {
-            self.media.set_preferred(sub_key.key.clone());
+        }
+        if kind == ProviderKind::Media && !self.paused.load(Ordering::Acquire) {
+            self.recompute_media_preferred();
         }
 
         match kind {
@@ -209,6 +219,9 @@ impl Scheduler {
         for key in stop_actions {
             self.stop_key(&key);
         }
+        if kind == ProviderKind::Media {
+            self.recompute_media_preferred();
+        }
     }
 
     pub fn unsubscribe_window(&self, window_label: &str) {
@@ -236,6 +249,7 @@ impl Scheduler {
         for key in to_stop {
             self.stop_key(&key);
         }
+        self.recompute_media_preferred();
     }
 
     pub fn set_paused(&self, paused: bool) {
@@ -259,6 +273,7 @@ impl Scheduler {
                 self.start_key(&key);
             }
             self.weather.resume_check();
+            self.recompute_media_preferred();
         }
     }
 
@@ -297,10 +312,50 @@ impl Scheduler {
         }
     }
 
+    /// Første fastlagte media-nøgle blandt aktive abonnementer, deterministisk
+    /// sorteret så uafhængighed af tilmeldingsrækkefølge er garanteret.
+    fn keyed_media_pin(&self) -> Option<String> {
+        let subs = self.subs.lock();
+        let mut keys: Vec<&String> = subs
+            .keys()
+            .filter(|k| k.kind == ProviderKind::Media)
+            .filter_map(|k| k.key.as_ref())
+            .collect();
+        keys.sort();
+        keys.dedup();
+        keys.into_iter().next().cloned()
+    }
+
+    /// Genberegner den effektive media-pin (manuelt chip-valg over styring
+    /// abonnement-nøgler over auto) og sender den til provideren — men kun
+    /// når den faktisk ændrede sig, ellers ville hver ændring udløse en rescan.
+    fn recompute_media_preferred(&self) {
+        let keyed = self.keyed_media_pin();
+        let mut pin = self.media_pin.lock();
+        let eff = pin.manual.clone().or(keyed);
+        if pin.sent == eff {
+            return;
+        }
+        pin.sent = eff.clone();
+        drop(pin);
+        self.media.set_preferred(eff);
+    }
+
+    /// Eksplicit kildevalg fra brugerens kilde-chips. `None` fravælger og
+    /// bringer widgetten tilbage til automatisk (eller abonnements-pin).
+    pub fn select_media_source(&self, source: Option<String>) {
+        self.media_pin.lock().manual = source;
+        self.recompute_media_preferred();
+    }
+
     fn start_key(&self, key: &SubKey) {
         match key.kind {
             ProviderKind::Media => {
-                self.media.start(&self.app, key.key.clone());
+                let eff = {
+                    let pin = self.media_pin.lock();
+                    pin.manual.clone().or_else(|| key.key.clone())
+                };
+                self.media.start(&self.app, eff);
             }
             ProviderKind::System => {
                 self.system.start(&self.app);
