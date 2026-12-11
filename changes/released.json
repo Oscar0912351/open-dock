@@ -1,6 +1,16 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1797030516,
+    "changes": [
+      {
+        "kind": "new",
+        "text": "The agents widget now sees Kilo — both the Kilo Desktop app and the kilo terminal command — with live status, todo progress and subagents, read locally from your own machine like the other agents."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1796943132,
     "changes": [
       {
