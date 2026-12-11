@@ -1,6 +1,24 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1796943132,
+    "changes": [
+      {
+        "kind": "fixed",
+        "text": "The media widget can return to automatic source selection: click the active source chip again to deselect it. Choosing \"Automatic\" in the widget settings now also actually restores automatic behavior, instead of staying stuck on the previously picked app."
+      },
+      {
+        "kind": "fixed",
+        "text": "The note widget no longer loses the last characters you typed when the window loses focus or the app closes — pending changes are now saved right away instead of only after a short delay."
+      },
+      {
+        "kind": "fixed",
+        "text": "The live wallpaper now recovers on its own after graphics driver resets (for example during a GPU driver update). Previously the wallpaper could silently stay black on affected monitors until the app was restarted."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1796845714,
     "changes": [
       {

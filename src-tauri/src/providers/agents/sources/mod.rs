@@ -29,6 +29,7 @@ pub struct AgentPaths {
     pub grokbot_daemon: PathBuf,
     pub qoder_db: Option<PathBuf>,
     pub qoder_turn_db: Option<PathBuf>,
+    pub kilo_db: PathBuf,
 }
 
 impl AgentPaths {
@@ -77,6 +78,7 @@ impl AgentPaths {
             qoder_turn_db: appdata_buf
                 .as_ref()
                 .map(|p| p.join("com.qoder.app.stable/chat-session-turn-payload-buffer.sqlite")),
+            kilo_db: home.join(".local/share/kilo/kilo.db"),
             appdata: appdata_buf,
         }
     }
@@ -186,6 +188,7 @@ fn exes_for_cached_agent(agent: &str) -> &'static [&'static str] {
         "grok-bot" => &["grok bot"],
         "hermes" => &["hermes", "hermes-acp"],
         "qoder" => &["qoder"],
+        "kilo" => &["kilo", "kilo-desktop"],
         _ => &[],
     }
 }
@@ -278,6 +281,7 @@ pub use adapters::{
     gemini_cli::scan_gemini_cli,
     grok_bot::scan_grok_bot,
     hermes::scan_hermes,
+    kilo::scan_kilo,
     opencode::scan_opencode,
     qoder::scan_qoder,
     windsurf::scan_windsurf_cascade,

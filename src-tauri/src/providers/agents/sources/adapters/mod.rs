@@ -12,6 +12,7 @@ pub(super) mod editor_tasks;
 pub(super) mod gemini_cli;
 pub(super) mod grok_bot;
 pub(super) mod hermes;
+pub(super) mod kilo;
 pub(super) mod opencode;
 pub(super) mod qoder;
 pub(super) mod windsurf;
@@ -40,4 +41,5 @@ pub(super) const ALL_ADAPTERS: &[&dyn AgentAdapter] = &[
     &hermes::HermesAdapter,
     &grok_bot::GrokBotAdapter,
     &qoder::QoderAdapter,
+    &kilo::KiloAdapter,
 ];

@@ -40,6 +40,8 @@ const TRACKED_AGENT_EXES: &[&str] = &[
     "grok bot",
     "hermes",
     "hermes-acp",
+    "kilo",
+    "kilo-desktop",
 ];
 
 /// Indekserer kørende eksekverbare og (kun for CLI-agenten `aider`) aktive proces-sessions.
@@ -333,8 +335,31 @@ fn target_exes_for_agent(agent: &str) -> (&'static [&'static str], &str) {
                 _ => "aider",
             },
         ),
-        "cline" | "kilo" => (
+        "cline" => (
             &[
+                "code",
+                "code - insiders",
+                "vscodium",
+                "cursor",
+                "windsurf",
+                "antigravity",
+            ],
+            agent,
+        ),
+        // Kilo dækker tre slags sessioner under samme agent-id: Kilo Desktop
+        // (kilo-desktop-vinduet er forælder til kilo.exe-backend), kilo CLI i en
+        // terminal og Kilo Code-udvidelsen i VS Code-editorer (editor_tasks).
+        "kilo" => (
+            &[
+                "kilo-desktop",
+                "windowsterminal",
+                "wt",
+                "wezterm-gui",
+                "alacritty",
+                "mintty",
+                "powershell",
+                "pwsh",
+                "cmd",
                 "code",
                 "code - insiders",
                 "vscodium",

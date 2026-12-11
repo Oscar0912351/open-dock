@@ -81,6 +81,7 @@ pub fn agents_sources(window: tauri::Window) -> Result<Vec<AgentSource>, AppErro
             "Grok Bot — daemon-status",
             paths.grokbot_daemon,
         ),
+        ("kilo-db", "Kilo — sessionsdatabase", paths.kilo_db),
     ];
     // Option-stier afhænger af om APPDATA/LOCALAPPDATA findes i miljøet.
     if let Some(path) = paths.devin_db {

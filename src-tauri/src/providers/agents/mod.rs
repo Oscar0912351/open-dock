@@ -1880,6 +1880,338 @@ mod tests {
         );
     }
 
+    fn setup_kilo_db(db: &Path, now: i64) {
+        fs::create_dir_all(db.parent().unwrap()).unwrap();
+        let conn = Connection::open(db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE session (
+                id TEXT PRIMARY KEY,
+                parent_id TEXT,
+                directory TEXT NOT NULL DEFAULT '',
+                title TEXT NOT NULL DEFAULT '',
+                time_created INTEGER NOT NULL DEFAULT 0,
+                time_updated INTEGER NOT NULL DEFAULT 0,
+                time_archived INTEGER
+            );
+            CREATE TABLE message (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                time_created INTEGER NOT NULL DEFAULT 0,
+                time_updated INTEGER NOT NULL DEFAULT 0,
+                data TEXT NOT NULL
+            );
+            CREATE TABLE part (
+                id TEXT PRIMARY KEY,
+                message_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                time_created INTEGER NOT NULL DEFAULT 0,
+                time_updated INTEGER NOT NULL DEFAULT 0,
+                data TEXT NOT NULL
+            );
+            CREATE TABLE todo (
+                session_id TEXT NOT NULL,
+                content TEXT NOT NULL,
+                status TEXT NOT NULL,
+                priority TEXT NOT NULL DEFAULT 'medium',
+                position INTEGER NOT NULL DEFAULT 0,
+                time_created INTEGER NOT NULL DEFAULT 0,
+                time_updated INTEGER NOT NULL DEFAULT 0
+            );",
+        )
+        .unwrap();
+
+        let add_session = |id: &str,
+                           parent: Option<&str>,
+                           dir: &str,
+                           title: &str,
+                           updated: i64,
+                           archived: bool| {
+            conn.execute(
+                "INSERT INTO session (id, parent_id, directory, title, time_created, time_updated, time_archived) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                rusqlite::params![
+                    id,
+                    parent,
+                    dir,
+                    title,
+                    updated - 300_000,
+                    updated,
+                    if archived { Some(updated) } else { None::<i64> },
+                ],
+            )
+            .unwrap();
+        };
+        let add_message = |id: &str, sid: &str, created: i64, data: &str| {
+            conn.execute(
+                "INSERT INTO message (id, session_id, time_created, time_updated, data) VALUES (?1, ?2, ?3, ?3, ?4)",
+                rusqlite::params![id, sid, created, data],
+            )
+            .unwrap();
+        };
+        let add_part = |id: &str, mid: &str, sid: &str, updated: i64, data: &str| {
+            conn.execute(
+                "INSERT INTO part (id, message_id, session_id, time_created, time_updated, data) VALUES (?1, ?2, ?3, ?4, ?4, ?5)",
+                rusqlite::params![id, mid, sid, updated, data],
+            )
+            .unwrap();
+        };
+
+        // k1: arbejder — ufuldendt assistant-besked, frisk bash-tool-part.
+        add_session(
+            "k1",
+            None,
+            "C:/Users/oscar/Desktop/APPS",
+            "Fix bug",
+            now - 2_000,
+            false,
+        );
+        add_message(
+            "k1u",
+            "k1",
+            now - 10_000,
+            r#"{"role":"user","time":{"created":1795469190000}}"#,
+        );
+        add_message(
+            "k1a",
+            "k1",
+            now - 9_000,
+            r#"{"role":"assistant","time":{"created":1795469191000}}"#,
+        );
+        add_part(
+            "k1p",
+            "k1a",
+            "k1",
+            now - 2_000,
+            r#"{"type":"tool","tool":"bash","state":{"status":"running","input":{}}}"#,
+        );
+
+        // k2: venter — question-tool i gang.
+        add_session("k2", None, "D:/work/Proj", "Spørgsmål", now - 3_000, false);
+        add_message(
+            "k2a",
+            "k2",
+            now - 8_000,
+            r#"{"role":"assistant","time":{"created":1795469192000}}"#,
+        );
+        add_part(
+            "k2p",
+            "k2a",
+            "k2",
+            now - 3_000,
+            r#"{"type":"tool","tool":"question","state":{"status":"running","input":{}}}"#,
+        );
+
+        // k3: klar — assistant-besked afsluttet med finish=stop.
+        add_session("k3", None, "D:/work/Done", "Færdig", now - 30_000, false);
+        add_message(
+            "k3a",
+            "k3",
+            now - 30_000,
+            r#"{"role":"assistant","time":{"created":1795469160000,"completed":1795469170000},"finish":"stop"}"#,
+        );
+        add_part(
+            "k3p",
+            "k3a",
+            "k3",
+            now - 30_000,
+            r#"{"type":"step-finish","time":{"start":1795469160000,"end":1795469170000}}"#,
+        );
+
+        // k4: ufuldendt besked men al aktivitet ældre end WORKING_TIMEOUT → Idle (crash).
+        add_session(
+            "k4",
+            None,
+            "D:/work/Crash",
+            "Crashet",
+            now - 10 * 60_000,
+            false,
+        );
+        add_message(
+            "k4a",
+            "k4",
+            now - 10 * 60_000,
+            r#"{"role":"assistant","time":{"created":1795468600000}}"#,
+        );
+        add_part(
+            "k4p",
+            "k4a",
+            "k4",
+            now - 10 * 60_000,
+            r#"{"type":"tool","tool":"bash","state":{"status":"running","input":{}}}"#,
+        );
+
+        // k5: arkiveret → udelades.
+        add_session("k5", None, "D:/work/Arch", "Arkiv", now - 5_000, true);
+        add_message(
+            "k5a",
+            "k5",
+            now - 5_000,
+            r#"{"role":"assistant","time":{"created":1795469180000,"completed":1795469185000}}"#,
+        );
+
+        // k6: time_updated frisk (sessionen blev blot set), men reel aktivitet
+        // over 1 time gammel → udelades alligevel.
+        add_session("k6", None, "D:/work/Old", "Gammel", now - 5_000, false);
+        add_message(
+            "k6a",
+            "k6",
+            now - 90 * 60_000,
+            r#"{"role":"assistant","time":{"created":1795465600000,"completed":1795465605000}}"#,
+        );
+        add_part(
+            "k6p",
+            "k6a",
+            "k6",
+            now - 90 * 60_000,
+            r#"{"type":"step-finish"}"#,
+        );
+
+        // k7: arbejder med busy barn → "Kører underagent".
+        add_session(
+            "k7",
+            None,
+            "D:/work/Sub",
+            "Med underagent",
+            now - 2_500,
+            false,
+        );
+        add_message(
+            "k7a",
+            "k7",
+            now - 9_500,
+            r#"{"role":"assistant","time":{"created":1795469185500}}"#,
+        );
+        add_part(
+            "k7p",
+            "k7a",
+            "k7",
+            now - 2_500,
+            r#"{"type":"tool","tool":"task","state":{"status":"running","input":{}}}"#,
+        );
+        add_session("k7c", Some("k7"), "D:/work/Sub", "barn", now - 1_000, false);
+        add_message(
+            "k7ca",
+            "k7c",
+            now - 5_000,
+            r#"{"role":"assistant","time":{"created":1795469186000}}"#,
+        );
+        add_part(
+            "k7cp",
+            "k7ca",
+            "k7c",
+            now - 1_000,
+            r#"{"type":"tool","tool":"read","state":{"status":"running","input":{}}}"#,
+        );
+
+        // k8: klar med todo-fremgang.
+        add_session("k8", None, "D:/work/Todo", "Planlagt", now - 20_000, false);
+        add_message(
+            "k8a",
+            "k8",
+            now - 20_000,
+            r#"{"role":"assistant","time":{"created":1795469170000,"completed":1795469175000},"finish":"stop"}"#,
+        );
+        for (pos, content, status) in [
+            (0, "Undersøg kodebase", "completed"),
+            (1, "Byg adapter", "in_progress"),
+            (2, "Kør tests", "pending"),
+        ] {
+            conn.execute(
+                "INSERT INTO todo (session_id, content, status, position, time_created, time_updated) \
+                 VALUES ('k8', ?1, ?2, ?3, ?4, ?4)",
+                rusqlite::params![content, status, pos, now - 20_000],
+            )
+            .unwrap();
+        }
+
+        // k9: venter på godkendelse — plan_exit-tool i gang.
+        add_session("k9", None, "D:/work/Plan", "Plan", now - 4_000, false);
+        add_message(
+            "k9a",
+            "k9",
+            now - 7_000,
+            r#"{"role":"assistant","time":{"created":1795469183000}}"#,
+        );
+        add_part(
+            "k9p",
+            "k9a",
+            "k9",
+            now - 4_000,
+            r#"{"type":"tool","tool":"plan_exit","state":{"status":"running","input":{}}}"#,
+        );
+    }
+
+    #[test]
+    fn detects_kilo_sessions_from_sqlite() {
+        let td = TestDir::new("kilo");
+        let paths = td.paths();
+        let now: i64 = 1_795_469_200_000;
+        setup_kilo_db(&paths.kilo_db, now);
+
+        let procs = ProcessIndex::from_exes(&["kilo-desktop.exe"]);
+        let sessions = sources::scan_kilo(&paths, &procs, now);
+
+        let ids: Vec<&str> = sessions.iter().map(|s| s.id.as_str()).collect();
+        assert!(
+            !ids.contains(&"kilo:k7c"),
+            "underagent-session må ikke vises selvstændigt: {ids:?}"
+        );
+        assert!(!ids.contains(&"kilo:k5"), "arkiveret udelades: {ids:?}");
+        assert!(!ids.contains(&"kilo:k6"), "gammel udelades: {ids:?}");
+
+        let k1 = sessions.iter().find(|s| s.id == "kilo:k1").unwrap();
+        assert_eq!(k1.status, AgentStatus::Working);
+        assert_eq!(k1.detail.as_deref(), Some("Kører kommando"));
+        assert_eq!(k1.agent_label, "Kilo");
+        assert_eq!(k1.title.as_deref(), Some("Fix bug"));
+        assert_eq!(k1.project.as_deref(), Some("APPS"));
+
+        let k2 = sessions.iter().find(|s| s.id == "kilo:k2").unwrap();
+        assert_eq!(k2.status, AgentStatus::Waiting);
+        assert_eq!(k2.detail.as_deref(), Some("Stiller et spørgsmål"));
+
+        let k3 = sessions.iter().find(|s| s.id == "kilo:k3").unwrap();
+        assert_eq!(k3.status, AgentStatus::Ready);
+        assert_eq!(k3.detail.as_deref(), Some("Klar til svar"));
+
+        let k4 = sessions.iter().find(|s| s.id == "kilo:k4").unwrap();
+        assert_ne!(
+            k4.status,
+            AgentStatus::Working,
+            "crashet tur må ikke stå som arbejdende"
+        );
+        assert_eq!(k4.status, AgentStatus::Idle);
+
+        let k7 = sessions.iter().find(|s| s.id == "kilo:k7").unwrap();
+        assert_eq!(k7.status, AgentStatus::Working);
+        assert_eq!(k7.detail.as_deref(), Some("Kører underagent"));
+        assert_eq!(k7.subagent_count, 1);
+
+        let k8 = sessions.iter().find(|s| s.id == "kilo:k8").unwrap();
+        let todo = k8.todo.as_ref().expect("todo-fremgang");
+        assert_eq!(todo.done, 1);
+        assert_eq!(todo.total, 3);
+        assert_eq!(todo.current.as_deref(), Some("Byg adapter"));
+
+        let k9 = sessions.iter().find(|s| s.id == "kilo:k9").unwrap();
+        assert_eq!(k9.status, AgentStatus::Waiting);
+        assert_eq!(k9.detail.as_deref(), Some("Afventer godkendelse"));
+    }
+
+    #[test]
+    fn kilo_without_process_returns_empty() {
+        let td = TestDir::new("kilo-dead");
+        let paths = td.paths();
+        let now: i64 = 1_795_469_200_000;
+        setup_kilo_db(&paths.kilo_db, now);
+
+        let dead = sources::scan_kilo(&paths, &ProcessIndex::empty(), now);
+        assert!(
+            dead.is_empty(),
+            "ingen sessioner uden kørende proces: {dead:?}"
+        );
+    }
+
     #[test]
     #[ignore = "Kører mod brugerens rigtige lokale databaser"]
     fn live_scan_smoke() {
