@@ -310,6 +310,10 @@
   height: calc(36 * var(--u));
   display: block;
 }
+.c-spark > .curve {
+  max-width: 100%;
+  margin-inline: auto;
+}
 
 .c-wave {
   width: 100%;

@@ -12,6 +12,7 @@ import {
 import { t, useLocale } from "../shared/i18n";
 import widgetGeometry from "../shared/widgetGeometry.json";
 import type { GlassEngine } from "../shared/bindings";
+import type { Layer } from "../shared/bindings";
 import type { MotionPreset } from "../shared/bindings";
 import type { RadiusPreset } from "../shared/bindings";
 import type { ResizeBehavior } from "../shared/bindings";
@@ -68,6 +69,7 @@ interface WidgetShellProps {
   size: WidgetSize;
   theme: ThemeId;
   engine: GlassEngine;
+  layer?: Layer;
   liveBackdrop?: boolean;
   liveLuma?: number | null;
   radius?: RadiusPreset;
@@ -107,6 +109,7 @@ export function WidgetShell({
   size,
   theme,
   engine,
+  layer = "desktop",
   liveBackdrop = false,
   liveLuma = null,
   radius = "round",
@@ -343,7 +346,7 @@ export function WidgetShell({
           }
         }}
       >
-        {!scene && engine === "wallpaper" ? (
+        {!scene && engine === "wallpaper" && layer === "desktop" ? (
           <div className="glass-anchor-layer" aria-hidden="true">
             <GlassPlate
               plateRef={plateRef}
@@ -356,11 +359,7 @@ export function WidgetShell({
               wy={glass?.wy ?? 0}
             />
           </div>
-        ) : (
-          <div className="glass-anchor-layer" aria-hidden="true">
-            <div ref={plateRef} className="glass-plate" aria-hidden="true" />
-          </div>
-        )}
+        ) : null}
         <div ref={effectiveScrimRef} className="glass-scrim" aria-hidden="true" />
         <div
           className={`glass-ambient${ambientColor ? " has-ambient" : ""}`}

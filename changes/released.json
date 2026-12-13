@@ -1,6 +1,28 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1797195857,
+    "changes": [
+      {
+        "kind": "improved",
+        "text": "Settings now groups app preferences, widget options, data sources, and troubleshooting separately. Select a data source to see its status and change how it works."
+      },
+      {
+        "kind": "fixed",
+        "text": "Switching to English now updates the control center as soon as the translation loads."
+      },
+      {
+        "kind": "fixed",
+        "text": "When some widgets stay on top and others sit behind windows, Settings no longer shows one position as selected. You can now apply either position to all widgets."
+      },
+      {
+        "kind": "fixed",
+        "text": "Widgets set to always on top no longer end up behind your windows after the desktop has been clear. If one slips behind anyway, it comes back on top the next time you switch window."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1797030516,
     "changes": [
       {

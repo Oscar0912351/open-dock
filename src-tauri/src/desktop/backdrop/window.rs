@@ -223,5 +223,7 @@ pub(super) fn align_backdrop_to_widget(widget_hwnd: HWND, backdrop_hwnd: HWND, h
         )
     } {
         log::warn!("align_backdrop_to_widget SetWindowPos fejlede: {err}");
+    } else if flags.contains(SWP_SHOWWINDOW) {
+        crate::desktop::capture_protection::backdrop_shown();
     }
 }

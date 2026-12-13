@@ -1,44 +1,302 @@
 .cc-route.cc-settings {
-  max-width: 860px;
-  gap: 20px;
+  max-width: 1120px;
+  gap: 24px;
 }
 
-.cc-settings-group {
-  display: grid;
-  grid-template-columns: 128px minmax(0, 1fr);
-  gap: 16px;
+.cc-main:has(> .cc-settings) {
+  padding-bottom: 24px;
 }
 
-.cc-settings-group h2 {
-  margin: 0;
-  padding-top: 16px;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+.cc-settings-tabs {
+  display: flex;
+  gap: 28px;
+  margin-top: -12px;
+  border-bottom: 1px solid var(--c-line);
 }
 
-.cc-settings-group .cc-card {
-  box-shadow: none;
-}
-
-.cc-settings-group .cc-setting-help {
+.cc-settings-tabs button {
+  padding: 12px 0;
+  margin-bottom: -1px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  background: transparent;
   color: var(--c-ink-2);
-  line-height: 1.45;
+  font-size: 14px;
+  font-weight: 500;
+  transition: color var(--d-fast) var(--e-soft);
+}
+
+.cc-settings-tabs button:hover,
+.cc-settings-tabs button[aria-selected="true"] {
+  color: var(--c-ink-1);
+}
+
+.cc-settings-tabs button[aria-selected="true"] {
+  border-bottom-color: currentColor;
+}
+
+.cc-settings-panel h2,
+.cc-preview-choice legend {
+  margin: 0;
+  padding: 0;
+  font-family: var(--ff-display);
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+}
+
+.cc-settings-panel > section + section {
+  margin-top: 28px;
+}
+
+.cc-settings-panel .cc-setting-row {
+  min-height: 68px;
+  padding: 16px 0;
+}
+
+.cc-settings-panel h2 + .cc-setting-row {
+  border-top: 0;
+}
+
+.cc-settings-panel .cc-setting-title {
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.cc-settings-panel .cc-setting-help,
+.cc-preview-choice p {
+  color: var(--c-ink-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+  max-width: 68ch;
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
 
-.cc-settings-group .cc-setting-row > :last-child:not(.cc-setting-text) {
+.cc-settings-panel .cc-setting-row > :last-child:not(.cc-setting-text) {
   flex: none;
 }
 
-.cc-settings-group .cc-setting-row > div:has(> .cc-seg) {
-  width: 232px;
+.cc-settings-panel .cc-setting-lead {
+  align-items: center;
+}
+
+.cc-settings-panel .cc-row-icon {
+  width: 20px;
+  height: 20px;
+  color: var(--c-ink-2);
+}
+
+.cc-settings-panel .cc-setting-row > div:has(> .cc-seg) {
+  width: 208px;
   max-width: 100%;
 }
 
-.cc-settings-group .cc-seg-btn:focus-visible {
+.cc-settings-panel .cc-seg {
+  height: 36px;
+  background: var(--c-surface-1);
+}
+
+.cc-settings-panel .cc-seg-btn {
+  height: 28px;
+  font-size: 13px;
   outline-offset: -2px;
+}
+
+.cc-preview-choice {
+  min-width: 0;
+  padding: 0 0 24px;
+  margin: 0;
+  border: 0;
+}
+
+.cc-preview-choice p {
+  margin: 4px 0 16px;
+}
+
+.cc-preview-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.cc-preview-options label {
+  position: relative;
+  padding: 4px;
+  border: 2px solid var(--c-line-2);
+  border-radius: var(--c-r-l);
+  background: var(--c-surface-1);
+  cursor: pointer;
+  transition: border-color var(--d-fast) var(--e-soft);
+}
+
+.cc-preview-options label:hover {
+  border-color: var(--c-ink-2);
+}
+
+.cc-preview-options label:has(:checked) {
+  border-color: var(--c-accent);
+}
+
+.cc-preview-options label:has(:focus-visible) {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 3px;
+}
+
+.cc-preview-options input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.cc-preview-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 12px 8px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.cc-preview-label > span {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--c-line-strong);
+  color: transparent;
+}
+
+:checked ~ .cc-preview-label > span {
+  background: var(--c-accent);
+  color: var(--c-accent-ink);
+}
+
+/* Both choices show the same desktop. Only the selected property differs. */
+.cc-preview-scene {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  height: clamp(152px, 24vh, 264px);
+  border-radius: var(--c-r-m);
+  background: var(--c-studio-bg) url("../../../landing/src/assets/cover-waves.webp") center 58% / cover;
+  container-type: size;
+}
+
+.cc-mini-window {
+  display: grid;
+  grid-template-columns: 32% 1fr;
+  width: min(74cqw, 158cqh);
+  aspect-ratio: 2;
+  border: 1px solid var(--c-line-2);
+  border-radius: var(--c-r-s);
+  overflow: hidden;
+  color: var(--c-ink-1);
+  background: var(--c-canvas-solid);
+  font-size: min(2.4cqw, 5.1cqh);
+  font-weight: 500;
+  text-align: left;
+}
+
+.cc-mini-nav {
+  padding: 0.6em;
+  background: var(--c-rail-solid);
+  border-right: 1px solid var(--c-line);
+}
+
+.cc-mini-nav > * {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.5em;
+  border-radius: var(--c-r-xs);
+}
+
+.cc-mini-nav strong {
+  margin-bottom: 0.6em;
+}
+
+.cc-mini-nav img {
+  width: 1.3em;
+  height: 1.3em;
+}
+
+.cc-mini-nav .is-current {
+  background: var(--c-surface-3);
+}
+
+.cc-mini-content {
+  padding: 1em 1.3em;
+}
+
+.cc-mini-content > :first-child {
+  display: flex;
+  justify-content: flex-end;
+  gap: 1.4em;
+  color: var(--c-ink-2);
+  margin-bottom: 1.6em;
+}
+
+.cc-mini-content strong {
+  font-family: var(--ff-display);
+  font-weight: 500;
+  font-size: 1.55em;
+}
+
+.cc-mini-images {
+  margin-top: 1em;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.6em;
+}
+
+.cc-mini-images i {
+  aspect-ratio: 4 / 5;
+  background: center / cover url("../../../landing/src/assets/cover-dunes.webp");
+  border-radius: var(--c-r-xs);
+}
+
+.cc-mini-images i:nth-child(2) {
+  background-image: url("../../../landing/src/assets/cover-waves.webp");
+}
+
+.cc-mini-images i:last-child {
+  background-image: url("../../../landing/src/assets/cover-ceramic.webp");
+}
+
+[data-layer] > .cc-mini-window {
+  position: absolute;
+  right: 32%;
+  width: min(62cqw, 158cqh);
+  font-size: min(2cqw, 5.1cqh);
+  z-index: 1;
+}
+
+.cc-mini-clock {
+  position: absolute;
+  left: 68%;
+  transform: translateX(-50%);
+  top: 28%;
+  padding: 0.25em 0.55em;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--c-r-m);
+  background: var(--c-canvas);
+  backdrop-filter: blur(12px);
+  color: var(--c-ink-1);
+  font-family: var(--ff-display);
+  font-size: 8cqw;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+}
+
+[data-layer="top"] > .cc-mini-clock {
+  z-index: 2;
 }
 
 /* Update banner — only shown when an update needs attention or is downloading */
@@ -93,11 +351,15 @@
 }
 
 /* The entire row opens the corresponding drawer. */
+.cc-connections {
+  margin-top: 16px;
+}
+
 .cc-conn-row {
   width: 100%;
-  padding: 12px 16px;
+  padding: 24px 12px;
   display: grid;
-  grid-template-columns: 18px 1fr auto 14px;
+  grid-template-columns: 20px 1fr auto 14px;
   align-items: center;
   gap: 12px;
   text-align: left;
@@ -125,16 +387,16 @@
   max-width: 20ch;
   text-align: right;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.38;
 }
 
-.cc-conn-meta.is-ok {
-  color: var(--c-ink-1);
+.cc-conn-meta .cc-conn-pill {
+  font-size: inherit;
 }
 
-.cc-conn-meta.is-warn {
-  color: var(--c-warn);
+.cc-conn-meta .is-muted {
+  color: var(--c-ink-2);
 }
 
 .cc-conn-dot {
@@ -145,11 +407,11 @@
   flex: none;
 }
 
-.cc-conn-pill.is-ok .cc-conn-dot {
+.is-ok > .cc-conn-dot {
   background: var(--c-ok);
 }
 
-.cc-conn-pill.is-warn .cc-conn-dot {
+.is-warn > .cc-conn-dot {
   background: var(--c-warn);
 }
 
@@ -200,7 +462,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 10px;
+  padding: 16px 0;
   border-top: 1px solid var(--c-line);
   flex-wrap: wrap;
 }
@@ -590,19 +852,32 @@
   padding-left: 30px;
 }
 
-@media (max-width: 940px) {
-  .cc-settings-group {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
+@media (max-height: 700px) {
+  .cc-route.cc-settings {
+    gap: 16px;
   }
 
-  .cc-settings-group h2 {
-    padding-top: 0;
+  .cc-preview-choice {
+    padding-bottom: 12px;
+  }
+
+  .cc-settings-panel .cc-setting-row {
+    padding-block: 12px;
+    min-height: 60px;
   }
 }
 
 @media (max-width: 800px) {
-  .cc-settings-group .cc-setting-row,
+  .cc-settings-tabs {
+    flex-wrap: wrap;
+    gap: 4px 16px;
+  }
+
+  .cc-preview-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cc-settings-panel .cc-setting-row,
   .cc-update-banner,
   .cc-update-banner-action {
     flex-wrap: wrap;

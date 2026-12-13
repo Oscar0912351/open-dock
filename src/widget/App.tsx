@@ -179,6 +179,7 @@ export function WidgetApp({ id }: WidgetAppProps) {
         size={size}
         theme={theme}
         engine={engine}
+        layer={instance?.layer}
         liveBackdrop={liveBackdrop}
         liveLuma={liveBackdrop ? liveLuma : null}
         radius={appearance?.radius ?? "round"}

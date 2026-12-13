@@ -2,13 +2,7 @@ import { CaretRight } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import type { StatusTone } from "./hooks";
 
-export function StatusPill({
-  tone,
-  label,
-}: {
-  tone: StatusTone;
-  label: string;
-}) {
+export function StatusPill({ tone, label }: { tone: StatusTone; label: string }) {
   return (
     <span className={`cc-conn-pill is-${tone}`}>
       <span className="cc-conn-dot" aria-hidden="true" />
@@ -34,12 +28,16 @@ export function ConnectionRow({
 }) {
   return (
     <button type="button" className="cc-conn-row" aria-haspopup="dialog" onClick={onClick}>
-      <span className="cc-row-icon" aria-hidden="true">{icon}</span>
+      <span className="cc-row-icon" aria-hidden="true">
+        {icon}
+      </span>
       <span className="cc-setting-text">
         <span className="cc-setting-title">{title}</span>
         <span className="cc-setting-help">{help}</span>
       </span>
-      <span className={`cc-conn-meta is-${tone}`}>{meta}</span>
+      <span className="cc-conn-meta">
+        <StatusPill tone={tone} label={meta} />
+      </span>
       <CaretRight size={14} aria-hidden="true" />
     </button>
   );

@@ -48,8 +48,9 @@ pub struct IDisplayGraphicsCaptureSession(windows_core::IUnknown);
 
 unsafe impl Interface for IDisplayGraphicsCaptureSession {
     type Vtable = IDisplayGraphicsCaptureSession_Vtbl;
+    // Match the GuidAttribute in Windows.Graphics.winmd (IDisplayGraphicsCaptureSession).
     const IID: windows_core::GUID =
-        windows_core::GUID::from_u128(0xbba40d9b_218a_587d_8580_2701a74c0525);
+        windows_core::GUID::from_values(3146905115, 8586, 22653, [133, 128, 39, 1, 167, 76, 5, 37]);
 }
 
 impl RuntimeType for IDisplayGraphicsCaptureSession {

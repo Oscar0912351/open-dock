@@ -56,7 +56,7 @@ export function Sparkline({
   return (
     <svg className="curve" viewBox={`0 0 ${width} ${height}`} style={style} aria-hidden="true">
       <defs>
-        <linearGradient id={`${id}-h`} x1="0" x2="1">
+        <linearGradient id={`${id}-h`} gradientUnits="userSpaceOnUse" x1={startX} x2={last[0]}>
           <stop
             offset="0"
             style={{ stopColor: "var(--curve-ink)", stopOpacity: theme === "aurora" ? 0.35 : 1 }}

@@ -136,6 +136,12 @@ pub fn registry_revision() -> u64 {
     REGISTRY_REVISION.load(Ordering::Acquire)
 }
 
+pub(super) fn backdrop_shown() {
+    // WGC can accept a hidden HWND before DWM has a visual to exclude.
+    // Rebind the list on show, without changing global display affinity.
+    REGISTRY_REVISION.fetch_add(1, Ordering::AcqRel);
+}
+
 pub fn registered_hwnds() -> Vec<HWND> {
     WINDOWS.lock().keys().map(|raw| HWND(*raw as _)).collect()
 }
