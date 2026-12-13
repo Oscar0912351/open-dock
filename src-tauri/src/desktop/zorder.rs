@@ -18,10 +18,10 @@ use windows::Win32::{
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::{
             BeginDeferWindowPos, DeferWindowPos, EndDeferWindowPos, GetWindowLongPtrW,
-            GetWindowRect, SetForegroundWindow, SetWindowPos, GWL_EXSTYLE, HWND_BOTTOM,
-            HWND_NOTOPMOST, HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-            SWP_NOZORDER, SWP_SHOWWINDOW, WINDOWPOS, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_SHOWWINDOW,
-            WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING, WS_EX_TOPMOST,
+            GetWindowRect, IsWindowVisible, SetForegroundWindow, SetWindowPos, GWL_EXSTYLE,
+            HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
+            SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, WINDOWPOS, WM_MOUSEACTIVATE, WM_NCDESTROY,
+            WM_SHOWWINDOW, WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING, WS_EX_TOPMOST,
         },
     },
 };
@@ -485,12 +485,52 @@ fn registry_snapshot() -> Vec<(HWND, Arc<HwndState>)> {
         .collect()
 }
 
+/// Every placement runs on the UI thread and reads the state when it runs.
+/// A decision made on another thread could land after a newer one and leave
+/// an "always on top" widget at the bottom.
 fn place(hwnd: HWND, layer: Layer) -> windows::core::Result<()> {
+    if let Some(app) = super::app_handle().filter(|_| !super::is_ui_thread()) {
+        let raw = hwnd.0 as isize;
+        match app.run_on_main_thread(move || {
+            if let Err(error) = place_now(HWND(raw as _), layer) {
+                log::error!("Kunne ikke placere widget i z-ordenen: {error}");
+            }
+        }) {
+            Ok(()) => return Ok(()),
+            Err(error) => log::warn!("Kunne ikke sende z-orden til UI-tråden: {error}"),
+        }
+    }
+    place_now(hwnd, layer)
+}
+
+/// Windows or a stray call can leave a widget below its layer. Asked only
+/// when the user switches window: one style read per widget.
+pub fn ensure_topmost() {
+    for (hwnd, state) in registry_snapshot() {
+        let layer = state.placed_layer();
+        let want_top = state.overlay_active.load(Ordering::Acquire)
+            || layer == Layer::Top
+            || (layer == Layer::Desktop && show_desktop());
+        if !want_top || !unsafe { IsWindowVisible(hwnd).as_bool() } {
+            continue;
+        }
+        let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
+        if (ex & WS_EX_TOPMOST.0) != 0 {
+            continue;
+        }
+        log::warn!(
+            "{} var faldet ud af altid øverst; lægger den øverst igen",
+            state.label
+        );
+        if let Err(error) = place(hwnd, state.layer()) {
+            log::error!("Kunne ikke lægge {} øverst igen: {error}", state.label);
+        }
+    }
+}
+
+fn place_now(hwnd: HWND, layer: Layer) -> windows::core::Result<()> {
     let state = state_for(hwnd);
-    let layer = match &state {
-        Some(s) if s.scene.load(Ordering::Acquire) => Layer::Desktop,
-        _ => layer,
-    };
+    let layer = state.as_ref().map_or(layer, |s| s.placed_layer());
     let overlay = state
         .as_ref()
         .map(|s| s.overlay_active.load(Ordering::Acquire))

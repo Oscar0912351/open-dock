@@ -1,3 +1,46 @@
+.cc-route.cc-settings {
+  max-width: 860px;
+  gap: 20px;
+}
+
+.cc-settings-group {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  gap: 16px;
+}
+
+.cc-settings-group h2 {
+  margin: 0;
+  padding-top: 16px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.cc-settings-group .cc-card {
+  box-shadow: none;
+}
+
+.cc-settings-group .cc-setting-help {
+  color: var(--c-ink-2);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.cc-settings-group .cc-setting-row > :last-child:not(.cc-setting-text) {
+  flex: none;
+}
+
+.cc-settings-group .cc-setting-row > div:has(> .cc-seg) {
+  width: 232px;
+  max-width: 100%;
+}
+
+.cc-settings-group .cc-seg-btn:focus-visible {
+  outline-offset: -2px;
+}
+
 /* Update banner — only shown when an update needs attention or is downloading */
 .cc-update-banner {
   display: flex;
@@ -40,6 +83,7 @@
   font-size: 12px;
   color: var(--c-ink-2);
   line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .cc-update-banner-action {
@@ -48,54 +92,45 @@
   gap: 8px;
 }
 
-/* Connections list rows — same clean typographic rhythm as Generelt */
+/* The entire row opens the corresponding drawer. */
 .cc-conn-row {
-  min-height: 58px;
+  width: 100%;
   padding: 12px 16px;
-  display: flex;
+  display: grid;
+  grid-template-columns: 18px 1fr auto 14px;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
+  text-align: left;
+  color: var(--c-ink-2);
+  background: transparent;
+  border: 0;
   border-top: 1px solid var(--c-line);
+  cursor: pointer;
+  transition: background var(--d-fast) var(--e-soft);
 }
 
 .cc-conn-row:first-child {
   border-top: 0;
 }
 
-.cc-conn-copy {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.cc-conn-row:hover {
+  background: var(--c-surface-2);
 }
 
-.cc-conn-title {
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--c-ink-1);
-  line-height: 1.25;
+.cc-window .cc-conn-row:focus-visible {
+  outline-offset: -3px;
 }
 
 .cc-conn-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  max-width: 20ch;
+  text-align: right;
+  overflow-wrap: anywhere;
   font-size: 12px;
-  color: var(--c-ink-3);
   line-height: 1.38;
-  min-width: 0;
-}
-
-.cc-conn-meta > span:last-child {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .cc-conn-meta.is-ok {
-  color: var(--c-ink-2);
+  color: var(--c-ink-1);
 }
 
 .cc-conn-meta.is-warn {
@@ -110,12 +145,10 @@
   flex: none;
 }
 
-.cc-conn-meta.is-ok .cc-conn-dot,
 .cc-conn-pill.is-ok .cc-conn-dot {
   background: var(--c-ok);
 }
 
-.cc-conn-meta.is-warn .cc-conn-dot,
 .cc-conn-pill.is-warn .cc-conn-dot {
   background: var(--c-warn);
 }
@@ -138,21 +171,6 @@
   color: var(--c-warn);
 }
 
-.cc-conn-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-}
-
-/* Support row */
-.cc-support-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
 /* Inline errors in settings cards & drawers */
 .cc-inline-error {
   padding: 10px 12px;
@@ -171,53 +189,10 @@
   border-radius: 0;
 }
 
-/* About card */
-.cc-about-hero {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 16px;
-  flex-wrap: wrap;
-}
-
-.cc-about-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-.cc-about-meta {
-  min-width: 0;
-}
-
-.cc-about-meta h3 {
-  margin: 0;
-  font-size: 14.5px;
-  font-weight: 600;
-  color: var(--c-ink-1);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.cc-about-sub {
-  margin: 3px 0 0;
-  font-size: 12px;
-  color: var(--c-ink-3);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
 .cc-about-stats {
+  color: var(--c-ink-2);
+  font-size: 12.5px;
   font-variant-numeric: tabular-nums;
-}
-
-.cc-about-update {
-  flex: none;
 }
 
 .cc-about-footer {
@@ -232,11 +207,15 @@
 
 .cc-about-footer-group {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
 }
 
 .cc-danger-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   height: 26px;
   padding: 0 10px;
   border: 1px solid transparent;
@@ -607,22 +586,37 @@
   margin-top: 1px;
 }
 
-.cc-conn-row > .cc-row-icon {
-  align-self: flex-start;
-  margin-top: 2px;
-  margin-right: -4px;
-}
-
 .cc-setting-row.is-stacked > .cc-setting-lead + div {
   padding-left: 30px;
 }
 
-.cc-btn-caret {
-  opacity: 0.6;
+@media (max-width: 940px) {
+  .cc-settings-group {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .cc-settings-group h2 {
+    padding-top: 0;
+  }
 }
 
-.cc-danger-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+@media (max-width: 800px) {
+  .cc-settings-group .cc-setting-row,
+  .cc-update-banner,
+  .cc-update-banner-action {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .cc-conn-row {
+    grid-template-columns: 18px 1fr 14px;
+    row-gap: 4px;
+  }
+
+  .cc-conn-meta {
+    grid-area: 2 / 2;
+    max-width: none;
+    text-align: left;
+  }
 }

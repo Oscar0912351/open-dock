@@ -39,7 +39,8 @@ export function setLocale(locale: Locale) {
 }
 
 export function getLocale(): Locale {
-  return currentLocale;
+  // Snapshot'et skal skifte, når de engelske tekster er klar, ikke før.
+  return currentLocale === "en" && !enMessages ? "da" : currentLocale;
 }
 
 export function subscribeLocale(listener: () => void): () => void {

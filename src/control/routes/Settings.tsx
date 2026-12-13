@@ -1,33 +1,26 @@
 import {
   ArrowCounterClockwise,
-  Camera,
-  CaretRight,
   Check,
   Copy,
   FolderOpen,
   Headset,
-  Lifebuoy,
-  Palette,
-  Power,
+  Moon,
   Robot,
   SignOut,
-  Stack,
+  Sun,
   Thermometer,
-  Translate,
 } from "@phosphor-icons/react";
 import { useState } from "react";
 import type { ControlTheme, Language, Layer } from "../../shared/bindings";
 import { formatBytes } from "../../shared/format";
 import { t } from "../../shared/i18n";
-import { DockLogo } from "../../shared/icons/DockLogo";
 import { ipc } from "../../shared/ipc";
-import { errorMessage, fireIpc, reportFailure } from "../../shared/logging";
+import { errorMessage, reportFailure } from "../../shared/logging";
 import { Button } from "../components/Button";
 import { Card, SettingRow } from "../components/Card";
 import { ConfirmDialog, Drawer } from "../components/Drawer";
 import { LogViewer } from "../components/LogViewer";
 import { Segmented } from "../components/Segmented";
-import { Select } from "../components/Select";
 import { Switch } from "../components/Switch";
 import { runIpc } from "../runIpc";
 import { useControlStore } from "../store";
@@ -44,7 +37,7 @@ import {
   useDiscordRpc,
   useUpdateStatus,
 } from "./settings/hooks";
-import { UpdateBanner } from "./settings/UpdateBanner";
+import { UpdateAction, UpdateBanner } from "./settings/UpdateBanner";
 
 type SettingsDrawer = "discord" | "sensor" | "agents" | "logs" | null;
 
@@ -81,10 +74,6 @@ export function Settings() {
 
   const widgetLayer: Layer | null = widgets.at(0)?.layer ?? null;
   const layersMixed = widgets.some((w) => w.layer !== widgetLayer);
-  const LAYER_HELP: Record<Layer, string> = {
-    desktop: t("layer.desktopHelp"),
-    top: t("layer.topHelp"),
-  };
 
   const handleCopyReport = async () => {
     if (reportState === "copying") return;
@@ -102,108 +91,78 @@ export function Settings() {
     }
   };
 
-  const discordMeta = discord.linked
-    ? `${discord.displayName} · ${discord.statusLabel}`
-    : discord.hasError
-      ? t("settings.statusActionNeeded")
-      : t("discord.rowSummary");
+  const discordMeta = discord.busy === "connect"
+    ? t("discord.rpcConnectingShort")
+    : discord.connected
+      ? discord.displayName
+      : discord.statusLabel;
 
-  const agentsMeta = !general.agentsEnabled
-    ? t("agents.summaryDisabled")
-    : agentSources.error
-      ? t("agents.summaryError")
-      : agentSources.sources === null
-        ? t("settings.statusChecking")
-        : t("agents.summaryFound", { n: agentSources.foundCount });
-
-  const statsText = appStats
-    ? `${CPU_FMT.format(appStats.cpuPct)}\u202F% CPU · ${formatBytes(appStats.memBytes)}`
-    : null;
+  function agentStatusLabel(enabled: boolean) {
+    if (!enabled) return t("agents.summaryDisabled");
+    if (agentSources.error) return t("agents.summaryError");
+    if (!agentSources.sources) return t("settings.statusChecking");
+    if (!agentSources.foundCount) return t("agents.summaryEmpty");
+    return t("agents.summaryFound", { n: agentSources.foundCount });
+  }
 
   return (
-    <div className="cc-route is-narrow">
-      <div className="cc-page-header">
-        <div className="cc-page-header-copy">
-          <h1 className="cc-page-title">{t("settings.title")}</h1>
-          <p className="cc-page-subtitle">{t("settings.subtitle")}</p>
-        </div>
-      </div>
-
+    <div className="cc-route cc-settings">
+      <h1 className="cc-page-title">{t("settings.title")}</h1>
       <UpdateBanner update={update} />
 
-      {/* Generelt */}
-      <section className="cc-section">
-        <span className="cc-section-label">{t("settings.general")}</span>
+      <section className="cc-settings-group">
+        <h2>{t("settings.general")}</h2>
         <Card compact>
-          <SettingRow
-            icon={<Palette size={18} />}
-            title={t("settings.uiTheme")}
-            help={t("settings.uiThemeHelp")}
-          >
+          <SettingRow title={t("settings.uiTheme")} help={t("settings.uiThemeHelp")}>
             <Segmented<ControlTheme>
+              fullWidth
               value={general.controlTheme}
               ariaLabel={t("settings.uiTheme")}
               options={[
-                { value: "dark", label: t("settings.uiThemeDark") },
-                { value: "light", label: t("settings.uiThemeLight") },
+                { value: "dark", label: t("settings.uiThemeDark"), icon: <Moon size={14} aria-hidden /> },
+                { value: "light", label: t("settings.uiThemeLight"), icon: <Sun size={14} aria-hidden /> },
               ]}
               onChange={(controlTheme) => runIpc(ipc.generalPatch({ controlTheme }), "general_patch")}
             />
           </SettingRow>
 
-          <SettingRow icon={<Translate size={18} />} title={t("settings.language")}>
-            <div style={{ width: 170 }}>
-              <Select<Language>
-                value={general.language}
-                ariaLabel={t("settings.language")}
-                options={[
-                  { value: "da", label: "Dansk" },
-                  { value: "en", label: "English" },
-                ]}
-                onChange={(language) => runIpc(ipc.generalPatch({ language }), "general_patch")}
-              />
-            </div>
+          <SettingRow title={t("settings.language")}>
+            <Segmented<Language>
+              fullWidth
+              value={general.language}
+              ariaLabel={t("settings.language")}
+              options={[
+                { value: "da", label: t("settings.danish") },
+                { value: "en", label: t("settings.english") },
+              ]}
+              onChange={(language) => runIpc(ipc.generalPatch({ language }), "general_patch")}
+            />
           </SettingRow>
 
-          <SettingRow
-            icon={<Power size={18} />}
-            title={t("settings.autostart")}
-            help={t("settings.autostartHelp")}
-          >
+          <SettingRow title={t("settings.autostart")} help={t("settings.autostartHelp")}>
             <Switch
               checked={general.autostart}
               ariaLabel={t("settings.autostart")}
               onChange={(autostart) => runIpc(ipc.generalPatch({ autostart }), "general_patch")}
             />
           </SettingRow>
+        </Card>
+      </section>
 
-          <SettingRow
-            icon={<Camera size={18} />}
-            title={t("settings.includeInCapture")}
-            help={t("settings.includeInCaptureHelp")}
-          >
-            <Switch
-              checked={general.includeInCapture}
-              ariaLabel={t("settings.includeInCapture")}
-              onChange={(includeInCapture) =>
-                runIpc(ipc.generalPatch({ includeInCapture }), "general_patch")
-              }
-            />
-          </SettingRow>
-
+      <section className="cc-settings-group">
+        <h2>{t("settings.widgets")}</h2>
+        <Card compact>
           {widgetLayer !== null && (
             <SettingRow
-              icon={<Stack size={18} />}
               title={t("settings.widgetLayer")}
-              help={layersMixed ? t("settings.widgetLayerMixed") : LAYER_HELP[widgetLayer]}
-              stacked
+              help={layersMixed ? t("settings.widgetLayerMixed") : t("settings.widgetLayerHelp")}
             >
               <Segmented<Layer>
-                value={widgetLayer}
+                value={layersMixed ? null : widgetLayer}
                 ariaLabel={t("settings.widgetLayer")}
                 fullWidth
                 options={[
-                  { value: "desktop", label: t("layer.desktop") },
+                  { value: "desktop", label: t("settings.behindWindows") },
                   { value: "top", label: t("layer.top") },
                 ]}
                 onChange={(layer) => {
@@ -216,116 +175,76 @@ export function Settings() {
               />
             </SettingRow>
           )}
+          <SettingRow
+            title={t("settings.includeInCapture")}
+            help={t("settings.includeInCaptureHelp")}
+          >
+            <Switch
+              checked={general.includeInCapture}
+              ariaLabel={t("settings.includeInCapture")}
+              onChange={(includeInCapture) =>
+                runIpc(ipc.generalPatch({ includeInCapture }), "general_patch")
+              }
+            />
+          </SettingRow>
         </Card>
       </section>
 
-      {/* Forbindelser */}
-      <section className="cc-section">
-        <span className="cc-section-label">{t("discord.rpcSection")}</span>
+      <section className="cc-settings-group">
+        <h2>{t("settings.sources")}</h2>
         <Card compact>
           <ConnectionRow
             icon={<Headset size={18} />}
             title={t("discord.rpcTitle")}
+            help={t("discord.rowSummary")}
             meta={discordMeta}
-            tone={discord.linked || discord.hasError ? discord.tone : undefined}
-            showDot={discord.linked || discord.hasError}
-          >
-            {discord.linked || discord.hasError ? (
-              <Button variant="ghost" onClick={() => setOpenDrawer("discord")}>
-                {t("settings.manage")}
-                <CaretRight className="cc-btn-caret" size={12} weight="bold" aria-hidden="true" />
-              </Button>
-            ) : (
-              <>
-                <Button variant="ghost" onClick={() => setOpenDrawer("discord")}>
-                  {t("settings.setUp")}
-                  <CaretRight className="cc-btn-caret" size={12} weight="bold" aria-hidden="true" />
-                </Button>
-                <Button
-                  variant="secondary"
-                  disabled={discord.busy !== null || discord.status === null}
-                  onClick={() => {
-                    void discord.connectCentral().then((ok) => {
-                      if (!ok) setOpenDrawer("discord");
-                    });
-                  }}
-                >
-                  {discord.busy === "connect"
-                    ? t("discord.rpcConnectingShort")
-                    : t("discord.rpcConnectShort")}
-                </Button>
-              </>
-            )}
-          </ConnectionRow>
-
+            tone={discord.tone}
+            onClick={() => setOpenDrawer("discord")}
+          />
           <ConnectionRow
             icon={<Thermometer size={18} />}
             title={t("settings.cpuSensor")}
-            meta={sensor.summary}
+            help={t("settings.cpuSensorDrawerSubtitle")}
+            meta={sensor.statusLabel}
             tone={sensor.tone}
-            showDot={sensor.isActive || sensor.tone === "warn"}
-          >
-            <Button variant="ghost" onClick={() => setOpenDrawer("sensor")}>
-              {sensor.isInstalled || sensor.isUnsupported
-                ? t("settings.manage")
-                : t("settings.setUp")}
-              <CaretRight className="cc-btn-caret" size={12} weight="bold" aria-hidden="true" />
-            </Button>
-          </ConnectionRow>
-
+            onClick={() => setOpenDrawer("sensor")}
+          />
           <ConnectionRow
             icon={<Robot size={18} />}
             title={t("agents.drawerTitle")}
-            meta={agentsMeta}
-            tone={agentSources.error ? "warn" : undefined}
-            showDot={Boolean(agentSources.error)}
-          >
-            <Switch
-              checked={general.agentsEnabled}
-              ariaLabel={t("agents.enabled")}
-              onChange={(agentsEnabled) =>
-                runIpc(ipc.generalPatch({ agentsEnabled }), "general_patch")
-              }
-            />
-            <Button variant="ghost" onClick={() => setOpenDrawer("agents")}>
-              {t("agents.sourcesBtn")}
-              <CaretRight className="cc-btn-caret" size={12} weight="bold" aria-hidden="true" />
-            </Button>
-          </ConnectionRow>
+            help={t("agents.drawerSubtitle")}
+            meta={agentStatusLabel(general.agentsEnabled)}
+            tone={general.agentsEnabled && agentSources.error ? "warn" : undefined}
+            onClick={() => setOpenDrawer("agents")}
+          />
         </Card>
       </section>
 
-      {/* Hjælp */}
-      <section className="cc-section">
-        <span className="cc-section-label">{t("settings.support")}</span>
+      <section className="cc-settings-group">
+        <h2>{t("settings.support")}</h2>
         <Card compact>
-          <SettingRow
-            icon={<Lifebuoy size={18} />}
-            title={t("settings.supportTitle")}
-            help={t("logs.help")}
-          >
-            <div className="cc-support-actions">
-              <Button
-                variant="secondary"
-                disabled={reportState === "copying"}
-                onClick={() => void handleCopyReport()}
-              >
-                {reportState === "copied" ? (
-                  <Check size={14} weight="bold" aria-hidden="true" />
-                ) : (
-                  <Copy size={14} aria-hidden="true" />
-                )}
-                {reportState === "copied"
-                  ? t("settings.reportCopied")
-                  : reportState === "copying"
-                    ? t("settings.reportCopying")
-                    : t("settings.copyReport")}
-              </Button>
-              <Button variant="ghost" onClick={() => setOpenDrawer("logs")}>
-                {t("settings.viewLog")}
-                <CaretRight className="cc-btn-caret" size={12} weight="bold" aria-hidden="true" />
-              </Button>
-            </div>
+          <SettingRow title={t("logs.title")} help={t("logs.help")}>
+            <Button onClick={() => setOpenDrawer("logs")} aria-haspopup="dialog">
+              {t("settings.viewLog")}
+            </Button>
+          </SettingRow>
+          <SettingRow title={t("settings.supportTitle")} help={t("settings.reportHelp")}>
+            <Button
+              disabled={reportState === "copying"}
+              aria-live="polite"
+              onClick={() => void handleCopyReport()}
+            >
+              {reportState === "copied" ? (
+                <Check size={14} weight="bold" aria-hidden="true" />
+              ) : (
+                <Copy size={14} aria-hidden="true" />
+              )}
+              {reportState === "copied"
+                ? t("settings.reportCopied")
+                : reportState === "copying"
+                  ? t("settings.reportCopying")
+                  : t("settings.copyReport")}
+            </Button>
           </SettingRow>
           {reportError && (
             <div className="cc-inline-error is-flush" role="alert">
@@ -335,71 +254,27 @@ export function Settings() {
         </Card>
       </section>
 
-      {/* Om */}
-      <section className="cc-section">
-        <span className="cc-section-label">{t("settings.about")}</span>
+      <section className="cc-settings-group">
+        <h2>{t("settings.about")}</h2>
         <Card compact>
-          <div className="cc-about-hero">
-            <div className="cc-about-brand">
-              <DockLogo size={32} />
-              <div className="cc-about-meta">
-                <h3>
-                  <span>{t("app.name")}</span>
-                  <span className="cc-titlebar-version">v{appVersion}</span>
-                </h3>
-                <p className="cc-about-sub">
-                  <span>{update.statusLabel}</span>
-                  {update.info?.currentBuildId != null && (
-                    <span className="cc-about-stats">
-                      · {t("settings.aboutBuild", { date: formatBuildDate(update.info.currentBuildId) })}
-                    </span>
-                  )}
-                  {statsText && <span className="cc-about-stats">· {statsText}</span>}
-                </p>
-              </div>
-            </div>
-
-            {update.state !== "dev" && (
-              <div className="cc-about-update">
-                {update.state === "ready" ? (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    disabled={update.busy !== null}
-                    onClick={() => void update.install()}
-                  >
-                    {update.busy === "install"
-                      ? t("settings.updateInstalling")
-                      : t("settings.updateRestart")}
-                  </Button>
-                ) : update.downloading ? (
-                  <Button variant="secondary" size="sm" disabled>
-                    {update.downloadPct !== null
-                      ? t("settings.updateDownloading", { pct: update.downloadPct })
-                      : t("settings.updateStatusDownloading")}
-                  </Button>
-                ) : (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={update.busy !== null}
-                    onClick={() => void update.check()}
-                  >
-                    {update.busy === "check"
-                      ? t("settings.updateChecking")
-                      : update.state === "failed"
-                        ? t("settings.updateRetry")
-                        : t("settings.updateCheck")}
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {update.error && (
-            <div className="cc-inline-error is-flush" role="alert">
-              {update.error}
-            </div>
+          <SettingRow
+            title={t("settings.version", { version: appVersion })}
+            meta={update.info?.currentBuildId != null
+              ? formatBuildDate(update.info.currentBuildId)
+              : undefined}
+            help={update.error || update.statusLabel}
+          >
+            <UpdateAction update={update} />
+          </SettingRow>
+          {appStats && (
+            <SettingRow title={t("settings.resources")}>
+              <span className="cc-about-stats">
+                {t("settings.usage", {
+                  cpu: CPU_FMT.format(appStats.cpuPct),
+                  memory: formatBytes(appStats.memBytes),
+                })}
+              </span>
+            </SettingRow>
           )}
 
           <div className="cc-about-footer">
@@ -407,7 +282,7 @@ export function Settings() {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => fireIpc(ipc.appOpenFolder("data"), "app_open_folder (data)")}
+                onClick={() => runIpc(ipc.appOpenFolder("data"), "app_open_folder (data)")}
               >
                 <FolderOpen size={14} aria-hidden="true" />
                 {t("settings.openDataFolder")}

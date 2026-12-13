@@ -4,7 +4,7 @@ import type { Config } from "../shared/bindings";
 import type { MonitorInfo } from "../shared/bindings";
 import type { WidgetInstance } from "../shared/bindings";
 import type { WidgetPlacement } from "../shared/bindings";
-import { setLocale, t, type Locale } from "../shared/i18n";
+import { getLocale, setLocale, subscribeLocale, t, type Locale } from "../shared/i18n";
 import { ipc, on, subscribeAll } from "../shared/ipc";
 import { reportFailure } from "../shared/logging";
 import { replaceEqualDeep } from "../shared/structuralShare";
@@ -161,6 +161,9 @@ export function showUndoRemoveToast(instance: WidgetInstance) {
 export function initControlStore(): () => void {
   let active = true;
   const store = useControlStore.getState();
+  const unsubscribeLocale = subscribeLocale(() => {
+    useControlStore.setState({ locale: getLocale() });
+  });
 
   const applyConfig = (cfg: Config) => {
     setLocale(cfg.general.language);
@@ -170,7 +173,7 @@ export function initControlStore(): () => void {
         cfg.widgets.some((w) => w.id === prev.selectedWidgetId);
       return {
         config: replaceEqualDeep(prev.config, cfg),
-        locale: cfg.general.language,
+        locale: getLocale(),
         selectedWidgetId: stillExists ? prev.selectedWidgetId : null,
       };
     });
@@ -251,6 +254,7 @@ export function initControlStore(): () => void {
 
   return () => {
     active = false;
+    unsubscribeLocale();
     disposeListeners();
   };
 }

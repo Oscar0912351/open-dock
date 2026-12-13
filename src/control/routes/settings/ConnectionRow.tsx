@@ -1,3 +1,4 @@
+import { CaretRight } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import type { StatusTone } from "./hooks";
 
@@ -18,34 +19,28 @@ export function StatusPill({
 
 export function ConnectionRow({
   title,
+  help,
   meta,
-  tone,
-  showDot = false,
+  tone = "muted",
   icon,
-  children,
+  onClick,
 }: {
-  icon?: ReactNode;
+  icon: ReactNode;
   title: string;
-  meta: ReactNode;
+  help: string;
+  meta: string;
   tone?: StatusTone;
-  showDot?: boolean;
-  children?: ReactNode;
+  onClick: () => void;
 }) {
   return (
-    <div className="cc-conn-row">
-      {icon && (
-        <span className="cc-row-icon" aria-hidden="true">
-          {icon}
-        </span>
-      )}
-      <div className="cc-conn-copy">
-        <span className="cc-conn-title">{title}</span>
-        <span className={`cc-conn-meta${tone ? ` is-${tone}` : ""}`}>
-          {showDot && <span className="cc-conn-dot" aria-hidden="true" />}
-          <span>{meta}</span>
-        </span>
-      </div>
-      {children !== undefined && <div className="cc-conn-actions">{children}</div>}
-    </div>
+    <button type="button" className="cc-conn-row" aria-haspopup="dialog" onClick={onClick}>
+      <span className="cc-row-icon" aria-hidden="true">{icon}</span>
+      <span className="cc-setting-text">
+        <span className="cc-setting-title">{title}</span>
+        <span className="cc-setting-help">{help}</span>
+      </span>
+      <span className={`cc-conn-meta is-${tone}`}>{meta}</span>
+      <CaretRight size={14} aria-hidden="true" />
+    </button>
   );
 }

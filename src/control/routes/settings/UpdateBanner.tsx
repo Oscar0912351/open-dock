@@ -3,11 +3,40 @@ import { Button } from "../../components/Button";
 import { useControlStore } from "../../store";
 import type { useUpdateStatus } from "./hooks";
 
-export function UpdateBanner({
-  update,
-}: {
+interface UpdateProps {
   update: ReturnType<typeof useUpdateStatus>;
-}) {
+}
+
+export function UpdateAction({ update }: UpdateProps) {
+  if (update.state === "dev") return null;
+  if (update.state === "ready") {
+    return (
+      <Button variant="primary" disabled={update.busy !== null} onClick={() => void update.install()}>
+        {update.busy === "install" ? t("settings.updateInstalling") : t("settings.updateRestart")}
+      </Button>
+    );
+  }
+  if (update.downloading) {
+    return (
+      <Button disabled>
+        {update.downloadPct !== null
+          ? t("settings.updateDownloading", { pct: update.downloadPct })
+          : t("settings.updateStatusDownloading")}
+      </Button>
+    );
+  }
+  return (
+    <Button disabled={update.busy !== null} onClick={() => void update.check()}>
+      {update.busy === "check"
+        ? t("settings.updateChecking")
+        : update.state === "failed" || update.error
+          ? t("settings.updateRetry")
+          : t("settings.updateCheck")}
+    </Button>
+  );
+}
+
+export function UpdateBanner({ update }: UpdateProps) {
   const openNotes = useControlStore((s) => s.setPendingNotesOpen);
   if (!update.showBanner) return null;
 
@@ -31,33 +60,7 @@ export function UpdateBanner({
             {t("whatsNew.show")}
           </Button>
         )}
-        {isReady ? (
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={update.busy !== null}
-            onClick={() => void update.install()}
-          >
-            {update.busy === "install"
-              ? t("settings.updateInstalling")
-              : t("settings.updateRestart")}
-          </Button>
-        ) : update.downloading ? (
-          <Button variant="secondary" size="sm" disabled>
-            {update.downloadPct !== null
-              ? t("settings.updateDownloading", { pct: update.downloadPct })
-              : t("settings.updateStatusDownloading")}
-          </Button>
-        ) : (
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={update.busy !== null}
-            onClick={() => void update.check()}
-          >
-            {update.busy === "check" ? t("settings.updateChecking") : t("settings.updateRetry")}
-          </Button>
-        )}
+        <UpdateAction update={update} />
       </div>
     </div>
   );

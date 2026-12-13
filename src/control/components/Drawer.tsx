@@ -1,5 +1,5 @@
 import { X } from "@phosphor-icons/react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { t } from "../../shared/i18n";
 import { Button } from "./Button";
@@ -8,6 +8,19 @@ const openDrawerStack: symbol[] = [];
 
 export function getOverlayPortalRoot(): Element {
   return document.querySelector(".cc-window") ?? document.body;
+}
+
+function useDialogFocus(open: boolean) {
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const trigger = document.activeElement;
+    if (!open || !panel.current || panel.current.contains(trigger)) return;
+    panel.current.querySelector("button")?.focus({ preventScroll: true });
+    return () => {
+      if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
+    };
+  }, [open]);
+  return panel;
 }
 
 /** Escape lukker kun det øverste lag, når flere skuffer eller dialoger er åbne. */
@@ -49,6 +62,7 @@ export function Drawer({
   children: ReactNode;
 }) {
   useOverlayEscape(open, onClose);
+  const panel = useDialogFocus(open);
 
   if (!open) return null;
 
@@ -60,7 +74,7 @@ export function Drawer({
       aria-label={title}
       onClick={onClose}
     >
-      <div className={`cc-drawer${wide ? " is-wide" : ""}`} onClick={(e) => e.stopPropagation()}>
+      <div ref={panel} className={`cc-drawer${wide ? " is-wide" : ""}`} onClick={(e) => e.stopPropagation()}>
         <div className="cc-drawer-head">
           <div className="cc-drawer-head-copy">
             <h3>{title}</h3>
@@ -100,6 +114,7 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onClose: () => void;
 }) {
+  const panel = useDialogFocus(open);
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -122,7 +137,7 @@ export function ConfirmDialog({
       aria-label={title}
       onClick={onClose}
     >
-      <div className="cc-dialog" onClick={(e) => e.stopPropagation()}>
+      <div ref={panel} className="cc-dialog" onClick={(e) => e.stopPropagation()}>
         <h3>{title}</h3>
         <p>{body}</p>
         <div className="cc-dialog-actions">

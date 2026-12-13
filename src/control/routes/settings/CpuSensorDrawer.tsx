@@ -25,7 +25,7 @@ export function CpuSensorDrawer({
           <span className="cc-drawer-status-label">{t("settings.statusLabel")}</span>
           <StatusPill tone={sensor.tone} label={sensor.statusLabel} />
         </div>
-        <p className="cc-drawer-note">{sensor.detailHelp}</p>
+        {sensor.detailHelp && <p className="cc-drawer-note">{sensor.detailHelp}</p>}
 
         {!sensor.isUnsupported && (
           <div className="cc-drawer-actions">

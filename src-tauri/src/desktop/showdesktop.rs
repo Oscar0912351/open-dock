@@ -378,6 +378,7 @@ unsafe extern "system" fn on_foreground(
     if !is_desktop_host(hwnd) {
         FOREGROUND_GENERATION.fetch_add(1, Ordering::AcqRel);
         zorder::set_show_desktop(false);
+        zorder::ensure_topmost();
         crate::wallpaper::engine::mark_occlusion_dirty();
         super::fullscreen::trigger_check();
         if zorder::game_overlay() {
@@ -401,9 +402,24 @@ unsafe extern "system" fn on_foreground(
         .name("opendock-win-d".into())
         .spawn(move || {
             thread::sleep(Duration::from_millis(150));
-            if generation == FOREGROUND_GENERATION.load(Ordering::Acquire) && desktop_is_front() {
-                zorder::set_show_desktop(true);
-                log::debug!("Vis skrivebord registreret; desktop-widgets er midlertidigt løftet");
+            // Decided on the UI thread, where the foreground hook counts: a
+            // window picked in between must not leave Vis skrivebord stuck on.
+            let confirm = move || {
+                if generation == FOREGROUND_GENERATION.load(Ordering::Acquire) && desktop_is_front()
+                {
+                    zorder::set_show_desktop(true);
+                    log::debug!(
+                        "Vis skrivebord registreret; desktop-widgets er midlertidigt løftet"
+                    );
+                }
+            };
+            match super::app_handle() {
+                Some(app) => {
+                    if let Err(error) = app.run_on_main_thread(confirm) {
+                        log::warn!("Kunne ikke bekræfte Vis skrivebord på UI-tråden: {error}");
+                    }
+                }
+                None => confirm(),
             }
         }) {
         Ok(_) => {}

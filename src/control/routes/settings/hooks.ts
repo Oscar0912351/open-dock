@@ -28,6 +28,7 @@ export function useCpuSensor() {
         if (!cancelled) setStatus(next);
       })
       .catch((err: unknown) => {
+        reportFailure("cpu_sensor_status", err);
         if (!cancelled) setError(errorMessage(err));
       });
     return () => {
@@ -81,46 +82,22 @@ export function useCpuSensor() {
       status.state === "stopped" ||
       status.outdated);
 
-  const tone: StatusTone =
-    status === null
-      ? "muted"
-      : isActive
-        ? "ok"
-        : needsAttention || Boolean(error)
-          ? "warn"
-          : "muted";
+  const tone: StatusTone = error || needsAttention ? "warn" : isActive ? "ok" : "muted";
 
-  const statusLabel =
-    status === null
-      ? t("settings.statusChecking")
-      : isUnsupported
-        ? t("settings.statusUnsupported")
-        : isActive
-          ? t("settings.statusActive")
-          : needsAttention
-            ? t("settings.statusActionNeeded")
-            : t("settings.statusNotSetUp");
-
-  const summary =
-    status === null
-      ? t("settings.statusChecking")
-      : isUnsupported
-        ? t("settings.statusUnsupported")
-        : isActive
-          ? t("settings.cpuSensorSummaryActive")
-          : needsDriver
-            ? t("settings.cpuSensorSummaryNoDriver")
-            : status.outdated
-              ? t("settings.cpuSensorSummaryOutdated")
-              : status.state === "stopped"
-                ? t("settings.cpuSensorSummaryStopped")
-                : status.elevatedFallback
-                  ? t("settings.cpuSensorSummaryElevated")
-                  : t("settings.cpuSensorSummaryNotInstalled");
+  function sensorStatusLabel() {
+    if (!status) return error ? t("settings.statusUnavailable") : t("settings.statusChecking");
+    if (isUnsupported) return t("settings.statusUnsupported");
+    if (isActive) return t("settings.statusActive");
+    if (needsDriver) return t("settings.cpuSensorSummaryNoDriver");
+    if (status.outdated) return t("settings.cpuSensorSummaryOutdated");
+    if (status.state === "stopped") return t("settings.cpuSensorSummaryStopped");
+    if (status.elevatedFallback) return t("settings.cpuSensorSummaryElevated");
+    return t("settings.statusNotSetUp");
+  }
 
   const detailHelp =
     status === null
-      ? t("settings.cpuSensorHelpNotInstalled")
+      ? null
       : isUnsupported
         ? t("settings.cpuSensorHelpUnsupported")
         : isActive
@@ -153,8 +130,7 @@ export function useCpuSensor() {
     install,
     uninstall,
     tone,
-    statusLabel,
-    summary,
+    statusLabel: sensorStatusLabel(),
     detailHelp,
     isUnsupported,
     isInstalled,
@@ -188,7 +164,10 @@ export function useDiscordRpc() {
       .then((next) => {
         if (!cancelled) setStatus(next);
       })
-      .catch((reason: unknown) => reportFailure("discord_rpc_status", reason));
+      .catch((reason: unknown) => {
+        reportFailure("discord_rpc_status", reason);
+        if (!cancelled) setError(errorMessage(reason));
+      });
     return () => {
       cancelled = true;
     };
@@ -257,13 +236,15 @@ export function useDiscordRpc() {
   const scopeRejected = activeError?.toLowerCase().includes("scope") ?? false;
 
   const tone: StatusTone = connected ? "ok" : hasError ? "warn" : "muted";
-  const statusLabel = connected
-    ? t("settings.statusActive")
-    : hasError
-      ? t("settings.statusActionNeeded")
-      : linked
-        ? t("discord.rpcStatusLinkedIdle")
-        : t("settings.statusNotSetUp");
+  const statusLabel = status === null
+    ? hasError ? t("settings.statusUnavailable") : t("settings.statusChecking")
+    : connected
+      ? t("discord.rpcStatusConnectedShort")
+      : hasError
+        ? t("discord.rpcConnectionError")
+        : linked
+          ? t("discord.rpcStatusLinkedIdle")
+          : t("discord.rpcNotConnected");
 
   const displayName =
     status?.displayName?.trim() || status?.username?.trim() || t("discord.rpcTitle");
@@ -321,6 +302,7 @@ export function useAgentSources() {
         if (!cancelled) setSources(next);
       })
       .catch((reason: unknown) => {
+        reportFailure("agents_sources", reason);
         if (!cancelled) setError(errorMessage(reason));
       });
     return () => {

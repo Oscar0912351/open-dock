@@ -10,7 +10,7 @@ export interface SegmentedOption<T extends string> {
 
 interface SegmentedProps<T extends string> {
   options: ReadonlyArray<SegmentedOption<T>>;
-  value: T;
+  value: T | null;
   onChange: (value: T) => void;
   fullWidth?: boolean;
   ariaLabel?: string;
@@ -33,7 +33,7 @@ export function Segmented<T extends string>({
 
   const measure = useCallback(() => {
     const root = rootRef.current;
-    const btn = btnRefs.current.get(value);
+    const btn = value === null ? null : btnRefs.current.get(value);
     if (!root || !btn) {
       setThumb((prev) => (prev.visible ? { x: 0, w: 0, visible: false } : prev));
       return;
