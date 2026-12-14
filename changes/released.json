@@ -1,6 +1,24 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1797270846,
+    "changes": [
+      {
+        "kind": "new",
+        "text": "Freebuff is now part of the agents widget. Open Dock reads your Freebuff threads and shows when one is working, waiting or ready, with the same details and project names as the other agents. Windsurf support is removed because the app no longer exists."
+      },
+      {
+        "kind": "improved",
+        "text": "Open Dock reads far less from the disk in the background. Agent status now updates on demand instead of scanning the developer tools' files every few seconds, and long media playback no longer saves position data every 20 seconds."
+      },
+      {
+        "kind": "improved",
+        "text": "Importing a wallpaper from the same drive no longer copies the whole file, so a large video wallpaper takes almost no extra disk space. Old update installers are also removed at startup."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1797268446,
     "changes": [
       {
