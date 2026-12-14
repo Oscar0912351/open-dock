@@ -461,7 +461,7 @@ export function useAppStats() {
     };
 
     sample();
-    const timer = window.setInterval(sample, 2500);
+    const timer = window.setInterval(sample, 5000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);

@@ -18,7 +18,7 @@ impl AgentAdapter for GeminiCliAdapter {
     }
 }
 
-// 7. Gemini CLI, OpenCode & Windsurf Cascade + Aider
+// 7. Gemini CLI, OpenCode + Aider
 // ---------------------------------------------------------------------------
 
 #[allow(dead_code)]
@@ -41,7 +41,15 @@ fn scan_gemini_cli_cached(
     }
     let running = procs.has_any(&["gemini"]);
     let pid = procs.first_pid(&["gemini"]);
-    let files = collect_recent_files(root, &["json"], 4, MAX_RECENT_MS, now, 8);
+    let files = collect_recent_files(
+        root,
+        &["json"],
+        4,
+        MAX_RECENT_MS,
+        now,
+        8,
+        cache.as_deref_mut().map(|c| c.dirs()),
+    );
     let mut out = Vec::new();
     for (path, mtime_ms, file_len) in files {
         if !path

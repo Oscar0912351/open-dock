@@ -1,7 +1,8 @@
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     fs,
-    time::Duration,
+    sync::LazyLock,
+    time::{Duration, Instant},
 };
 use tauri_specta::Event as _;
 
@@ -181,35 +182,29 @@ pub async fn app_stats(app: AppHandle) -> Result<AppStats, AppError> {
         let sys = guard
             .as_mut()
             .ok_or_else(|| AppError::Other("Procesovervågning ikke initialiseret".into()))?;
-        sys.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            ProcessRefreshKind::nothing().with_cpu().with_memory(),
-        );
-
+        let kind = ProcessRefreshKind::nothing().with_cpu().with_memory();
         let root_pid = Pid::from_u32(std::process::id());
+
+        // En fuld optælling af systemets processer er den dyre del, så den læses
+        // kun med mellemrum. Ellers genopfriskes appens egen procestree alene;
+        // et nyt barn (fx et nyt widget-renderer) dukker op ved næste fulde scan.
+        let full_scan_due = {
+            let mut last = LAST_FULL_PROCESS_SCAN.lock();
+            let due = last.is_none_or(|at| at.elapsed() >= FULL_PROCESS_SCAN_EVERY);
+            if due {
+                *last = Some(Instant::now());
+            }
+            due
+        };
+        if full_scan_due {
+            sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+        } else {
+            let known: Vec<Pid> = process_tree(sys, root_pid).into_iter().collect();
+            sys.refresh_processes_specifics(ProcessesToUpdate::Some(&known), true, kind);
+        }
+        let tree = process_tree(sys, root_pid);
+
         let processes = sys.processes();
-        let mut children: HashMap<Pid, Vec<Pid>> = HashMap::new();
-        for (&pid, proc_info) in processes {
-            if let Some(parent_pid) = proc_info.parent() {
-                children.entry(parent_pid).or_default().push(pid);
-            }
-        }
-
-        let mut tree: HashSet<Pid> = HashSet::new();
-        let mut queue = VecDeque::new();
-        tree.insert(root_pid);
-        queue.push_back(root_pid);
-        while let Some(cur) = queue.pop_front() {
-            if let Some(kids) = children.get(&cur) {
-                for &kid in kids {
-                    if tree.insert(kid) {
-                        queue.push_back(kid);
-                    }
-                }
-            }
-        }
-
         let mut total_mem: u64 = 0;
         let mut total_cpu: f32 = 0.0;
         for pid in tree {
@@ -228,6 +223,38 @@ pub async fn app_stats(app: AppHandle) -> Result<AppStats, AppError> {
         })
     })
     .await
+}
+
+/// Hvor tit hele proceslisten læses. Mellem de scans genopfriskes kun appens
+/// egen procestree.
+const FULL_PROCESS_SCAN_EVERY: Duration = Duration::from_secs(15);
+static LAST_FULL_PROCESS_SCAN: LazyLock<parking_lot::Mutex<Option<Instant>>> =
+    LazyLock::new(|| parking_lot::Mutex::new(None));
+
+/// Alle efterkommere af appens hovedproces (den kører også WebView2-vinduerne
+/// og den forhøjede sensors-helper).
+fn process_tree(sys: &System, root: Pid) -> HashSet<Pid> {
+    let processes = sys.processes();
+    let mut children: HashMap<Pid, Vec<Pid>> = HashMap::new();
+    for (&pid, proc_info) in processes {
+        if let Some(parent_pid) = proc_info.parent() {
+            children.entry(parent_pid).or_default().push(pid);
+        }
+    }
+    let mut tree: HashSet<Pid> = HashSet::new();
+    let mut queue: VecDeque<Pid> = VecDeque::new();
+    tree.insert(root);
+    queue.push_back(root);
+    while let Some(cur) = queue.pop_front() {
+        if let Some(kids) = children.get(&cur) {
+            for &kid in kids {
+                if tree.insert(kid) {
+                    queue.push_back(kid);
+                }
+            }
+        }
+    }
+    tree
 }
 
 #[tauri::command]

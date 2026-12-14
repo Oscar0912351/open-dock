@@ -879,6 +879,34 @@ fn spawn_silent_install(installer: &Path, meta: &SplashMeta) -> Result<(), AppEr
     Ok(())
 }
 
+/// Fjerner installere fra tidligere sessioner ved opstart. En fil der stadig
+/// bruges (fx en igangværende installation) er låst, og sletningen fejler
+/// stille — så vi kan aldrig fjerne noget der er i brug.
+pub fn cleanup_orphaned_installers() {
+    let dir = staged_installer_dir();
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !name.starts_with("open-dock-update-") {
+            continue;
+        }
+        if !(name.ends_with(".exe") || name.ends_with(".download")) {
+            continue;
+        }
+        if let Err(error) = fs::remove_file(&path) {
+            log::debug!(target: "update", "Beholdt opdateringsfil {:?}: {error}", path);
+        }
+    }
+}
+
 fn cleanup_stale_update_runs(update_root: &Path) {
     let Ok(entries) = fs::read_dir(update_root) else {
         return;

@@ -57,57 +57,49 @@ fn scan_claude_code_cached(
     let mut newest_main_per_dir: HashMap<PathBuf, (PathBuf, i64, u64)> = HashMap::new();
     let mut active_subagents_per_dir: HashMap<PathBuf, u32> = HashMap::new();
 
-    let mut stack = vec![(projects_dir.to_path_buf(), 0usize)];
-    while let Some((dir, depth)) = stack.pop() {
-        if depth > 3 {
-            continue;
-        }
-        let Ok(entries) = fs::read_dir(&dir) else {
+    // Ét opslag pr. mappe (cachet) i stedet for ét pr. fil. De nyeste filer
+    // læses frisk, så en aktiv session stadig fanges.
+    let mut candidates = walk_files(
+        projects_dir,
+        &["jsonl"],
+        3,
+        now,
+        cache.as_deref_mut().map(|c| c.dirs()),
+    );
+    refresh_newest(&mut candidates);
+    for file in candidates {
+        let Some(fname) = file.path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Ok(meta) = entry.metadata() else {
-                continue;
-            };
-            if meta.is_dir() {
-                stack.push((path, depth + 1));
-                continue;
-            }
-            if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
-                continue;
-            }
-            let Some(mtime_ms) = modified_ms(&meta) else {
-                continue;
-            };
-            let fname = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or_default();
-            let parent = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        let parent = file
+            .path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        let mtime_ms = file.mtime_ms;
+        let file_len = file.len;
 
-            if fname.starts_with("agent-") {
-                if now - mtime_ms <= SUBAGENT_ACTIVE_MS && claude_running {
-                    *active_subagents_per_dir.entry(parent).or_insert(0) += 1;
-                }
-                continue;
+        if fname.starts_with("agent-") {
+            if now - mtime_ms <= SUBAGENT_ACTIVE_MS && claude_running {
+                *active_subagents_per_dir.entry(parent).or_insert(0) += 1;
             }
-            if now - mtime_ms > MAX_RECENT_MS {
-                continue;
-            }
-
-            let file_len = meta.len();
-            newest_main_per_dir
-                .entry(parent)
-                .and_modify(|slot| {
-                    if mtime_ms > slot.1 {
-                        slot.0 = path.clone();
-                        slot.1 = mtime_ms;
-                        slot.2 = file_len;
-                    }
-                })
-                .or_insert((path, mtime_ms, file_len));
+            continue;
         }
+        if mtime_ms <= 0 || now - mtime_ms > MAX_RECENT_MS {
+            continue;
+        }
+
+        let path = file.path;
+        newest_main_per_dir
+            .entry(parent)
+            .and_modify(|slot| {
+                if mtime_ms > slot.1 {
+                    slot.0 = path.clone();
+                    slot.1 = mtime_ms;
+                    slot.2 = file_len;
+                }
+            })
+            .or_insert((path, mtime_ms, file_len));
     }
 
     let mut sorted: Vec<(PathBuf, PathBuf, i64, u64)> = newest_main_per_dir
@@ -116,6 +108,9 @@ fn scan_claude_code_cached(
         .collect();
     sorted.sort_by_key(|a| std::cmp::Reverse(a.2));
     sorted.truncate(12);
+
+    // Todo-filerne læses én gang pr. scan — ikke én `read_dir` pr. session.
+    let todo_listing = claude_todo_listing(paths, now, cache.as_deref_mut().map(|c| c.dirs()));
 
     let mut out = Vec::new();
     for (dir, path, mtime_ms, file_len) in sorted {
@@ -149,7 +144,7 @@ fn scan_claude_code_cached(
             .or_else(|| dir.file_name().and_then(|n| n.to_str()).map(humanize_slug));
 
         let tail = parse_claude_tail(&path, true);
-        let todo = read_claude_todo_file(&paths.claude_todos, &path).or(tail.todo);
+        let todo = pick_claude_todo(&todo_listing, &path).or(tail.todo);
         let raw_status = tail.status;
         let raw_detail = tail.detail.clone();
 
@@ -249,38 +244,35 @@ struct ClaudeTail {
     todo: Option<AgentTodoProgress>,
 }
 
-fn read_claude_todo_file(todos_dir: &Path, session_path: &Path) -> Option<AgentTodoProgress> {
-    if !todos_dir.is_dir() {
-        return None;
+fn claude_todo_listing(
+    paths: &AgentPaths,
+    now: i64,
+    cache: Option<&mut DirCache>,
+) -> Vec<FileEntry> {
+    if !paths.claude_todos.is_dir() {
+        return Vec::new();
     }
+    let mut files = walk_files(&paths.claude_todos, &["json"], 1, now, cache);
+    refresh_newest(&mut files);
+    files.sort_by_key(|file| std::cmp::Reverse(file.mtime_ms));
+    files
+}
+
+fn pick_claude_todo(listing: &[FileEntry], session_path: &Path) -> Option<AgentTodoProgress> {
     let stem = session_path.file_stem()?.to_str()?;
     if stem.is_empty() {
         return None;
     }
     let prefix_agent = format!("{stem}-agent-");
     let exact_name = format!("{stem}.json");
-    let entries = fs::read_dir(todos_dir).ok()?;
-    let mut candidates: Vec<(i64, PathBuf)> = Vec::new();
-    for entry in entries.flatten() {
-        let p = entry.path();
-        if p.extension().and_then(|e| e.to_str()) != Some("json") {
-            continue;
-        }
-        let Some(fname) = p.file_name().and_then(|n| n.to_str()) else {
+    for file in listing {
+        let Some(name) = file.path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        if fname == exact_name || fname.starts_with(&prefix_agent) {
-            let mtime = entry
-                .metadata()
-                .ok()
-                .and_then(|m| modified_ms(&m))
-                .unwrap_or(0);
-            candidates.push((mtime, p));
+        if name != exact_name && !name.starts_with(&prefix_agent) {
+            continue;
         }
-    }
-    candidates.sort_by_key(|a| std::cmp::Reverse(a.0));
-    for (_, path) in candidates {
-        if let Ok(raw) = fs::read_to_string(&path) {
+        if let Ok(raw) = fs::read_to_string(&file.path) {
             if let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&raw) {
                 if let Some(todo) = parse_todo_array(&items) {
                     return Some(todo);

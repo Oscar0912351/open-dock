@@ -72,9 +72,9 @@ pub fn agents_sources(window: tauri::Window) -> Result<Vec<AgentSource>, AppErro
         ),
         ("opencode-db", "OpenCode — database", paths.opencode_db),
         (
-            "windsurf-cascade",
-            "Windsurf — cascade-filer",
-            paths.windsurf_cascade,
+            "freebuff-projects",
+            "Freebuff — projektdatabaser",
+            paths.freebuff_projects,
         ),
         (
             "grokbot-daemon",

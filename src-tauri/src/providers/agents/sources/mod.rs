@@ -10,6 +10,8 @@ use super::{process::ProcessIndex, sqlite::db_fingerprint, AgentSession, AgentSt
 mod adapters;
 mod common;
 
+use common::DirCache;
+
 #[derive(Debug, Clone)]
 pub struct AgentPaths {
     pub agy_db: PathBuf,
@@ -22,7 +24,7 @@ pub struct AgentPaths {
     pub cursor_db: Option<PathBuf>,
     pub gemini_tmp: PathBuf,
     pub opencode_db: PathBuf,
-    pub windsurf_cascade: PathBuf,
+    pub freebuff_projects: PathBuf,
     pub appdata: Option<PathBuf>,
     pub hermes_root: Option<PathBuf>,
     pub grokbot_persistence: Option<PathBuf>,
@@ -66,7 +68,7 @@ impl AgentPaths {
                 .map(|p| p.join("Cursor/User/globalStorage/state.vscdb")),
             gemini_tmp: home.join(".gemini/tmp"),
             opencode_db: home.join(".local/share/opencode/opencode.db"),
-            windsurf_cascade: home.join(".codeium/windsurf/cascade"),
+            freebuff_projects: home.join(".config/freebuff-desktop/projects"),
             hermes_root: local_appdata.map(|p| p.join("hermes")),
             grokbot_persistence: appdata_buf
                 .as_ref()
@@ -94,6 +96,15 @@ pub struct SourceCache {
     missing_dirs: HashMap<PathBuf, i64>,
     file_entries: HashMap<PathBuf, CachedFileSession>,
     devin_sessions: HashMap<String, CachedDevinMsg>,
+    dirs: DirCache,
+    adapters: HashMap<&'static str, AdapterSlot>,
+}
+
+/// Seneste resultat og næste frist for én adapter. Adaptere der ikke er
+/// relevante lige nu (ingen proces, ingen frisk session) skannes sjældnere.
+struct AdapterSlot {
+    sessions: Vec<AgentSession>,
+    next_due_ms: i64,
 }
 
 struct CachedSource {
@@ -122,6 +133,10 @@ struct CachedFileSession {
 }
 
 impl SourceCache {
+    pub(super) fn dirs(&mut self) -> &mut DirCache {
+        &mut self.dirs
+    }
+
     fn dir_exists(&mut self, dir: &Path, now: i64) -> bool {
         if let Some(&checked_at) = self.missing_dirs.get(dir) {
             if now - checked_at < MISSING_DIR_TTL_MS {
@@ -184,7 +199,7 @@ fn exes_for_cached_agent(agent: &str) -> &'static [&'static str] {
         "cursor" => &["cursor"],
         "gemini" => &["gemini"],
         "opencode" => &["opencode"],
-        "windsurf" => &["windsurf"],
+        "freebuff" => &["freebuff"],
         "grok-bot" => &["grok bot"],
         "hermes" => &["hermes", "hermes-acp"],
         "qoder" => &["qoder"],
@@ -249,15 +264,70 @@ impl SourceCache {
     }
 }
 
+/// Hvor tit en adapter skannes: mens den arbejder, mens dens proces kører
+/// eller den lige har haft aktivitet, og ellers kun en kold gennemgang.
+pub const ACTIVE_ADAPTER_INTERVAL_MS: i64 = 2_000;
+const IDLE_ADAPTER_INTERVAL_MS: i64 = 10_000;
+const COLD_ADAPTER_INTERVAL_MS: i64 = 30_000;
+
+pub struct ScanOutcome {
+    pub sessions: Vec<AgentSession>,
+    /// Hvornår `scan_all_sessions` næste gang har noget at lave.
+    pub next_due_ms: i64,
+}
+
 pub fn scan_all_sessions(
     paths: &AgentPaths,
     procs: &ProcessIndex,
     now: i64,
     mut cache: Option<&mut SourceCache>,
-) -> Vec<AgentSession> {
+) -> ScanOutcome {
     let mut sessions = Vec::new();
-    for adapter in adapters::ALL_ADAPTERS {
-        sessions.extend(adapter.scan(paths, procs, now, cache.as_deref_mut()));
+    let mut next_due_ms = now + COLD_ADAPTER_INTERVAL_MS;
+
+    for spec in adapters::ALL_ADAPTERS {
+        let cached = cache
+            .as_deref()
+            .and_then(|c| c.adapters.get(spec.id))
+            .map(|slot| (slot.sessions.clone(), slot.next_due_ms));
+
+        if let Some((cached_sessions, due)) = cached {
+            if now < due {
+                // Ikke tid endnu: genbrug seneste resultat, men nedgradér
+                // "arbejder" der ikke længere kan være sandt.
+                sessions.extend(reconcile_cached_sessions(&cached_sessions, procs, now));
+                next_due_ms = next_due_ms.min(due);
+                continue;
+            }
+        }
+
+        let fresh = spec.adapter.scan(paths, procs, now, cache.as_deref_mut());
+        let working = fresh
+            .iter()
+            .any(|s| matches!(s.status, AgentStatus::Working | AgentStatus::Waiting));
+        let process_running = !spec.exes.is_empty() && procs.has_any(spec.exes);
+        let recently_active = fresh
+            .iter()
+            .any(|s| now.saturating_sub(s.last_active_ms) <= WORKING_TIMEOUT_MS);
+        let interval = if working {
+            ACTIVE_ADAPTER_INTERVAL_MS
+        } else if process_running || recently_active {
+            IDLE_ADAPTER_INTERVAL_MS
+        } else {
+            COLD_ADAPTER_INTERVAL_MS
+        };
+        let due = now + interval;
+        next_due_ms = next_due_ms.min(due);
+        if let Some(c) = cache.as_deref_mut() {
+            c.adapters.insert(
+                spec.id,
+                AdapterSlot {
+                    sessions: fresh.clone(),
+                    next_due_ms: due,
+                },
+            );
+        }
+        sessions.extend(fresh);
     }
 
     sessions.sort_by(|a, b| {
@@ -266,7 +336,10 @@ pub fn scan_all_sessions(
             .then_with(|| b.last_active_ms.cmp(&a.last_active_ms))
             .then_with(|| a.id.cmp(&b.id))
     });
-    sessions
+    ScanOutcome {
+        sessions,
+        next_due_ms,
+    }
 }
 
 #[allow(unused_imports)]
@@ -278,13 +351,13 @@ pub use adapters::{
     cursor::scan_cursor,
     devin::{scan_devin, scan_devin_cached},
     editor_tasks::scan_editor_tasks,
+    freebuff::scan_freebuff,
     gemini_cli::scan_gemini_cli,
     grok_bot::scan_grok_bot,
     hermes::scan_hermes,
     kilo::scan_kilo,
     opencode::scan_opencode,
     qoder::scan_qoder,
-    windsurf::scan_windsurf_cascade,
 };
 #[allow(unused_imports)]
 pub use common::{

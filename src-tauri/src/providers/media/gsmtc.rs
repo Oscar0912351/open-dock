@@ -31,7 +31,10 @@ const EPOCH_DIFF_100NS: i64 = 116_444_736_000_000_000;
 const TIMELINE_HYDRATE_DELAYS_MS: [u64; 4] = [250, 1_000, 3_000, 5_000];
 const ART_HYDRATE_DELAYS_MS: [u64; 4] = [300, 900, 2_000, 4_000];
 const STARTUP_WINDOW: Duration = Duration::from_secs(5);
-const PERSIST_HEARTBEAT: Duration = Duration::from_secs(20);
+/// Positionstimerne ændrer sig kun ved pause, skift og genoptagelse, og de
+/// skrives ved hver sådan ændring. Heartbeatet holder kun `saved_at_ms` frisk,
+/// så det behøver ikke køre hvert 20. sekund.
+const PERSIST_HEARTBEAT: Duration = Duration::from_secs(120);
 
 use super::{
     artwork::resolve_artwork,

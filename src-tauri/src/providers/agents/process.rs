@@ -28,7 +28,6 @@ const TRACKED_AGENT_EXES: &[&str] = &[
     "claude",
     "claude-code",
     "cursor",
-    "windsurf",
     "code",
     "code - insiders",
     "vscodium",
@@ -311,7 +310,6 @@ fn target_exes_for_agent(agent: &str) -> (&'static [&'static str], &str) {
         "antigravity" => (&["antigravity"], "antigravity"),
         "devin" => (&["devin"], "devin"),
         "cursor" => (&["cursor"], "cursor"),
-        "windsurf" => (&["windsurf"], "windsurf"),
         "claude-code" | "codex" | "gemini" | "opencode" | "aider" => (
             &[
                 "windowsterminal",
@@ -341,7 +339,6 @@ fn target_exes_for_agent(agent: &str) -> (&'static [&'static str], &str) {
                 "code - insiders",
                 "vscodium",
                 "cursor",
-                "windsurf",
                 "antigravity",
             ],
             agent,
@@ -364,7 +361,6 @@ fn target_exes_for_agent(agent: &str) -> (&'static [&'static str], &str) {
                 "code - insiders",
                 "vscodium",
                 "cursor",
-                "windsurf",
                 "antigravity",
             ],
             agent,

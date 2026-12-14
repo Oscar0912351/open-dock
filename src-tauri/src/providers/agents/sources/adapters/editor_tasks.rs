@@ -1,5 +1,4 @@
-use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::super::common::*;
 use super::super::{AgentPaths, CachedFileSession, SourceCache};
@@ -43,7 +42,6 @@ fn scan_editor_tasks_cached(
         ("Code - Insiders", "code - insiders"),
         ("VSCodium", "vscodium"),
         ("Cursor", "cursor"),
-        ("Windsurf", "windsurf"),
         ("Antigravity", "antigravity"),
     ];
     let exts: &[(&str, &str, &str)] = &[
@@ -69,21 +67,28 @@ fn scan_editor_tasks_cached(
             if !dir_ok {
                 continue;
             }
-            let Ok(entries) = fs::read_dir(&tasks_dir) else {
-                continue;
-            };
-            for entry in entries.flatten().take(40) {
-                let ui_path = entry.path().join("ui_messages.json");
-                let Ok(meta) = fs::metadata(&ui_path) else {
-                    continue;
-                };
-                let Some(mtime_ms) = modified_ms(&meta) else {
-                    continue;
-                };
-                if now - mtime_ms > MAX_RECENT_MS {
-                    continue;
-                }
-                let fp = (mtime_ms, meta.len());
+            // Ét cachet opslag pr. mappe; kun de nyeste opgavers
+            // `ui_messages.json` læses frisk.
+            let mut task_files = walk_files(
+                &tasks_dir,
+                &["json"],
+                1,
+                now,
+                cache.as_deref_mut().map(|c| c.dirs()),
+            );
+            refresh_newest(&mut task_files);
+            let mut ui_files: Vec<(PathBuf, i64, u64)> = task_files
+                .into_iter()
+                .filter(|file| {
+                    file.path.file_name().and_then(|n| n.to_str()) == Some("ui_messages.json")
+                })
+                .filter(|file| file.mtime_ms > 0 && now - file.mtime_ms <= MAX_RECENT_MS)
+                .map(|file| (file.path, file.mtime_ms, file.len))
+                .collect();
+            ui_files.sort_by_key(|a| std::cmp::Reverse(a.1));
+            ui_files.truncate(40);
+            for (ui_path, mtime_ms, file_len) in ui_files {
+                let fp = (mtime_ms, file_len);
                 let age = now - mtime_ms;
                 let can_be_working = editor_running && age <= SHORT_ACTIVE_MS;
 

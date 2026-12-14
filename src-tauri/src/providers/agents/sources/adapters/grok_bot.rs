@@ -90,9 +90,16 @@ fn scan_grok_bot_cached(
         return out;
     }
 
-    for (path, mtime_ms, file_len) in
-        collect_recent_files(persist_dir, &["blob"], 1, MAX_RECENT_MS, now, 10)
-    {
+    let blob_files = collect_recent_files(
+        persist_dir,
+        &["blob"],
+        1,
+        MAX_RECENT_MS,
+        now,
+        10,
+        cache.as_deref_mut().map(|c| c.dirs()),
+    );
+    for (path, mtime_ms, file_len) in blob_files {
         let fp = (mtime_ms, file_len);
         let age = now - mtime_ms;
         let allow_working = age <= WORKING_TIMEOUT_MS && (running || age <= SHORT_ACTIVE_MS);

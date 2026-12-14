@@ -88,16 +88,16 @@ pub fn start(app: AppHandle) {
             }
             // A window moved onto a free monitor without a foreground change
             // is only found here, so keep the wait short while scenes are on,
-            // and follow a window closely while it is being dragged.
+            // and follow a window closely while it is being dragged. Foreground
+            // and move events wake the loop through `trigger_check`, so the
+            // periodic look can be a full second apart.
             let scenes_on = app
                 .state::<AppState>()
                 .config
                 .read_with(|cfg| cfg.appearance.integrate_widgets && !cfg.widgets.is_empty());
             let sleep_dur = if moving {
                 Duration::from_millis(150)
-            } else if scenes_on {
-                Duration::from_secs(1)
-            } else if last_sync_key.map(|k| k.1).unwrap_or(false) {
+            } else if scenes_on || last_sync_key.map(|k| k.1).unwrap_or(false) {
                 Duration::from_secs(2)
             } else {
                 Duration::from_secs(5)
@@ -151,7 +151,7 @@ pub fn start(app: AppHandle) {
             };
             // Ask Explorer when a scene appears, then only now and then: the
             // icons rarely move, and every look costs its UI thread a little.
-            let icons_stale = icons_read.is_none_or(|at| at.elapsed() > Duration::from_secs(10));
+            let icons_stale = icons_read.is_none_or(|at| at.elapsed() > Duration::from_secs(30));
             if !clear.is_empty() && (scene_changed || icons_stale) {
                 icons_read = Some(Instant::now());
                 scene_changed |= refresh_desktop_icons(&state).await;

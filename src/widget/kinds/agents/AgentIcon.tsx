@@ -13,7 +13,6 @@ import hermesLogo from "./logos/hermes.png";
 import kiloLogo from "./logos/kilo.png";
 import opencodeLogo from "./logos/opencode.svg";
 import qoderLogo from "./logos/qoder.png";
-import windsurfLogo from "./logos/windsurf.svg";
 
 type Glyph =
   | { kind: "img"; src: string }
@@ -35,7 +34,6 @@ const AGENT_STYLES: Record<string, AgentStyle> = {
   cline: { glyph: { kind: "img", src: clineLogo }, mono: true },
   kilo: { glyph: { kind: "img", src: kiloLogo } },
   cursor: { glyph: { kind: "img", src: cursorLogo }, mono: true },
-  windsurf: { glyph: { kind: "img", src: windsurfLogo }, mono: true },
   qoder: { glyph: { kind: "img", src: qoderLogo } },
   aider: { glyph: { kind: "img", src: aiderLogo } },
   freebuff: { glyph: { kind: "img", src: freebuffLogo } },

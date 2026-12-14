@@ -1,6 +1,20 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1797268446,
+    "changes": [
+      {
+        "kind": "new",
+        "text": "Hover over a widget or group and click the small minus at the top to minimize it. Right-click Open Dock in the system tray to restore one widget or all of them."
+      },
+      {
+        "kind": "improved",
+        "text": "The system tray menu now groups widget controls together and shows when you can resume widgets or finish editing. You can also open Settings or add a Timer or AI Agents widget directly from the menu."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1797266705,
     "changes": [
       {

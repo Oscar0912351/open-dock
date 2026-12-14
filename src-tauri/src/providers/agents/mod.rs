@@ -2,7 +2,7 @@
 //!
 //! Producerer udelukkende ægte, observerbare sessioner fra lokale databaser og
 //! logfiler — aldrig falske sessioner blot fordi en IDE som Antigravity,
-//! Devin, Cursor eller Windsurf står åben.
+//! Devin eller Cursor står åben.
 
 mod process;
 mod sources;
@@ -29,9 +29,12 @@ pub use process::focus_agent_window;
 use process::ProcessIndex;
 pub use sources::{scan_all_sessions, AgentPaths, SourceCache};
 
-const ACTIVE_POLL_INTERVAL: Duration = Duration::from_secs(2);
+/// Ventetid når provideren er slået fra, så et tændt agents-widget stadig
+/// reagerer hurtigt uden at scanne i tomgang.
 const IDLE_POLL_INTERVAL: Duration = Duration::from_secs(5);
 const OVERLAY_POLL_INTERVAL: Duration = Duration::from_secs(5);
+/// Længste søvn mellem scans; kadencen pr. adapter afgør resten.
+const MAX_SCAN_WAIT_MS: u64 = 30_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -263,16 +266,16 @@ fn run_agents_thread(
             .try_state::<crate::state::AppState>()
             .map(|state| state.config.read_with(|cfg| cfg.general.agents_enabled))
             .unwrap_or(true);
+        let mut next_due_ms: Option<i64> = None;
         let mut sessions = if enabled {
             let procs = ProcessIndex::scan_tracked();
-            scan_all_sessions(&paths, &procs, now, Some(&mut cache))
+            let outcome = scan_all_sessions(&paths, &procs, now, Some(&mut cache));
+            next_due_ms = Some(outcome.next_due_ms);
+            outcome.sessions
         } else {
             Vec::new()
         };
         order_memory.apply(&mut sessions, now);
-        let any_active = sessions
-            .iter()
-            .any(|s| matches!(s.status, AgentStatus::Working | AgentStatus::Waiting));
         // Ét Arc deles mellem latest-lageret og emit-sitet, så snapshotet kun
         // klones én gang pr. scan (sessions ind i snapshotet).
         let snapshot = Arc::new(AgentsSnapshot {
@@ -305,10 +308,14 @@ fn run_agents_thread(
             .try_state::<crate::state::AppState>()
             .map(|s| s.game_overlay_active.load(Ordering::Acquire))
             .unwrap_or(false);
+        // Hver adapter har sin egen kadence (arbejder = 2 s, kører = 10 s,
+        // kold = 30 s), så vi sover til den næste frist i stedet for at vælge
+        // ét fælles tempo for alle kilder.
         let wait = if in_overlay {
             OVERLAY_POLL_INTERVAL
-        } else if any_active {
-            ACTIVE_POLL_INTERVAL
+        } else if let Some(due) = next_due_ms {
+            let remaining = due.saturating_sub(unix_now_ms()).max(0) as u64;
+            Duration::from_millis(remaining.clamp(500, MAX_SCAN_WAIT_MS))
         } else {
             IDLE_POLL_INTERVAL
         };
@@ -467,7 +474,7 @@ mod tests {
     fn open_idle_ides_produce_zero_ghost_sessions() {
         let td = TestDir::new("no_ghost");
         let paths = td.paths();
-        let procs = ProcessIndex::from_exes(&["antigravity", "devin", "cursor", "windsurf"]);
+        let procs = ProcessIndex::from_exes(&["antigravity", "devin", "cursor"]);
         let now = 1_795_305_000_000;
 
         // Opret Antigravity-DB hvor alle samtaler er idle og ældre end 1 time
@@ -499,10 +506,11 @@ mod tests {
         )
         .unwrap();
 
-        let sessions = scan_all_sessions(&paths, &procs, now, None);
+        let outcome = scan_all_sessions(&paths, &procs, now, None);
         assert!(
-            sessions.is_empty(),
-            "Forventede 0 ghost-sessioner, fik: {sessions:?}"
+            outcome.sessions.is_empty(),
+            "Forventede 0 ghost-sessioner, fik: {:?}",
+            outcome.sessions
         );
     }
 
@@ -2222,7 +2230,7 @@ mod tests {
         .unwrap();
         let procs = ProcessIndex::scan(&mut sys);
         let now = unix_now_ms();
-        let sessions = scan_all_sessions(&paths, &procs, now, None);
+        let sessions = scan_all_sessions(&paths, &procs, now, None).sessions;
         println!("Live agent-sessioner ({}):", sessions.len());
         for s in &sessions {
             println!(

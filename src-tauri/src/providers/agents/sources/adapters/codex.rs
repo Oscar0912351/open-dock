@@ -152,9 +152,16 @@ fn scan_codex_cached(
     }
 
     // Suppler/opdater fra friske .jsonl-filer (skipper .jsonl.zst og uændrede filer).
-    for (path, mtime_ms, file_len) in
-        collect_recent_files(&paths.codex_sessions, &["jsonl"], 4, MAX_RECENT_MS, now, 12)
-    {
+    let session_files = collect_recent_files(
+        &paths.codex_sessions,
+        &["jsonl"],
+        4,
+        MAX_RECENT_MS,
+        now,
+        12,
+        cache.as_deref_mut().map(|c| c.dirs()),
+    );
+    for (path, mtime_ms, file_len) in session_files {
         let fp = (mtime_ms, file_len);
         let age = now - mtime_ms;
         let allow_working = age <= WORKING_TIMEOUT_MS && (codex_running || age <= SHORT_ACTIVE_MS);

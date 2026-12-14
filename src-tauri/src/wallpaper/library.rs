@@ -145,8 +145,44 @@ pub fn build_catalog(app: &AppHandle) -> Result<Vec<WallpaperItem>, AppError> {
         });
     }
 
+    prune_cache_to_budget(&dirs.cache);
     spawn_thumbnail_hydration(app.clone());
     Ok(items)
+}
+
+/// Nedlastede baggrunde må ikke vokse ubegrænset. Budgettet ligger over det
+/// kuraterede katalog, så det rører normalt intet; de ældste filer ryger først,
+/// hvis mappen alligevel vokser.
+const CACHE_BUDGET_BYTES: u64 = 200 * 1024 * 1024;
+
+fn prune_cache_to_budget(dir: &std::path::Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(std::time::SystemTime, std::path::PathBuf, u64)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let meta = entry.metadata().ok()?;
+            if !meta.is_file() {
+                return None;
+            }
+            let modified = meta.modified().ok()?;
+            Some((modified, entry.path(), meta.len()))
+        })
+        .collect();
+    let mut total: u64 = files.iter().map(|(_, _, len)| *len).sum();
+    if total <= CACHE_BUDGET_BYTES {
+        return;
+    }
+    files.sort_by_key(|a| a.0);
+    for (_, path, len) in files {
+        if total <= CACHE_BUDGET_BYTES {
+            break;
+        }
+        if fs::remove_file(&path).is_ok() {
+            total = total.saturating_sub(len);
+        }
+    }
 }
 
 pub fn spawn_thumbnail_hydration(app: AppHandle) {
@@ -236,6 +272,15 @@ async fn hydrate_missing_thumbnails(app: &AppHandle) -> Result<bool, AppError> {
     }
 
     Ok(updated)
+}
+
+/// Hardlink når kilden ligger på samme diskenhed, ellers en almindelig kopi.
+/// Hardlinket deler data med originalen, så en 2 GB video ikke fylder 4 GB.
+fn link_or_copy(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    match fs::hard_link(src, dst) {
+        Ok(()) => Ok(()),
+        Err(_) => fs::copy(src, dst).map(|_| ()),
+    }
 }
 
 pub async fn ensure_photo_downloaded(app: &AppHandle, photo_id: &str) -> Result<PathBuf, AppError> {
@@ -337,7 +382,7 @@ pub async fn import_local_file(
             }
         }
 
-        fs::copy(&src_clone, &dest_clone).map_err(AppError::ConfigWrite)?;
+        link_or_copy(&src_clone, &dest_clone).map_err(AppError::ConfigWrite)?;
 
         let decode_res = match kind {
             WallpaperKind::Photo => (|| {

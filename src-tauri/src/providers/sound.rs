@@ -10,9 +10,13 @@
 //! må frigives.
 
 use std::{
+    collections::HashMap,
     fs,
     path::PathBuf,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, LazyLock,
+    },
 };
 
 use tauri::{AppHandle, Manager};
@@ -63,6 +67,28 @@ fn source_path(app: &AppHandle, name: &str) -> Option<PathBuf> {
             .join(format!("{name}.wav")),
     );
     candidates.into_iter().find(|path| path.is_file())
+}
+
+/// Kilde-wav'en læses én gang pr. navn pr. session. Filerne er små, og den
+/// skalerede fil rammer som regel disken-cachen, så et genlæs er ren spild.
+static SOURCE_CACHE: LazyLock<parking_lot::Mutex<HashMap<String, Arc<Vec<u8>>>>> =
+    LazyLock::new(|| parking_lot::Mutex::new(HashMap::new()));
+
+fn source_bytes(name: &str, source: &PathBuf) -> Option<Arc<Vec<u8>>> {
+    if let Some(hit) = SOURCE_CACHE.lock().get(name) {
+        return Some(Arc::clone(hit));
+    }
+    let bytes = match fs::read(source) {
+        Ok(bytes) => Arc::new(bytes),
+        Err(error) => {
+            log::warn!(target: "sound", "Kunne ikke læse {:?}: {error}", source);
+            return None;
+        }
+    };
+    SOURCE_CACHE
+        .lock()
+        .insert(name.to_string(), Arc::clone(&bytes));
+    Some(bytes)
 }
 
 struct WavParts {
@@ -116,28 +142,23 @@ fn parse_wav(bytes: &[u8]) -> Option<WavParts> {
 /// Skalerer PCM16-samples med `gain` og skriver en ny wav pr. (navn, trin).
 /// Returnerer stien til den fil der skal afspilles.
 fn scaled_copy(name: &str, source: &PathBuf, volume: u8) -> Option<PathBuf> {
-    let bytes = match fs::read(source) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            log::warn!(target: "sound", "Kunne ikke læse {:?}: {error}", source);
-            return None;
-        }
-    };
     if volume >= 100 {
         return Some(source.clone());
     }
     let step = volume / 5 * 5; // trin á 5 holder cache-mappen begrænset
     let target = cache_dir().join(format!("{name}-{step}.wav"));
+    // En allerede skaleret fil kræver ingen læsning af kilden.
     if target.is_file() {
         return Some(target);
     }
-    let Some(parts) = parse_wav(&bytes) else {
+    let bytes = source_bytes(name, source)?;
+    let Some(parts) = parse_wav(bytes.as_slice()) else {
         log::warn!(target: "sound", "{:?} er ikke PCM16 wav — afspiller uskaleret", source);
         return Some(source.clone());
     };
     let _ = parts.bits_per_sample;
     let gain = (volume as f32 / 100.0).powi(2);
-    let mut out = bytes.clone();
+    let mut out = bytes.to_vec();
     let data_end = parts.data_start + parts.data_len;
     for chunk in out[parts.data_start..data_end].as_chunks_mut::<2>().0 {
         let sample = i16::from_le_bytes([chunk[0], chunk[1]]);

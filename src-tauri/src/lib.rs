@@ -124,6 +124,7 @@ pub fn run() {
                 providers::cpu_sensor::configure(resource_dir);
             }
             paths::migrate_storage();
+            update::cleanup_orphaned_installers();
             log::info!(
                 "Open Dock starter (elevated={})",
                 elevation::process_is_elevated()

@@ -244,24 +244,38 @@ fn prepare_lossless_png(
     Ok(out_path)
 }
 
+/// Beholder den aktuelle fil og sletter de ældste, indtil mappen er under
+/// byte-budgettet. Tabsfri PNG'er er 20-40 MB, så et antalsloft alene kan
+/// efterlade hundredvis af MB.
 fn prune_old_applied(dir: &Path, keep: &Path) {
+    const BUDGET_BYTES: u64 = 200 * 1024 * 1024;
+    const MAX_FILES: usize = 6;
+
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
-    let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
+    let mut files: Vec<(std::time::SystemTime, PathBuf, u64)> = entries
         .flatten()
         .filter_map(|e| {
             let p = e.path();
             if p == keep {
                 return None;
             }
-            let modified = e.metadata().ok().and_then(|m| m.modified().ok())?;
-            Some((modified, p))
+            let meta = e.metadata().ok()?;
+            let modified = meta.modified().ok()?;
+            Some((modified, p, meta.len()))
         })
         .collect();
     files.sort_by_key(|a| std::cmp::Reverse(a.0));
-    for (_, old_path) in files.into_iter().skip(6) {
-        let _ = fs::remove_file(old_path);
+
+    let mut total: u64 = files.iter().map(|(_, _, len)| *len).sum();
+    for (idx, (_, old_path, len)) in files.into_iter().enumerate() {
+        if idx < MAX_FILES && total <= BUDGET_BYTES {
+            continue;
+        }
+        if fs::remove_file(&old_path).is_ok() {
+            total = total.saturating_sub(len);
+        }
     }
 }
 
