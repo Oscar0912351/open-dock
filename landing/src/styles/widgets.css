@@ -63,7 +63,7 @@
   border-radius: var(--r-widget); overflow: hidden; isolation: isolate;
   color: var(--ink-1); font-family: var(--font-ui);
   -webkit-font-smoothing: antialiased; font-feature-settings: "kern" 1, "cv11" 1;
-  animation: od-form 640ms var(--e-out) both; animation-delay: var(--t0, 0ms);
+  animation: od-form 640ms var(--e-out) backwards; animation-delay: var(--t0, 0ms);
   user-select: none; -webkit-user-select: none;
 }
 .w.pill { --bw: 204; --bh: 48; --r-widget: calc(24 * var(--u)); --px: 12; --py: 8; }
@@ -79,6 +79,7 @@
   box-shadow: inset 0 0 0 1px var(--edge), inset 0 1px 0 0 var(--edge-top);
 }
 .w .glass {
+  border-radius: inherit; corner-shape: inherit;
   position: absolute; inset: 0; background: var(--surface);
   -webkit-backdrop-filter: blur(calc(var(--blur-base) * var(--u))) saturate(var(--sat));
   backdrop-filter: blur(calc(var(--blur-base) * var(--u))) saturate(var(--sat));
@@ -161,7 +162,7 @@
 .theme-laerk .w .prog > i { background: var(--ink-1); }
 .w .panel { background: var(--panel); border-radius: var(--r-panel); }
 .w .ring { position: relative; width: calc(var(--s) * var(--u)); height: calc(var(--s) * var(--u)); flex: none; }
-.w .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
+.w .ring > svg { width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
 .w .ring circle { fill: none; stroke-linecap: round; }
 .w .ring .r-track { stroke: var(--track); }
 .w .ring .r-fill { stroke: var(--accent); transition: stroke-dasharray 600ms var(--e-out); }
@@ -212,7 +213,7 @@
 @keyframes od-rise { from { opacity: 0; transform: translateY(calc(8 * var(--u))); } to { opacity: 1; transform: none; } }
 @keyframes od-pop { from { opacity: 0; transform: scale(.7); } to { opacity: 1; transform: none; } }
 @keyframes od-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-@keyframes od-sheen { from { transform: translate3d(-150%, 0, 0) skewX(-18deg); } to { transform: translate3d(260%, 0, 0) skewX(-18deg); } }
+@keyframes od-sheen { from { transform: translate3d(-150%, 0, 0) skewX(-18deg); } to { transform: translate3d(320%, 0, 0) skewX(-18deg); } }
 @keyframes od-eq { 0%, 100% { transform: scaleY(.28); } 50% { transform: scaleY(1); } }
 @keyframes od-shimmer { from { background-position: -160% 0; } to { background-position: 260% 0; } }
 @keyframes od-fade { to { opacity: 1; } }

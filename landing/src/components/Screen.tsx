@@ -16,17 +16,17 @@ const snap = (v: number) => Math.round(v / SNAP) * SNAP;
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 
 export type Theme = "aurora" | "laerk" | "grafit";
-/* Theme names as shown in the app's English UI. */
-export const THEME_NAME: Record<Theme, string> = { aurora: "Neutral glass", laerk: "Warm glass", grafit: "Dark glass" };
+/* Theme names as shown in the app's Danish UI. */
+export const THEME_NAME: Record<Theme, string> = { aurora: "Neutralt glas", laerk: "Varmt glas", grafit: "Mørkt glas" };
 
-/* Wallpapers from the app's curated catalog (src-tauri/src/wallpaper/catalog.rs), with their English titles. */
+/* Baggrunde from the app's curated catalog (src-tauri/src/wallpaper/catalog.rs), with their Danish titles. */
 export type WallId = "alpine" | "facade" | "glacier" | "earth" | "towers";
 export const WALLS: Record<WallId, { name: string; src: string; scrim: number }> = {
-  alpine: { name: "Alpine Valley", src: alpine, scrim: 0.16 },
-  facade: { name: "Curved Facade", src: facade, scrim: 0.14 },
-  glacier: { name: "Glacier Summit", src: glacier, scrim: 0.24 },
-  earth: { name: "Earth at Night", src: earth, scrim: 0 },
-  towers: { name: "Monolith Towers", src: towers, scrim: 0.2 },
+  alpine: { name: "Alpedal", src: alpine, scrim: 0.16 },
+  facade: { name: "Buet facade", src: facade, scrim: 0.14 },
+  glacier: { name: "Gletsjer", src: glacier, scrim: 0.24 },
+  earth: { name: "Jorden om natten", src: earth, scrim: 0 },
+  towers: { name: "Glas og stål", src: towers, scrim: 0.2 },
 };
 const WALL_ORDER: WallId[] = ["alpine", "facade", "glacier", "earth", "towers"];
 
@@ -201,7 +201,7 @@ export function Screen({ scene, setScene, label, cam, aimRef, t0 = 180, classNam
   const wall = WALLS[scene.wall];
 
   return (
-    <div ref={vp} className={`scr-vp ${className ?? ""}`} role="img" aria-label={label} onContextMenu={e => e.preventDefault()}>
+    <div ref={vp} className={`scr-vp ${className ?? ""}`} role="group" aria-label={label} onContextMenu={e => e.preventDefault()}>
       <div
         ref={scr}
         className={`scr theme-${scene.theme} ${editing ? "is-edit" : ""} ${grab ? "is-grabbing" : ""} ${scene.glide ? "is-glide" : ""} ${ready ? "is-ready" : ""}`}
@@ -232,8 +232,8 @@ export function Screen({ scene, setScene, label, cam, aimRef, t0 = 180, classNam
 
         {editing && (
           <div className="scr-editbar">
-            <span><b>Editing layout</b> · Drag them where you want · Double-click the desktop when you're done</span>
-            <button type="button" tabIndex={-1} onClick={() => patch({ edit: false, selected: null })}>Done</button>
+            <span><b>Redigér layout</b> · Træk dine widgets på plads</span>
+            <button type="button" onClick={() => patch({ edit: false, selected: null })}>Færdig</button>
           </div>
         )}
 
@@ -245,7 +245,7 @@ export function Screen({ scene, setScene, label, cam, aimRef, t0 = 180, classNam
         >
           <div className="nw-tabs" onPointerDown={e => startGrab(e, "note", n.x, n.y)} onPointerMove={moveGrab} onPointerUp={endGrab} onPointerCancel={endGrab}
             onDoubleClick={() => setScene(s => ({ ...s, note: { ...s.note, max: !s.note.max } }))}>
-            <span className="nw-tab"><NotepadIcon s={16} />groceries.txt<span className="nw-x">×</span></span>
+            <span className="nw-tab"><NotepadIcon s={16} />indkøb.txt<span className="nw-x">×</span></span>
             <span className="nw-plus">+</span>
             <span className="grow" />
             <WinControls
@@ -254,16 +254,16 @@ export function Screen({ scene, setScene, label, cam, aimRef, t0 = 180, classNam
               onClose={() => setScene(s => ({ ...s, note: { ...s.note, state: "closed", max: false } }))}
             />
           </div>
-          <div className="nw-menu"><span>File</span><span>Edit</span><span>View</span></div>
+          <div className="nw-menu"><span>Filer</span><span>Rediger</span><span>Vis</span></div>
           <div className="nw-text">
-            <p>Friday</p>
-            <p>- coffee beans</p>
-            <p>- oats and milk</p>
-            <p>- something for Mia's birthday</p>
+            <p>Fredag</p>
+            <p>- kaffebønner</p>
+            <p>- havregryn og mælk</p>
+            <p>- fødselsdagsgave til Mia</p>
             <p>&nbsp;</p>
-            <p>Call the barber before 4 pm<span className="nw-caret" /></p>
+            <p>Ring til frisøren inden kl. 16<span className="nw-caret" /></p>
           </div>
-          <div className="nw-status"><span>Ln 6, Col 28</span><span>100%</span><span>Windows (CRLF)</span><span>UTF-8</span></div>
+          <div className="nw-status"><span>Linje 6, kolonne 31</span><span>100%</span><span>Windows (CRLF)</span><span>UTF-8</span></div>
         </div>
 
         <ControlCenter
@@ -278,12 +278,12 @@ export function Screen({ scene, setScene, label, cam, aimRef, t0 = 180, classNam
 
         {scene.menu && (
           <div className="ctx" style={{ left: Math.min(scene.menu.x, VW - 220), top: Math.min(scene.menu.y, DESK_H - 210) }} role="menu">
-            <button type="button" role="menuitem" onClick={() => patch({ menu: null, edit: true, selected: scene.menu!.id })}>Edit layout</button>
-            <button type="button" role="menuitem" className="sub" disabled title="Only in the app">Size</button>
-            <button type="button" role="menuitem" className="sub" disabled title="Only in the app">Layer</button>
+            <button type="button" role="menuitem" onClick={() => patch({ menu: null, edit: true, selected: scene.menu!.id })}>Redigér layout</button>
+
+
             <i />
-            <button type="button" role="menuitem" onClick={() => patch({ menu: null, cc: "open" })}>Widget settings…</button>
-            <button type="button" role="menuitem" onClick={() => patch({ menu: null })}>Close menu</button>
+            <button type="button" role="menuitem" onClick={() => patch({ menu: null, cc: "open" })}>Skift baggrund…</button>
+            <button type="button" role="menuitem" onClick={() => patch({ menu: null })}>Luk menu</button>
           </div>
         )}
 
@@ -299,9 +299,9 @@ export function Screen({ scene, setScene, label, cam, aimRef, t0 = 180, classNam
   );
 }
 
-/** Open Dock's control center, Wallpapers page (layout and wording from the app's English UI). */
+/** Open Dock's control center, Baggrunde page (layout and wording from the app's Danish UI). */
 function ControlCenter({ state, box, wall, count, onPick, onMin, onClose }: { state: WinState; box: Box; wall: WallId; count: number; onPick: (w: WallId) => void; onMin: () => void; onClose: () => void }) {
-  const nav: [string, string, number?][] = [["Gallery", "grid"], ["Desktop", "desk", count], ["Wallpapers", "img"], ["Settings", "gear"]];
+  const nav: [string, string, number?][] = [["Galleri", "grid"], ["Skrivebord", "desk", count], ["Baggrunde", "img"], ["Indstillinger", "gear"]];
   return (
     <div
       className={`win ccw is-${state}`}
@@ -309,29 +309,29 @@ function ControlCenter({ state, box, wall, count, onPick, onMin, onClose }: { st
       aria-hidden={state !== "open"}
     >
       <aside className="ccw-side">
-        <div className="ccw-brand"><img src={logo} alt="" width={16} height={16} />Open Dock<span>v0.1.0</span></div>
+        <div className="ccw-brand"><img src={logo} alt="" width={16} height={16} />Open Dock</div>
         <nav>
           {nav.map(([name, icon, badge]) => (
-            <span key={name} className={name === "Wallpapers" ? "on" : ""}><NavIcon id={icon} />{name}{badge ? <b>{badge}</b> : null}</span>
+            <span key={name} className={name === "Baggrunde" ? "on" : ""}><NavIcon id={icon} />{name}{badge ? <b>{badge}</b> : null}</span>
           ))}
         </nav>
-        <div className="ccw-foot"><i />Active · {count} widgets</div>
+        <div className="ccw-foot"><i />Aktiv · {count} {count === 1 ? "widget" : "widgets"}</div>
       </aside>
       <div className="ccw-main">
         <div className="ccw-title">
-          <span>Wallpapers</span>
+          <span>Baggrunde</span>
           <WinControls onMin={onMin} onMax={() => undefined} onClose={onClose} noMax />
         </div>
         <div className="ccw-body">
           <div className="ccw-head">
-            <h3>Wallpapers</h3>
-            <p>Crisp photos and live wallpapers that go easy on your GPU.</p>
-            <div className="ccw-chips"><span className="on">All</span><span>Animated</span><span>Photos</span><span>Custom</span></div>
+            <h3>Baggrunde</h3>
+            <p>Vælg en baggrund til skrivebordet.</p>
+
           </div>
           <div className="ccw-grid">
             {WALL_ORDER.map(id => (
-              <button key={id} type="button" tabIndex={-1} className={`ccw-tile ${id === wall ? "on" : ""}`} onClick={() => onPick(id)} aria-label={`Use wallpaper: ${WALLS[id].name}`}>
-                <span className="ccw-thumb"><img src={WALLS[id].src} alt="" draggable={false} />{id === wall && <i className="ccw-check" />}</span>
+              <button key={id} type="button" className={`ccw-tile ${id === wall ? "on" : ""}`} onClick={() => onPick(id)} aria-label={`Brug baggrund: ${WALLS[id].name}`}>
+                <span className="ccw-thumb"><img src={WALLS[id].src} alt="" loading="lazy" draggable={false} />{id === wall && <i className="ccw-check" />}</span>
                 <span className="ccw-name">{WALLS[id].name}</span>
               </button>
             ))}
@@ -355,9 +355,9 @@ function NavIcon({ id }: { id: string }) {
 function WinControls({ onMin, onMax, onClose, noMax }: { onMin: () => void; onMax: () => void; onClose: () => void; noMax?: boolean }) {
   return (
     <span className="wc no-drag">
-      <button type="button" tabIndex={-1} aria-label="Minimize" onClick={onMin}><svg viewBox="0 0 10 10"><path d="M1 5h8" /></svg></button>
-      {!noMax && <button type="button" tabIndex={-1} aria-label="Maximize" onClick={onMax}><svg viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" rx="1" /></svg></button>}
-      <button type="button" tabIndex={-1} aria-label="Close" className="wc-x" onClick={onClose}><svg viewBox="0 0 10 10"><path d="M1 1l8 8M9 1l-8 8" /></svg></button>
+      <button type="button" aria-label="Minimér" onClick={onMin}><svg viewBox="0 0 10 10"><path d="M1 5h8" /></svg></button>
+      {!noMax && <button type="button" aria-label="Maksimér" onClick={onMax}><svg viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" rx="1" /></svg></button>}
+      <button type="button" aria-label="Luk" className="wc-x" onClick={onClose}><svg viewBox="0 0 10 10"><path d="M1 1l8 8M9 1l-8 8" /></svg></button>
     </span>
   );
 }
@@ -389,14 +389,14 @@ function Taskbar({ now, note, cc, onNote, onDock }: { now: Date; note: WinState;
         <span className="tb-ic" aria-hidden="true">
           <svg width="24" height="24" viewBox="0 0 24 24"><defs><linearGradient id="br-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#5BE0C4" /><stop offset="1" stopColor="#1C7FD6" /></linearGradient></defs><circle cx="12" cy="12" r="9.5" fill="url(#br-g)" /><path d="M2.8 12h18.4M12 2.5c3 3.2 3 15.8 0 19M12 2.5c-3 3.2-3 15.8 0 19" stroke="rgba(255,255,255,.75)" strokeWidth="1.2" fill="none" /></svg>
         </span>
-        <button type="button" tabIndex={-1} className={`tb-ic ${dot(note)}`} aria-label="Notepad" onClick={onNote}><NotepadIcon s={24} /></button>
-        <button type="button" tabIndex={-1} className={`tb-ic ${dot(cc)}`} aria-label="Open Dock" onClick={onDock}><img src={logo} alt="" width={24} height={24} draggable={false} /></button>
+        <button type="button" className={`tb-ic ${dot(note)}`} aria-label="Notesblok" onClick={onNote}><NotepadIcon s={24} /></button>
+        <button type="button" className={`tb-ic ${dot(cc)}`} aria-label="Open Dock" onClick={onDock}><img src={logo} alt="" width={24} height={24} draggable={false} /></button>
       </div>
       <div className="tbar-tray" aria-hidden="true">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#fff" strokeWidth="1.4" strokeLinecap="round"><path d="M4 10l4-4 4 4" /></svg>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="1.7" strokeLinecap="round"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0" /><circle cx="12" cy="19.2" r="1.2" fill="#fff" stroke="none" /></svg>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" /><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" /></svg>
-        <span className="tb-time"><span>{hhmm(now)}</span><span>{now.toLocaleDateString("en-GB")}</span></span>
+        <span className="tb-time"><span>{hhmm(now)}</span><span>{now.toLocaleDateString("da-DK")}</span></span>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z" /><path d="M10 20.5a2 2 0 0 0 4 0" /></svg>
       </div>
     </div>

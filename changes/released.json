@@ -1,6 +1,16 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1797276411,
+    "changes": [
+      {
+        "kind": "fixed",
+        "text": "The agent widget no longer shows Freebuff as working after a turn has finished, and it no longer shows two Freebuff workers at the same time."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1797275074,
     "changes": [
       {

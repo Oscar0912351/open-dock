@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
+import { copy } from "../shared/i18n/da";
 import { hhmm, isoWeek, useNow, useStored } from "../lib/hooks";
 import { useWeather, wxIcon, wxLabel, type Place } from "../lib/weather";
 import coverDunes from "../assets/cover-dunes.webp";
@@ -69,9 +70,35 @@ function Digits({ text }: { text: string }) {
 }
 
 
-const tzCity = (tz: string) => tz.split("/").pop()!.replace(/_/g, " ");
-const longDate = (d: Date) => d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" });
-const zoneTime = (d: Date, tz: string) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: tz }).format(d);
+export function DeskClock() {
+  const now = useNow(true);
+  const seconds = now.getSeconds();
+  const minutes = now.getMinutes() + seconds / 60;
+  const date = now.toLocaleDateString("da-DK", { weekday: "long", day: "numeric", month: "long" });
+  return (
+    <W kind="clock" size="m" t0={140} label={copy.clock}>
+      <div className="row between">
+        <div className="col g4" data-enter>
+          <div className="d-xl"><Digits text={hhmm(now)} /></div>
+          <div className="desk-date">{date}</div>
+        </div>
+        <svg className="dial" viewBox="0 0 100 100" fill="none" stroke="currentColor" strokeLinecap="round" data-enter aria-hidden="true">
+          {Array.from({ length: 60 }, (_, i) =>
+            <path key={i} d={i % 5 ? "M50 3v2" : "M50 3v6"} strokeWidth={i % 5 ? 1 : 2} opacity={i % 5 ? .42 : 1} transform={`rotate(${i * 6} 50 50)`} />
+          )}
+          <path d="M50 51V27" strokeWidth="4" transform={`rotate(${(now.getHours() + minutes / 60) * 30} 50 50)`} />
+          <path d="M50 51V14" strokeWidth="2.6" transform={`rotate(${minutes * 6} 50 50)`} />
+          <path className="seconds" d="M50 58V10" stroke="var(--crit)" strokeWidth="1.5" transform={`rotate(${seconds * 6} 50 50)`} />
+          <circle cx="50" cy="50" r="3" stroke="none" fill="currentColor" />
+        </svg>
+      </div>
+    </W>
+  );
+}
+
+const tzCity = (tz: string) => tz === "Europe/Copenhagen" ? "København" : tz.split("/").pop()!.replace(/_/g, " ");
+const longDate = (d: Date) => d.toLocaleDateString("da-DK", { weekday: "long", day: "numeric", month: "short" });
+const zoneTime = (d: Date, tz: string) => new Intl.DateTimeFormat("da-DK", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: tz }).format(d).replace(".", ":");
 const zoneOffsetH = (d: Date, tz: string) => {
   const p = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" }).formatToParts(d);
   const g = (t: string) => Number(p.find(x => x.type === t)!.value);
@@ -85,21 +112,21 @@ export function ClockM(p: Omit<ShellProps, "size" | "kind" | "label" | "children
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Copenhagen";
   const zones = ["Asia/Tokyo", "America/New_York", "Europe/London"].filter(z => z !== tz).slice(0, 3);
   return (
-    <W {...p} size="m" kind="clock" label={`Clock: ${hhmm(now)}`}>
+    <W {...p} size="m" kind="clock" label={`Ur: ${hhmm(now)}`}>
       <div className="row" style={{ height: "100%", gap: "calc(14 * var(--u))" }}>
         <div className="col" style={{ width: "calc(104 * var(--u))", height: "100%" }}>
           <span className="label trunc" data-enter>{tzCity(tz)}</span>
           <div className="grow" />
           <div className="d-l" data-enter style={{ fontSize: "calc(36 * var(--u))" }}><Digits text={hhmm(now)} /></div>
           <div className="meta trunc" data-enter style={{ marginTop: "calc(6 * var(--u))" }}>{longDate(now)}</div>
-          <div className="micro" data-enter style={{ marginTop: "calc(2 * var(--u))" }}>Week {isoWeek(now)}</div>
+          <div className="micro" data-enter style={{ marginTop: "calc(2 * var(--u))" }}>Uge {isoWeek(now)}</div>
         </div>
         <div className="col grow" style={{ justifyContent: "center" }}>
           {zones.map((z, i) => {
             const off = zoneOffsetH(now, z);
             return (
               <div key={z} className="row between" data-enter style={{ height: "calc(32 * var(--u))", borderTop: i ? "1px solid var(--track)" : undefined, ...st({ "--i": i + 3 }) }}>
-                <div className="col"><div className="title-s">{tzCity(z)}</div><div className="micro">{off === 0 ? "same time" : `${off > 0 ? "+" : "−"}${Math.abs(off)} h`}</div></div>
+                <div className="col"><div className="title-s">{tzCity(z)}</div><div className="micro">{off === 0 ? "samme tid" : `${off > 0 ? "+" : "−"}${Math.abs(off)} t`}</div></div>
                 <div className="value">{zoneTime(now, z)}</div>
               </div>
             );
@@ -114,7 +141,7 @@ export function ClockM(p: Omit<ShellProps, "size" | "kind" | "label" | "children
 export function WeatherM({ place, ...p }: { place: Place } & Omit<ShellProps, "size" | "kind" | "label" | "children">) {
   const wx = useWeather(place);
   const t = (n: number) => `${n < 0 ? "−" : ""}${Math.abs(Math.round(n))}°`;
-  const label = wx.status === "ok" ? `Weather in ${place.name}: ${t(wx.data.temp)}, ${wxLabel(wx.data.code)}` : `Weather in ${place.name}`;
+  const label = wx.status === "ok" ? `Vejret i ${place.name}: ${t(wx.data.temp)}, ${wxLabel(wx.data.code)}` : `Vejret i ${place.name}`;
   return (
     <W {...p} size="m" kind="weather" label={label}>
       {wx.status === "loading" && (
@@ -129,8 +156,8 @@ export function WeatherM({ place, ...p }: { place: Place } & Omit<ShellProps, "s
       {wx.status === "error" && (
         <div className="col" style={{ height: "100%", justifyContent: "center", gap: "calc(4 * var(--u))" }}>
           <span className="ink3"><Ic id="i-warn" s={18} /></span>
-          <div className="meta">Couldn't load the weather</div>
-          <div className="micro">Trying again in a minute</div>
+          <div className="meta">Vejret kunne ikke hentes</div>
+          <div className="micro">Prøver igen om et minut</div>
         </div>
       )}
       {wx.status === "ok" && (
@@ -144,7 +171,7 @@ export function WeatherM({ place, ...p }: { place: Place } & Omit<ShellProps, "s
           <div className="row grow between" style={{ alignItems: "stretch" }}>
             {wx.data.hours.map((h, i) => (
               <div key={h.time} className="col" data-enter style={{ alignItems: "center", justifyContent: "space-between", width: "calc(24 * var(--u))", ...st({ "--i": i }) }}>
-                <span className="micro" style={i ? undefined : { color: "var(--ink-1)" }}>{i ? h.time.slice(11, 13) : "Now"}</span>
+                <span className="micro" style={i ? undefined : { color: "var(--ink-1)" }}>{i ? h.time.slice(11, 13) : "Nu"}</span>
                 <Ic id={wxIcon(h.code, h.day)} s={17} />
                 <span className="value" style={{ fontSize: "calc(12.5 * var(--u))" }}>{t(h.temp)}</span>
               </div>
@@ -182,13 +209,13 @@ export function SystemM(p: Omit<ShellProps, "size" | "kind" | "label" | "childre
     };
   }, []);
   const cells: [string, string, string, string][] = [
-    ["CPU", info.cores ? String(info.cores) : "—", "threads", "i-cpu"],
-    ["RAM", info.mem ? String(info.mem) : "—", info.mem ? "GB, rounded" : "not shared", "i-mem"],
-    ["Display", `${info.dpr}%`, "scaling", "i-monitor"],
+    ["CPU", info.cores ? String(info.cores) : "—", "tråde", "i-cpu"],
+    ["RAM", info.mem ? String(info.mem) : "—", info.mem ? "GB, afrundet" : "ikke delt", "i-mem"],
+    ["Skærm", `${info.dpr}%`, "skalering", "i-monitor"],
   ];
   return (
-    <W {...p} size="m" kind="system" label="System: info from your browser">
-      <div className="row between" data-enter><span className="label">Your PC</span><span className="micro">via your browser</span></div>
+    <W {...p} size="m" kind="system" label="System: info fra din browser">
+      <div className="row between" data-enter><span className="label">Din pc</span><span className="micro">via din browser</span></div>
       <div className="row g10 grow" style={{ alignItems: "flex-end" }}>
         {cells.map(([lab, val, sub, icon], i) => (
           <div key={lab} className="col grow" data-enter style={st({ "--i": i + 1 })}>
@@ -199,7 +226,7 @@ export function SystemM(p: Omit<ShellProps, "size" | "kind" | "label" | "childre
         ))}
       </div>
       <div className="micro trunc" data-enter style={{ marginTop: "calc(8 * var(--u))", ...st({ "--i": 4 }) }} title={info.gpu ?? undefined}>
-        {info.screen} · {info.gpu ?? "GPU not shared by your browser"}
+        {info.screen} · {info.gpu ?? "GPU ikke delt af din browser"}
       </div>
     </W>
   );
@@ -208,15 +235,15 @@ export function SystemM(p: Omit<ShellProps, "size" | "kind" | "label" | "childre
 /* ───── Note (l) – rigtig tjekliste, gemt lokalt i browseren ───── */
 type Todo = { id: number; text: string; done: boolean };
 const START: Todo[] = [
-  { id: 1, text: "Send the report to Sam", done: true },
-  { id: 2, text: "Buy coffee beans", done: false },
-  { id: 3, text: "Book a haircut", done: false },
-  { id: 4, text: "Gift for Mia", done: false },
+  { id: 1, text: "Send rapporten til Sam", done: true },
+  { id: 2, text: "Køb kaffebønner", done: false },
+  { id: 3, text: "Bestil tid hos frisøren", done: false },
+  { id: 4, text: "Gave til Mia", done: false },
 ];
 const MAX_TODOS = 6;
 
 export function NoteL(p: Omit<ShellProps, "size" | "kind" | "label" | "children">) {
-  const [todos, setTodos] = useStored<Todo[]>("od-landing-todos-en", START);
+  const [todos, setTodos] = useStored<Todo[]>("od-landing-todos-da", START);
   const [draft, setDraft] = useState("");
   const done = todos.filter(t => t.done).length;
   const full = todos.length >= MAX_TODOS;
@@ -227,12 +254,12 @@ export function NoteL(p: Omit<ShellProps, "size" | "kind" | "label" | "children"
     setDraft("");
   };
   return (
-    <W {...p} size="l" kind="note" label={`Checklist: ${done} of ${todos.length} done`}>
+    <W {...p} size="l" kind="note" label={`Tjekliste: ${done} af ${todos.length} klaret`}>
       <div className="row between" data-enter>
-        <span className="label">Checklist</span>
+        <span className="label">Tjekliste</span>
         <span className="row g8">
           <span className="micro">{done}/{todos.length}</span>
-          {done > 0 && <button type="button" className="btn ink3" style={st({ "--b": 20 })} aria-label="Clear done" title="Clear done" onClick={() => setTodos(ts => ts.filter(t => !t.done))}><Ic id="i-x" s={20} /></button>}
+          {done > 0 && <button type="button" className="btn ink3" style={st({ "--b": 20 })} aria-label="Fjern udførte" title="Fjern udførte" onClick={() => setTodos(ts => ts.filter(t => !t.done))}><Ic id="i-x" s={20} /></button>}
         </span>
       </div>
       <div className="col" style={{ marginTop: "calc(6 * var(--u))" }}>
@@ -243,13 +270,13 @@ export function NoteL(p: Omit<ShellProps, "size" | "kind" | "label" | "children"
             <span>{t.text}</span>
           </button>
         ))}
-        {todos.length === 0 && <div className="meta" style={{ padding: "calc(8 * var(--u)) 0" }}>Nothing here yet. Add a task below.</div>}
+        {todos.length === 0 && <div className="meta" style={{ padding: "calc(8 * var(--u)) 0" }}>Tilføj en opgave nedenfor.</div>}
       </div>
       <div className="grow" />
       <label className="todo-add">
         <Ic id="i-plus" s={16} />
-        <input className="todo-in" value={draft} maxLength={40} disabled={full} placeholder={full ? "The list is full" : "New task…"}
-          onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter") add(); }} aria-label="New task" />
+        <input className="todo-in" value={draft} maxLength={40} disabled={full} placeholder={full ? "Listen er fuld" : "Ny opgave…"}
+          onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === "Enter") add(); }} aria-label="Ny opgave" />
       </label>
     </W>
   );
@@ -257,7 +284,7 @@ export function NoteL(p: Omit<ShellProps, "size" | "kind" | "label" | "children"
 
 /* ───── Fokus (s) – en timer der virker ───── */
 const FOCUS_S = 25 * 60;
-export function FocusS(p: Omit<ShellProps, "size" | "kind" | "label" | "children">) {
+export function FocusS({ compact, ...p }: Plain & { compact?: boolean }) {
   const [left, setLeft] = useState(FOCUS_S);
   const [end, setEnd] = useState<number | null>(null);
   useEffect(() => {
@@ -272,17 +299,31 @@ export function FocusS(p: Omit<ShellProps, "size" | "kind" | "label" | "children
   const running = end !== null;
   const mmss = `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`;
   const toggle = () => (running ? setEnd(null) : setEnd(Date.now() + (left || FOCUS_S) * 1000));
+  if (compact) return (
+    <W {...p} size="m" kind="focus" label={copy.focus}>
+      <div className="row g12" data-enter>
+        <Ring size={38} stroke={2.2} pct={left / FOCUS_S * 100}>
+          <svg width="48%" height="48%" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" aria-hidden="true">
+            <path d="M9 2h6m-3 0v3m6 2 2-2m-8 5v4"/><circle cx="12" cy="14" r="8" />
+          </svg>
+        </Ring>
+        <div className="col grow g2"><span className="body">{left === 0 ? copy.done : copy.focus}</span><span className="d-s">{mmss}</span></div>
+        <Btn id="i-reset" b={32} label={copy.reset} onClick={() => { setEnd(null); setLeft(FOCUS_S); }} />
+        <Btn id={running ? "i-pause" : "i-play"} b={34} label={running ? copy.pauseTimer : copy.start} primary onClick={toggle} />
+      </div>
+    </W>
+  );
   return (
-    <W {...p} size="s" kind="focus" label={`Focus: ${mmss} left${running ? "" : ", paused"}`}>
-      <div className="row between" data-enter><span className="label">Focus</span><span className="micro">{left === 0 ? "done" : running ? "running" : "ready"}</span></div>
+    <W {...p} size="s" kind="focus" label={`Fokus: ${mmss} tilbage${running ? "" : ", på pause"}`}>
+      <div className="row between" data-enter><span className="label">Fokus</span><span className="micro">{left === 0 ? "færdig" : running ? "i gang" : "klar"}</span></div>
       <div className="grow" style={{ display: "grid", placeItems: "center" }}>
         <Ring size={66} stroke={5.5} pct={Math.max(0.01, (1 - left / FOCUS_S) * 100)}>
           <div className="d-s" style={{ fontSize: "calc(18 * var(--u))" }}>{mmss}</div>
         </Ring>
       </div>
       <div className="row" style={{ justifyContent: "center", gap: "calc(4 * var(--u))" }}>
-        <Btn id="i-reset" b={24} label="Reset" onClick={() => { setEnd(null); setLeft(FOCUS_S); }} />
-        <Btn id={running ? "i-pause" : "i-play"} b={28} label={running ? "Pause" : "Start focus"} primary onClick={toggle} />
+        <Btn id="i-reset" b={24} label={copy.reset} onClick={() => { setEnd(null); setLeft(FOCUS_S); }} />
+        <Btn id={running ? "i-pause" : "i-play"} b={28} label={running ? "Pause" : copy.start} primary onClick={toggle} />
       </div>
     </W>
   );
@@ -325,35 +366,57 @@ function usePlayer(start: PlayState) {
 
 type Plain = Omit<ShellProps, "size" | "kind" | "label" | "children" | "ambient">;
 
-export function PlayerM({ start = "play", ...p }: { start?: PlayState } & Plain) {
+export function PlayerM({ start = "play", compact, ...p }: { start?: PlayState; compact?: boolean } & Plain) {
   const { ti, tr, pos, state, playing, go, toggle } = usePlayer(start);
+  if (compact) return (
+    <W {...p} size="m" kind="nowPlaying" label={copy.music} title={copy.music}>
+      <div className="row g12" data-enter>
+        <div className="cover" key={ti} style={st({ "--cs": 52, "--cr": 12 })}><img src={tr.src} alt="" draggable={false} /></div>
+        <div className="col grow g2">
+          <div className="title trunc">{tr.title}</div>
+          <div className="body trunc">{tr.artist}</div>
+        </div>
+        <Eq playing={playing} h={16} />
+      </div>
+      <div className="row g8 timeline" data-enter>
+        <span className="micro">{mss(pos)}</span>
+        <div className="prog grow"><i style={st({ "--p": pos / tr.dur })} /></div>
+        <span className="micro">{mss(tr.dur)}</span>
+      </div>
+      <div className="row transport" data-enter>
+        <Btn id="i-prev" b={34} label={copy.previous} onClick={() => go(-1)} />
+        <Btn id={playing ? "i-pause" : "i-play"} b={36} label={playing ? copy.stop : copy.play} primary onClick={toggle} />
+        <Btn id="i-next" b={34} label={copy.next} onClick={() => go(1)} />
+      </div>
+    </W>
+  );
   if (state === "idle") {
     return (
-      <W {...p} size="m" kind="nowPlaying" label="Now playing: nothing playing">
+      <W {...p} size="m" kind="nowPlaying" label="Afspiller: intet afspilles">
         <div className="row g12" style={{ height: "100%" }}>
           <div className="panel" style={{ width: "calc(104 * var(--u))", height: "calc(104 * var(--u))", display: "grid", placeItems: "center", flex: "none" }} data-enter="pop">
             <span className="ink3"><Ic id="i-music" s={30} /></span>
           </div>
           <div className="col grow" style={{ height: "100%", minWidth: 0 }}>
             <div className="row between">
-              <span className="label" data-enter>Now playing</span>
-              <Btn id="i-play" b={28} label="Play example" primary onClick={toggle} />
+              <span className="label" data-enter>Afspiller</span>
+              <Btn id="i-play" b={28} label="Afspil eksempel" primary onClick={toggle} />
             </div>
             <div className="grow" />
-            <div className="title trunc" data-enter>Nothing playing</div>
-            <div className="meta clamp2" data-enter style={{ marginTop: "calc(3 * var(--u))" }}>Put some music on in Spotify or your browser</div>
+            <div className="title trunc" data-enter>Intet afspilles</div>
+            <div className="meta clamp2" data-enter style={{ marginTop: "calc(3 * var(--u))" }}>Start musikken i Spotify eller din browser</div>
           </div>
         </div>
       </W>
     );
   }
   return (
-    <W {...p} size="m" kind="nowPlaying" ambient={tr.rgb} label={`Now playing, example: ${tr.title} by ${tr.artist}${playing ? "" : ", paused"}`}>
+    <W {...p} size="m" kind="nowPlaying" ambient={tr.rgb} label={`Musikdemo: ${tr.title} af ${tr.artist}${playing ? "" : ", på pause"}`}>
       <div className="row g12" style={{ height: "100%" }}>
         <div className="cover" key={ti} style={st({ "--cs": 104, "--cr": 16 })} data-enter="pop"><img src={tr.src} alt="" draggable={false} /></div>
         <div className="col grow" style={{ height: "100%", minWidth: 0 }}>
           <div className="row between">
-            <span className="chip" data-enter title="Your browser can't see what your PC is playing. In the app it comes straight from Windows."><span className="dot" style={playing ? undefined : { background: "var(--ink-4)" }} />Example</span>
+            <span className="chip" data-enter title="Musikdemo uden lyd. Appen henter dine medier fra Windows."><span className="dot" style={playing ? undefined : { background: "var(--ink-4)" }} />Demo</span>
             <Eq playing={playing} h={11} />
           </div>
           <div className="col" key={`t${ti}`} style={{ gap: "calc(1 * var(--u))", marginTop: "calc(6 * var(--u))" }} data-enter>
@@ -367,9 +430,9 @@ export function PlayerM({ start = "play", ...p }: { start?: PlayState } & Plain)
             <span className="micro">−{mss(tr.dur - pos)}</span>
           </div>
           <div className="row g4" style={{ marginTop: "calc(5 * var(--u))", marginLeft: "calc(-4 * var(--u))" }}>
-            <Btn id="i-prev" b={24} label="Previous" onClick={() => go(-1)} />
-            <Btn id={playing ? "i-pause" : "i-play"} b={30} label={playing ? "Pause" : "Play"} primary onClick={toggle} />
-            <Btn id="i-next" b={24} label="Next" onClick={() => go(1)} />
+            <Btn id="i-prev" b={24} label={copy.previous} onClick={() => go(-1)} />
+            <Btn id={playing ? "i-pause" : "i-play"} b={30} label={playing ? copy.stop : copy.play} primary onClick={toggle} />
+            <Btn id="i-next" b={24} label={copy.next} onClick={() => go(1)} />
           </div>
         </div>
       </div>
@@ -381,12 +444,12 @@ export function PlayerM({ start = "play", ...p }: { start?: PlayState } & Plain)
 export function ClockPill(p: Plain) {
   const now = useNow();
   return (
-    <W {...p} size="pill" kind="clock" label={`Clock: ${hhmm(now)}`}>
+    <W {...p} size="pill" kind="clock" label={`Ur: ${hhmm(now)}`}>
       <div className="row g10" style={{ height: "100%" }}>
         <div className="d-s" data-enter style={{ fontSize: "calc(20 * var(--u))" }}><Digits text={hhmm(now)} /></div>
         <div className="col" data-enter style={{ minWidth: 0 }}>
-          <span className="title-s trunc">{now.toLocaleDateString("en-GB", { weekday: "short", day: "numeric" })}</span>
-          <span className="micro">Week {isoWeek(now)}</span>
+          <span className="title-s trunc">{now.toLocaleDateString("da-DK", { weekday: "short", day: "numeric" })}</span>
+          <span className="micro">Uge {isoWeek(now)}</span>
         </div>
       </div>
     </W>
@@ -396,14 +459,14 @@ export function ClockPill(p: Plain) {
 export function PlayerPill({ start = "play", ...p }: { start?: PlayState } & Plain) {
   const { ti, tr, playing, toggle } = usePlayer(start);
   return (
-    <W {...p} size="pill" kind="nowPlaying" ambient={tr.rgb} label={`Now playing, example: ${tr.title}`}>
+    <W {...p} size="pill" kind="nowPlaying" ambient={tr.rgb} label={`Musikdemo: ${tr.title}`}>
       <div className="row g8" style={{ height: "100%" }}>
         <div className="cover" key={ti} style={st({ "--cs": 32, "--cr": 10 })} data-enter="pop"><img src={tr.src} alt="" draggable={false} /></div>
         <div className="col grow" data-enter style={{ minWidth: 0 }}>
           <span className="title-s trunc">{tr.title}</span>
-          <span className="micro trunc">Example · {tr.artist}</span>
+          <span className="micro trunc">Demo · {tr.artist}</span>
         </div>
-        <Btn id={playing ? "i-pause" : "i-play"} b={26} label={playing ? "Pause" : "Play"} onClick={toggle} />
+        <Btn id={playing ? "i-pause" : "i-play"} b={26} label={playing ? copy.stop : copy.play} onClick={toggle} />
       </div>
     </W>
   );
@@ -414,12 +477,12 @@ export function WeatherPill({ place, ...p }: { place: Place } & Plain) {
   const ok = wx.status === "ok";
   const t = ok ? `${wx.data.temp < 0 ? "−" : ""}${Math.abs(Math.round(wx.data.temp))}°` : "—";
   return (
-    <W {...p} size="pill" kind="weather" label={ok ? `Weather in ${place.name}: ${t}` : `Weather in ${place.name}`}>
+    <W {...p} size="pill" kind="weather" label={ok ? `Vejret i ${place.name}: ${t}` : `Vejret i ${place.name}`}>
       <div className="row g8" style={{ height: "100%" }}>
         <span data-enter="pop"><Ic id={ok ? wxIcon(wx.data.code, wx.data.hours[0]?.day ?? true) : "wx-cloud"} s={22} /></span>
         <div className="col grow" data-enter style={{ minWidth: 0 }}>
           <span className="title-s trunc">{place.name}</span>
-          <span className="micro trunc">{ok ? wxLabel(wx.data.code) : wx.status === "loading" ? "Loading…" : "Couldn't load"}</span>
+          <span className="micro trunc">{ok ? wxLabel(wx.data.code) : wx.status === "loading" ? "Henter…" : "Kunne ikke hente"}</span>
         </div>
         <div className="d-s" data-enter style={{ fontSize: "calc(20 * var(--u))" }}>{t}</div>
       </div>
@@ -429,7 +492,7 @@ export function WeatherPill({ place, ...p }: { place: Place } & Plain) {
 
 /* ───── Discord (m) – eksempel; i appen kommer opkaldet fra Discord selv ───── */
 const PEOPLE = [
-  { name: "You", c: "#5B8DEF" },
+  { name: "Dig", c: "#5B8DEF" },
   { name: "Sam", c: "#E07A5F" },
   { name: "Mia", c: "#81B29A" },
 ];
@@ -443,14 +506,14 @@ export function DiscordM(p: Plain) {
     return () => clearInterval(id);
   }, []);
   return (
-    <W {...p} size="m" kind="discord" label={`Discord, example: in a call with ${PEOPLE.length} people`}>
+    <W {...p} size="m" kind="discord" label={`Discord, demo: i opkald med ${PEOPLE.length} personer`}>
       <div className="row g12" style={{ height: "100%" }}>
         <div className="col" style={{ flex: "0 0 44%", height: "100%", minWidth: 0 }}>
-          <div className="row g6" data-enter><span className="dot dc-live" /><span className="meta">In a call</span></div>
+          <div className="row g6" data-enter><span className="dot dc-live" /><span className="meta">I opkald</span></div>
           <div className="grow" />
           <div className="d-s" data-enter>{mss(secs)}</div>
-          <div className="micro trunc" data-enter style={{ marginTop: "calc(6 * var(--u))" }}>Lounge · {PEOPLE.length} in call</div>
-          <span className="chip" data-enter style={{ alignSelf: "flex-start", marginTop: "calc(8 * var(--u))" }} title="Example. In the app, the people come from Discord.">Example</span>
+          <div className="micro trunc" data-enter style={{ marginTop: "calc(6 * var(--u))" }}>Lounge · {PEOPLE.length} i opkald</div>
+          <span className="chip" data-enter style={{ alignSelf: "flex-start", marginTop: "calc(8 * var(--u))" }} title="Eksempel. I appen kommer deltagerne fra Discord.">Demo</span>
         </div>
         <div className="col grow" style={{ justifyContent: "center", gap: "calc(4 * var(--u))" }}>
           {PEOPLE.map((x, i) => (
@@ -470,8 +533,8 @@ export function DiscordM(p: Plain) {
 export function ClockS(p: Omit<ShellProps, "size" | "kind" | "label" | "children">) {
   const now = useNow();
   return (
-    <W {...p} size="s" kind="clock" label={`Clock: ${hhmm(now)}`}>
-      <div className="label" data-enter>Today</div>
+    <W {...p} size="s" kind="clock" label={`Ur: ${hhmm(now)}`}>
+      <div className="label" data-enter>I dag</div>
       <div className="grow" />
       <div className="d-l" data-enter style={{ fontSize: "calc(40 * var(--u))" }}><Digits text={hhmm(now)} /></div>
       <div className="meta trunc" data-enter style={{ marginTop: "calc(6 * var(--u))" }}>{longDate(now)}</div>

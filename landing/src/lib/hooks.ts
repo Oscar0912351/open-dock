@@ -3,8 +3,8 @@ import { useEffect, useState } from "react";
 export const REPO = "https://github.com/Oscar0912351/open-dock";
 export const DOWNLOAD = `${REPO}/releases/latest/download/Open-Dock-Setup.exe`;
 
-const pad = (n: number) => String(n).padStart(2, "0");
-export const hhmm = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const time = new Intl.DateTimeFormat("da-DK", { hour: "2-digit", minute: "2-digit" });
+export const hhmm = (d: Date) => time.format(d).replace(".", ":");
 
 export function isoWeek(d: Date) {
   const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
@@ -46,8 +46,8 @@ export function useRelease() {
           status: "ok",
           data: {
             version: j.tag_name.replace(/^v/, "").replace(/-b\d+$/, ""),
-            sizeMb: exe ? (exe.size / 1e6).toLocaleString("en-GB", { maximumFractionDigits: 1 }) : "",
-            published: new Date(j.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }),
+            sizeMb: exe ? (exe.size / 1e6).toLocaleString("da-DK", { maximumFractionDigits: 1 }) : "",
+            published: new Date(j.published_at).toLocaleDateString("da-DK", { day: "numeric", month: "long", year: "numeric" }),
           },
         });
       })

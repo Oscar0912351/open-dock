@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 export type Place = { name: string; lat: number; lon: number };
-export const COPENHAGEN: Place = { name: "Copenhagen", lat: 55.6761, lon: 12.5683 };
+export const COPENHAGEN: Place = { name: "København", lat: 55.6761, lon: 12.5683 };
 
 type Hour = { time: string; temp: number; code: number; day: boolean };
 type Data = { temp: number; code: number; hours: Hour[] };
@@ -23,18 +23,18 @@ export function wxIcon(code: number, day: boolean) {
 }
 
 export function wxLabel(code: number) {
-  if (code === 0) return "Clear";
-  if (code === 1) return "Mostly clear";
-  if (code === 2) return "Partly cloudy";
-  if (code === 3) return "Cloudy";
-  if (code === 45 || code === 48) return "Fog";
-  if (code >= 51 && code <= 55) return "Drizzle";
-  if ([56, 57, 66, 67].includes(code)) return "Sleet";
-  if (code >= 61 && code <= 65) return "Rain";
-  if (code >= 80 && code <= 82) return "Showers";
-  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "Snow";
-  if (code === 95) return "Thunder";
-  if (code === 96 || code === 99) return "Thunder and hail";
+  if (code === 0) return "Klart";
+  if (code === 1) return "Næsten klart";
+  if (code === 2) return "Delvist skyet";
+  if (code === 3) return "Skyet";
+  if (code === 45 || code === 48) return "Tåge";
+  if (code >= 51 && code <= 55) return "Støvregn";
+  if ([56, 57, 66, 67].includes(code)) return "Slud";
+  if (code >= 61 && code <= 65) return "Regn";
+  if (code >= 80 && code <= 82) return "Byger";
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "Sne";
+  if (code === 95) return "Torden";
+  if (code === 96 || code === 99) return "Torden og hagl";
   return "—";
 }
 

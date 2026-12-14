@@ -1,82 +1,137 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useMedia } from "../lib/hooks";
-import { Screen, WALLS, type Cam, type Placed, type Scene } from "./Screen";
+import { copy } from "../shared/i18n/da";
+import { DeskClock, FocusS, Ic, PlayerM } from "./widgets";
+import sunset from "../assets/alpenglow.webp";
+import alpine from "../assets/alpine-valley.webp";
+import earth from "../assets/earth-night.webp";
+import glacier from "../assets/glacier-summit.webp";
+import gallery from "../assets/gallery.jpg";
+import size from "../assets/size.jpg";
+import wallpapers from "../assets/wallpapers.jpg";
+import catalog from "../assets/catalog.jpg";
 
-const RIGHT: Placed[] = [
-  { id: "clock", kind: "clockM", x: 672, y: 40 },
-  { id: "player", kind: "playerM", x: 672, y: 184 },
-  { id: "weather", kind: "weatherM", x: 672, y: 328 },
-  { id: "note", kind: "noteL", x: 960, y: 40 },
-  { id: "system", kind: "systemM", x: 960, y: 328 },
-  { id: "focus", kind: "focusS", x: 960, y: 472 },
-];
-const LEFT: Placed[] = [
-  { id: "clock", kind: "clockM", x: 96, y: 48 },
-  { id: "player", kind: "playerM", x: 96, y: 192 },
-  { id: "weather", kind: "weatherM", x: 96, y: 336 },
-  { id: "note", kind: "noteL", x: 384, y: 48 },
-  { id: "system", kind: "systemM", x: 384, y: 336 },
-  { id: "focus", kind: "focusS", x: 96, y: 480 },
-];
-
-const base: Scene = {
-  round: 0, wall: "alpine", theme: "aurora", widgets: RIGHT, player: "play",
-  note: { state: "closed", x: 640, y: 104, max: false }, cc: "closed", edit: false, selected: null, menu: null,
+const backgrounds = [sunset, alpine, earth, glacier];
+const shots = [gallery, size, wallpapers, catalog];
+const paths = {
+  external: "M5 19 19 5M6 5h13v13",
+  download: "M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4",
+  play: "M7 5a1 1 0 0 1 1.5-.86l11 7a1 1 0 0 1 0 1.72l-11 7A1 1 0 0 1 7 19z",
+  down: "m5 9 7 7 7-7",
+  plus: "M4 12h16M12 4v16",
+  close: "m6 6 12 12M6 18 18 6",
+  expand: "M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5",
+  shrink: "M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5",
+  prev: "m15 5-7 7 7 7",
+  next: "m9 5 7 7-7 7",
 };
 
-type Frame = { id: string; side: "l" | "r"; cam: Cam; mcam: Cam; scene: Scene; body: ReactNode };
-const FRAMES: Frame[] = [
-  {
-    id: "music", side: "l", cam: { x: 674, y: 250, span: 700 }, mcam: { x: 810, y: 250, span: 300 },
-    scene: { ...base, wall: "facade" },
-    body: <>
-      <h2>Your music, right on the wallpaper.</h2>
-      <p>Spotify, your browser, VLC. Whatever's playing shows up here, and you can pause or skip without switching apps.</p>
-    </>,
-  },
-  {
-    id: "windows", side: "l", cam: { x: 760, y: 330, span: 1180 }, mcam: { x: 806, y: 300, span: 380 },
-    scene: { ...base, wall: "glacier", note: { ...base.note, state: "open" } },
-    body: <>
-      <h2>Your windows still come first.</h2>
-      <p>Apps open on top like they always do. Minimize them and the widgets are right where you left them.</p>
-    </>,
-  },
-  {
-    id: "walls", side: "l", cam: { x: 760, y: 340, span: 1280 }, mcam: { x: 880, y: 330, span: 340 },
-    scene: { ...base, wall: "earth", theme: "grafit", cc: "open", ccBox: { x: 500, y: 72, w: 760, h: 528 } },
-    body: <>
-      <h2>Change the wallpaper whenever you like.</h2>
-      <p>Pick one of the built-in 4K photos or use your own picture or video. Try it: click one.</p>
-    </>,
-  },
-  {
-    id: "layout", side: "r", cam: { x: 640, y: 350, span: 1280 }, mcam: { x: 234, y: 330, span: 380 },
-    scene: { ...base, wall: "towers", theme: "grafit", widgets: LEFT, edit: true, selected: "clock" },
-    body: <>
-      <h2>Put everything where you want it.</h2>
-      <p>Right-click a widget, choose Edit layout and drag. Everything snaps into place.<span className="fine-only"> Go ahead and drag one.</span></p>
-    </>,
-  },
-];
-
-function Shot({ id, side, cam, mcam, scene: init, body, hero, className }: Frame & { hero?: boolean; className?: string }) {
-  const narrow = useMedia("(max-width: 720px)");
-  const [scene, setScene] = useState(init);
+export function Icon({ name, size = 20 }: { name: keyof typeof paths; size?: number }) {
   return (
-    <section id={id} className={`shot ${className ?? ""}`} aria-label={hero ? undefined : `Open Dock on the ${WALLS[init.wall].name} wallpaper`}>
-      <Screen scene={scene} setScene={setScene} cam={narrow ? mcam : cam} t0={hero ? 900 : 180} label={`A Windows desktop with Open Dock widgets on the ${WALLS[scene.wall].name} wallpaper.`} />
-      <div className={`shot-shade side-${side}`} aria-hidden="true" />
-      <div className={`shot-cap is-${side}`}>{body}</div>
+    <svg width={size} height={size} viewBox="0 0 24 24" fill={name === "play" ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={paths[name]} />
+    </svg>
+  );
+}
+
+export function Story({ children }: { children: ReactNode }) {
+  const [wall, setWall] = useState(0);
+  const [clean, setClean] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [visible, setVisible] = useState(true);
+  const hero = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
+    observer.observe(hero.current!);
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    if (!clean) return;
+    hero.current?.scrollIntoView({ behavior: "instant" });
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") setClean(false); };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [clean]);
+
+  const motionLabel = paused ? copy.startMotion : copy.stopMotion;
+  const modeLabel = clean ? copy.restore : copy.expand;
+  return (
+    <section id="top" className={`hero wall-${wall} ${clean ? "clean" : ""}`} ref={hero} aria-label="Open Dock">
+      <div className="scenery" aria-hidden="true" style={{ animationPlayState: paused || !visible ? "paused" : "running" }}>
+        {backgrounds.map((src, i) => <img src={src} key={src} alt="" className={wall === i ? "active" : ""} fetchPriority={i === 0 ? "high" : "low"} />)}
+      </div>
+      <div className="hero-mid">
+        <div className="hero-text" inert={clean}>{children}</div>
+        <div className="dock theme-aurora" role="group" aria-label={copy.preview}>
+          <DeskClock />
+          <PlayerM compact t0={280} />
+          <FocusS compact t0={420} />
+        </div>
+      </div>
+      <div className="hero-bottom">
+        <div className="wall-picker" role="group" aria-label={copy.wall}>
+          {backgrounds.map((src, i) => (
+            <button type="button" key={src} aria-label={copy.walls[i]} title={copy.walls[i]} aria-pressed={wall === i} onClick={() => setWall(i)}>
+              <img src={src} alt="" />
+            </button>
+          ))}
+        </div>
+        <a className="scroll-link" href="#widgets" aria-label={copy.explore}><Icon name="down" size={24} /></a>
+        <div className="view-options">
+          <button type="button" className="circle motion" aria-label={motionLabel} title={motionLabel} onClick={() => setPaused(!paused)}>
+            <Ic id={paused ? "i-play" : "i-pause"} s={18} />
+          </button>
+          <button type="button" className="circle" aria-label={modeLabel} title={modeLabel} onClick={() => setClean(!clean)}>
+            <Icon name={clean ? "shrink" : "expand"} size={18} />
+          </button>
+        </div>
+      </div>
     </section>
   );
 }
 
-export function Story({ hero }: { hero: ReactNode }) {
+export function Tour({ onClose }: { onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [step, setStep] = useState(0);
+  const reduce = useMedia("(prefers-reduced-motion: reduce)");
+  const [playing, setPlaying] = useState(!reduce);
+  const [ended, setEnded] = useState(false);
+  const move = (offset: number) => {
+    setEnded(false);
+    setStep(s => (s + offset + shots.length) % shots.length);
+  };
+  useEffect(() => { ref.current!.showModal(); }, []);
+  useEffect(() => { if (reduce) setPlaying(false); }, [reduce]);
+
   return (
-    <>
-      <Shot id="top" side="l" hero className="is-hero" cam={{ x: 700, y: 360, span: 1280 }} mcam={{ x: 810, y: 360, span: 380 }} scene={base} body={hero} />
-      {FRAMES.map(f => <Shot key={f.id} {...f} />)}
-    </>
+    <dialog ref={ref} className="tour" aria-label="Open Dock" onClose={onClose}
+      onClick={e => { if (e.target === e.currentTarget) ref.current?.close(); }}
+      onKeyDown={e => {
+        if (e.key === "ArrowRight") move(1);
+        if (e.key === "ArrowLeft") move(-1);
+      }}>
+      <div className="tour-inner" data-step={step} data-playing={playing}>
+        <div className="tour-screen">
+          {shots.map((src, i) => <img key={src} className={i === step ? "active" : ""} alt="" src={src} />)}
+        </div>
+        <button type="button" className="circle tour-close" aria-label={copy.close} onClick={() => ref.current?.close()}><Icon name="close" /></button>
+        <div className="tour-bar">
+          <span key={step} onAnimationEnd={() => {
+            if (step === shots.length - 1) { setPlaying(false); setEnded(true); }
+            else move(1);
+          }} />
+        </div>
+        <div className="tour-controls">
+          <p aria-live="polite">{copy.gallery[step]}</p>
+          <button type="button" className="circle" onClick={() => move(-1)} aria-label={copy.previous}><Icon name="prev" /></button>
+          <button type="button" className="circle" onClick={() => {
+            if (ended) move(1);
+            setPlaying(!playing);
+          }} aria-label={playing ? copy.pause : copy.resume}><Ic id={playing ? "i-pause" : "i-play"} s={20} /></button>
+          <button type="button" className="circle" onClick={() => move(1)} aria-label={copy.next}><Icon name="next" /></button>
+        </div>
+      </div>
+    </dialog>
   );
 }
