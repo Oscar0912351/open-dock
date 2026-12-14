@@ -1,6 +1,16 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1797282092,
+    "changes": [
+      {
+        "kind": "improved",
+        "text": "Explore Open Dock on the website with an interactive desktop, a silent tour of the current Control Center and four wallpaper previews."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1797276411,
     "changes": [
       {
