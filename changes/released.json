@@ -1,6 +1,20 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1797274705,
+    "changes": [
+      {
+        "kind": "new",
+        "text": "The player now shows featured artists separately, for example \"feat. Susanne Sundfør\", and keeps the track title free of the feature text."
+      },
+      {
+        "kind": "fixed",
+        "text": "The agent widget now hides sessions when the app that owns them is closed. Archived chats are removed too, so open work is the only thing that stays in the list."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1797273923,
     "changes": [
       {

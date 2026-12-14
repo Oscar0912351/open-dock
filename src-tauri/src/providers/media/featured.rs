@@ -6,7 +6,7 @@
 //! intet, og `with` tælles kun som markør inde i parentes/klammer, så titler som
 //! "Dancing with Myself" ikke bliver klippet.
 
-const MARKERS: [&str; 4] = ["featuring", "feat", "ft", "with"];
+const MARKERS: [&str; 5] = ["featuring", "feat", "ft", "with", "w/"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(super) struct FeaturedSplit {
@@ -38,9 +38,14 @@ pub(super) fn split_featured(title: &str, artist: &str) -> FeaturedSplit {
         None => collapse_spaces(&artist_without_brackets),
     };
 
-    let featuring = dedupe(featuring);
     let title_fallback = collapse_spaces(title);
     let artist_fallback = collapse_spaces(artist);
+    let artist_clean = if artist_clean.is_empty() {
+        artist_fallback
+    } else {
+        artist_clean
+    };
+    let featuring = normalize_guests(featuring, &artist_clean);
 
     FeaturedSplit {
         title_clean: if title_clean.is_empty() {
@@ -48,11 +53,7 @@ pub(super) fn split_featured(title: &str, artist: &str) -> FeaturedSplit {
         } else {
             title_clean
         },
-        artist_clean: if artist_clean.is_empty() {
-            artist_fallback
-        } else {
-            artist_clean
-        },
+        artist_clean,
         featuring,
     }
 }
@@ -113,6 +114,7 @@ fn feature_after_marker(s: &str, allow_with: bool) -> Option<(usize, &str)> {
         }
         let rest = &s[idx..];
         for marker in MARKERS {
+            // `with` er for tvetydigt uden for parenteser; `w/` er entydigt.
             if marker == "with" && !allow_with {
                 continue;
             }
@@ -194,15 +196,20 @@ fn collapse_spaces(s: &str) -> String {
     out.trim_end().to_string()
 }
 
-fn dedupe(guests: Vec<String>) -> Vec<String> {
+/// Deler gæstelister på komma og semikolon, så "Drake, Gunna" bliver to navne,
+/// og fjerner navne der allerede står som kunstner. "&" bevares, fordi det kan
+/// være en del af et kunstnernavn (fx "Simon & Garfunkel").
+fn normalize_guests(guests: Vec<String>, artist: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for guest in guests {
-        let guest = guest.trim();
-        if guest.is_empty() {
-            continue;
-        }
-        if !out.iter().any(|seen| seen.eq_ignore_ascii_case(guest)) {
-            out.push(guest.to_string());
+        for part in guest.split([',', ';']) {
+            let part = part.trim();
+            if part.is_empty() || part.eq_ignore_ascii_case(artist) {
+                continue;
+            }
+            if !out.iter().any(|seen| seen.eq_ignore_ascii_case(part)) {
+                out.push(part.to_string());
+            }
         }
     }
     out
@@ -225,6 +232,29 @@ mod tests {
         let split = split_featured("Song [ft. A & B]", "Artist");
         assert_eq!(split.title_clean, "Song");
         assert_eq!(split.featuring, vec!["A & B"]);
+    }
+
+    #[test]
+    fn splits_guest_list_on_commas() {
+        let split = split_featured("Rich Flex (feat. Drake, Gunna)", "21 Savage");
+        assert_eq!(split.title_clean, "Rich Flex");
+        assert_eq!(split.artist_clean, "21 Savage");
+        assert_eq!(split.featuring, vec!["Drake", "Gunna"]);
+    }
+
+    #[test]
+    fn drops_guest_that_is_already_the_artist() {
+        let split = split_featured("Song (feat. Drake)", "Drake");
+        assert_eq!(split.title_clean, "Song");
+        assert_eq!(split.artist_clean, "Drake");
+        assert!(split.featuring.is_empty());
+    }
+
+    #[test]
+    fn understands_w_slash_marker() {
+        let split = split_featured("Song w/ Drake", "Artist");
+        assert_eq!(split.title_clean, "Song");
+        assert_eq!(split.featuring, vec!["Drake"]);
     }
 
     #[test]

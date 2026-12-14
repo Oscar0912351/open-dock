@@ -91,14 +91,13 @@ export function NowPlaying({
       onAriaChange(t("media.empty.title"));
       return;
     }
-    const artist = snapshot.artistClean || snapshot.artist;
+    const artist = [snapshot.artistClean || snapshot.artist, ...snapshot.featuring]
+      .filter(Boolean)
+      .join(", ");
     const title = snapshot.titleClean || snapshot.title;
     const artistPart = artist ? ` af ${artist}` : "";
-    const featPart = snapshot.featuring.length
-      ? `, ${t("media.feat", { artists: snapshot.featuring.join(", ") })}`
-      : "";
     const statusWord = snapshot.status === "playing" ? "afspiller" : "pauset";
-    onAriaChange(`Afspiller: ${title}${artistPart}${featPart}, ${statusWord}`);
+    onAriaChange(`Afspiller: ${title}${artistPart}, ${statusWord}`);
   }, [snapshot, onAriaChange]);
 
   if (!snapshot) {

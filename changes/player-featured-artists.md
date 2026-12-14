@@ -1,4 +1,4 @@
 ---
 type: new
 ---
-The player now shows featured artists separately, for example "feat. Susanne Sundfør", and keeps the track title free of the feature text.
+The player now lists every artist the way Spotify does, separated by commas. Featured artists no longer show the word "feat." in the artist line.
