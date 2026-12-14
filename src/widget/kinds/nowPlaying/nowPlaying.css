@@ -250,6 +250,11 @@
 .np-btn-muted {
   color: var(--ink-3);
 }
+
+/* Medvirkende kunstnere vises dæmpet efter kunstneren. */
+.np-feat {
+  color: var(--ink-3);
+}
 .np-btn-active {
   color: var(--accent);
 }

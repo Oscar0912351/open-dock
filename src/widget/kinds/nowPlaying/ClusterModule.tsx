@@ -5,6 +5,7 @@ import type { ClusterModule } from "../../../shared/bindings";
 import type { MediaSnapshot } from "../../../shared/bindings";
 import { t, useLocale } from "../../../shared/i18n";
 import { ipc, toAssetUrl } from "../../../shared/ipc";
+import { ArtistLine } from "./ArtistLine";
 import { Equalizer } from "./Equalizer";
 import { resolveNowPlayingSettings } from "./settings";
 import { formatTrackTime, Progress } from "./Progress";
@@ -49,8 +50,9 @@ const MediaClusterMod = memo(function MediaClusterMod({
   const anchorUpdatedAt = media ? media.updatedAt : undefined;
   const displayPosMs = scrubMs ?? livePosMs;
 
-  const title = media?.title || t("media.empty.title");
-  const artist = media?.artist || t("media.empty.body");
+  const title = media?.titleClean || media?.title || t("media.empty.title");
+  const artist = media?.artistClean || media?.artist || "";
+  const featuring = media?.featuring ?? [];
   const sourceLabel = media?.source || "Spotify";
   const trackKey = `${media?.source ?? ""}-${media?.title ?? ""}-${media?.artist ?? ""}`;
   const positionKnown = media?.positionKnown ?? false;
@@ -122,7 +124,12 @@ const MediaClusterMod = memo(function MediaClusterMod({
             <div className="title-s trunc" style={{ marginTop: "calc(3 * var(--u))" }}>
               {title}
             </div>
-            <div className="meta trunc">{artist}</div>
+            <ArtistLine
+              artist={artist}
+              featuring={featuring}
+              className="meta trunc"
+              fallback={t("media.empty.body")}
+            />
           </div>
         </div>
 
@@ -289,7 +296,12 @@ const MediaClusterMod = memo(function MediaClusterMod({
               </button>
             )}
           </div>
-          <div className="micro trunc">{artist}</div>
+          <ArtistLine
+            artist={artist}
+            featuring={featuring}
+            className="micro trunc"
+            fallback={t("media.empty.body")}
+          />
         </div>
         <div className="c-media-toggle">
           <div className="c-media-eq">

@@ -16,6 +16,7 @@ import { useProvider } from "../../../shared/hooks/useProvider";
 import { t } from "../../../shared/i18n";
 import { ipc, toAssetUrl } from "../../../shared/ipc";
 import { Skeleton, StateEmpty } from "../../components/States";
+import { ArtistLine } from "./ArtistLine";
 import { Equalizer } from "./Equalizer";
 import { formatTrackTime, Progress } from "./Progress";
 import type { NowPlayingSettings } from "./settings";
@@ -90,9 +91,14 @@ export function NowPlaying({
       onAriaChange(t("media.empty.title"));
       return;
     }
-    const artistPart = snapshot.artist ? ` af ${snapshot.artist}` : "";
+    const artist = snapshot.artistClean || snapshot.artist;
+    const title = snapshot.titleClean || snapshot.title;
+    const artistPart = artist ? ` af ${artist}` : "";
+    const featPart = snapshot.featuring.length
+      ? `, ${t("media.feat", { artists: snapshot.featuring.join(", ") })}`
+      : "";
     const statusWord = snapshot.status === "playing" ? "afspiller" : "pauset";
-    onAriaChange(`Afspiller: ${snapshot.title}${artistPart}, ${statusWord}`);
+    onAriaChange(`Afspiller: ${title}${artistPart}${featPart}, ${statusWord}`);
   }, [snapshot, onAriaChange]);
 
   if (!snapshot) {
@@ -112,6 +118,8 @@ export function NowPlaying({
   }
 
   const artSrc = snapshot.artUrl ? toAssetUrl(snapshot.artUrl) : "";
+  const displayTitle = snapshot.titleClean || snapshot.title || t("media.empty.title");
+  const displayArtist = snapshot.artistClean || snapshot.artist;
   const trackKey = `${snapshot.title}|${snapshot.artist}|${snapshot.album}`;
   const isStopped = snapshot.status === "stopped";
   const prefArg = settings.preferredSource === "auto" ? null : settings.preferredSource;
@@ -152,8 +160,12 @@ export function NowPlaying({
             )}
           </div>
           <div key={trackKey} className="col grow" style={{ gap: "calc(1 * var(--u))", minWidth: 0 }} data-enter>
-            <div className="title-s trunc">{snapshot.title || t("media.empty.title")}</div>
-            {snapshot.artist && <div className="meta trunc">{snapshot.artist}</div>}
+            <div className="title-s trunc">{displayTitle}</div>
+            <ArtistLine
+              artist={displayArtist}
+              featuring={snapshot.featuring}
+              className="meta trunc"
+            />
           </div>
           <div className="np-pill-action" data-enter="pop">
             {isPlaying ? (
@@ -238,8 +250,12 @@ export function NowPlaying({
           </div>
         </div>
         <div key={trackKey} className="col np-s-meta" data-enter>
-          <div className="title-s trunc">{snapshot.title || t("media.empty.title")}</div>
-          {snapshot.artist && <div className="meta trunc">{snapshot.artist}</div>}
+          <div className="title-s trunc">{displayTitle}</div>
+          <ArtistLine
+            artist={displayArtist}
+            featuring={snapshot.featuring}
+            className="meta trunc"
+          />
         </div>
         <div className="grow" />
         {settings.showProgress && durMs > 0 && (
@@ -285,8 +301,12 @@ export function NowPlaying({
             )}
           </div>
           <div key={trackKey} className="col np-m-text" data-enter>
-            <div className="title trunc">{snapshot.title || t("media.empty.title")}</div>
-            {snapshot.artist && <div className="body trunc">{snapshot.artist}</div>}
+            <div className="title trunc">{displayTitle}</div>
+            <ArtistLine
+              artist={displayArtist}
+              featuring={snapshot.featuring}
+              className="body trunc"
+            />
           </div>
           <div className="grow" />
           {settings.showProgress && durMs > 0 && (
@@ -387,7 +407,6 @@ export function NowPlaying({
   }
 
   // Size: "l" (276x276)
-  const subline = [snapshot.artist, snapshot.album].filter(Boolean).join(" · ");
   return (
     <div className={`col grow${isStopped ? " np-stopped" : ""}`} style={{ height: "100%" }}>
       <div className="np-cover np-l-cover" data-enter="pop">
@@ -403,8 +422,13 @@ export function NowPlaying({
 
       <div key={trackKey} className="row between np-l-head" data-enter>
         <div className="col g2 grow" style={{ minWidth: 0 }}>
-          <div className="np-l-title trunc">{snapshot.title || t("media.empty.title")}</div>
-          {subline && <div className="body trunc">{subline}</div>}
+          <div className="np-l-title trunc">{displayTitle}</div>
+          <ArtistLine
+            artist={displayArtist}
+            featuring={snapshot.featuring}
+            album={snapshot.album}
+            className="body trunc"
+          />
         </div>
         {(snapshot.status === "playing" || snapshot.status === "paused") && (
           <Equalizer playing={isPlaying} height={12} />

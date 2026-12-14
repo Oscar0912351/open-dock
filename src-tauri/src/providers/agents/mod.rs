@@ -1315,6 +1315,68 @@ mod tests {
         assert_eq!(todo.current.as_deref(), Some("Implementér plan"));
     }
 
+    #[test]
+    fn codex_hides_archived_threads() {
+        let td = TestDir::new("codex_archive");
+        let paths = td.paths();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+
+        fs::create_dir_all(&paths.codex_dir).unwrap();
+        let state = Connection::open(paths.codex_dir.join("state_5.sqlite")).unwrap();
+        state
+            .execute_batch(
+                "CREATE TABLE threads (id TEXT PRIMARY KEY, archived INTEGER NOT NULL DEFAULT 0);",
+            )
+            .unwrap();
+        state
+            .execute(
+                "INSERT INTO threads (id, archived) VALUES ('archived-1', 1), ('live-1', 0)",
+                [],
+            )
+            .unwrap();
+        drop(state);
+
+        fs::create_dir_all(paths.codex_db.parent().unwrap()).unwrap();
+        let catalog = Connection::open(&paths.codex_db).unwrap();
+        catalog
+            .execute_batch(
+                "CREATE TABLE local_thread_catalog (
+                    thread_id TEXT PRIMARY KEY,
+                    display_title TEXT NOT NULL,
+                    cwd TEXT,
+                    source_updated_at REAL NOT NULL,
+                    source_recency_at REAL NOT NULL,
+                    missing_candidate INTEGER NOT NULL DEFAULT 0
+                );",
+            )
+            .unwrap();
+        let secs = now as f64 / 1000.0;
+        catalog
+            .execute(
+                "INSERT INTO local_thread_catalog VALUES ('archived-1', 'Arkiveret', 'C:\\repo\\Open_Dock', ?1, ?1, 0)",
+                [secs],
+            )
+            .unwrap();
+        catalog
+            .execute(
+                "INSERT INTO local_thread_catalog VALUES ('live-1', 'Live', 'C:\\repo\\Open_Dock', ?1, ?1, 0)",
+                [secs],
+            )
+            .unwrap();
+        drop(catalog);
+
+        // ChatGPT-appen ejer de samme tråde som Codex CLI.
+        let procs = ProcessIndex::from_exes(&["ChatGPT.exe"]);
+        let res = sources::scan_codex(&paths, &procs, now);
+
+        assert_eq!(res.len(), 1, "kun den ikke-arkiverede tråd: {res:?}");
+        assert_eq!(res[0].id, "codex:live-1");
+        assert!(res[0].process_running, "ChatGPT.exe skal tælle som Codex");
+    }
+
     fn create_hermes_db(path: &Path) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         let conn = Connection::open(path).unwrap();

@@ -48,7 +48,7 @@ pub(super) const ALL_ADAPTERS: &[AdapterSpec] = &[
     },
     AdapterSpec {
         id: "codex",
-        exes: &["codex", "codex-cli"],
+        exes: &["codex", "codex-cli", "chatgpt"],
         adapter: &codex::CodexAdapter,
     },
     AdapterSpec {

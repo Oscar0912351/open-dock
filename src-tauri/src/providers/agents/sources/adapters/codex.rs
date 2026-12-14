@@ -1,5 +1,5 @@
-use std::collections::HashMap;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -30,6 +30,78 @@ impl AgentAdapter for CodexAdapter {
 // 3. Codex (~/.codex/sqlite/codex.db + ~/.codex/sessions/**/*.jsonl)
 // ---------------------------------------------------------------------------
 
+/// ChatGPT-appen (MSIX-pakken `OpenAI.Codex`) kører `ChatGPT.exe`, mens CLI'en
+/// kører `codex.exe`. Begge ejer de samme lokale tråde.
+const CODEX_EXES: &[&str] = &["codex", "codex-cli", "chatgpt"];
+const CODEX_STATE_PREFIX: &str = "state_";
+
+/// Nyeste `state_<n>.sqlite` i `~/.codex` (appens lokale state).
+fn newest_state_db(codex_dir: &Path) -> Option<PathBuf> {
+    let mut best: Option<(u64, PathBuf)> = None;
+    for entry in std::fs::read_dir(codex_dir).ok()?.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        let Some(version) = name
+            .strip_prefix(CODEX_STATE_PREFIX)
+            .and_then(|rest| rest.strip_suffix(".sqlite"))
+            .and_then(|digits| digits.parse::<u64>().ok())
+        else {
+            continue;
+        };
+        if best.as_ref().map(|(v, _)| version > *v).unwrap_or(true) {
+            best = Some((version, entry.path()));
+        }
+    }
+    best.map(|(_, path)| path)
+}
+
+/// Tråde brugeren har arkiveret. Rollout-filen flyttes til `archived_sessions`
+/// (som ikke scannes), men kataloget kan nå at vise tråden, indtil det
+/// synkroniseres. `threads.archived` i state-databasen er den lokale sandhed.
+fn archived_thread_ids(paths: &AgentPaths, cache: Option<&mut SourceCache>) -> HashSet<String> {
+    let Some(db) = newest_state_db(&paths.codex_dir) else {
+        return HashSet::new();
+    };
+    let Some(fingerprint) = db_fingerprint(&db) else {
+        return HashSet::new();
+    };
+    if let Some(cached) = cache.as_deref().and_then(|c| c.codex_archived.as_ref()) {
+        if cached.0 == db && cached.1 == fingerprint {
+            return cached.2.clone();
+        }
+    }
+
+    let mut ids = HashSet::new();
+    if let Some(conn) = open_readonly(&db) {
+        if let Ok(mut stmt) = conn.prepare("SELECT id FROM threads WHERE archived = 1") {
+            if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
+                for id in rows.flatten() {
+                    if !id.is_empty() {
+                        ids.insert(id);
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(cache) = cache {
+        cache.codex_archived = Some((db, fingerprint, ids.clone()));
+    }
+    ids
+}
+
+fn visible_threads(
+    mut by_thread: HashMap<String, AgentSession>,
+    archived: &HashSet<String>,
+) -> Vec<AgentSession> {
+    if !archived.is_empty() {
+        by_thread.retain(|thread_id, _| !archived.contains(thread_id));
+    }
+    by_thread.into_values().collect()
+}
+
 #[allow(dead_code)]
 pub fn scan_codex(paths: &AgentPaths, procs: &ProcessIndex, now: i64) -> Vec<AgentSession> {
     scan_codex_cached(paths, procs, now, None)
@@ -41,8 +113,9 @@ fn scan_codex_cached(
     now: i64,
     mut cache: Option<&mut SourceCache>,
 ) -> Vec<AgentSession> {
-    let codex_running = procs.has_any(&["codex", "codex-cli"]);
-    let codex_pid = procs.first_pid(&["codex", "codex-cli"]);
+    let archived = archived_thread_ids(paths, cache.as_deref_mut());
+    let codex_running = procs.has_any(CODEX_EXES);
+    let codex_pid = procs.first_pid(CODEX_EXES);
     let mut by_thread: HashMap<String, AgentSession> = HashMap::new();
 
     if let Some(fp) = db_fingerprint(&paths.codex_db) {
@@ -148,7 +221,7 @@ fn scan_codex_cached(
         None => paths.codex_sessions.is_dir(),
     };
     if !sessions_dir_ok {
-        return by_thread.into_values().collect();
+        return visible_threads(by_thread, &archived);
     }
 
     // Suppler/opdater fra friske .jsonl-filer (skipper .jsonl.zst og uændrede filer).
@@ -265,7 +338,7 @@ fn scan_codex_cached(
         }
     }
 
-    by_thread.into_values().collect()
+    visible_threads(by_thread, &archived)
 }
 
 fn parse_codex_head(head: &str) -> (Option<String>, Option<String>, Option<String>) {

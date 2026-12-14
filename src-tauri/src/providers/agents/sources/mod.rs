@@ -1,7 +1,7 @@
 //! Lokale adaptere for rigtige agent-datakilder (SQLite + begrænsede fil-haler).
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
 };
 
@@ -19,6 +19,7 @@ pub struct AgentPaths {
     pub devin_db: Option<PathBuf>,
     pub codex_db: PathBuf,
     pub codex_sessions: PathBuf,
+    pub codex_dir: PathBuf,
     pub claude_projects: PathBuf,
     pub claude_todos: PathBuf,
     pub cursor_db: Option<PathBuf>,
@@ -61,6 +62,7 @@ impl AgentPaths {
                 .map(|p| p.join("devin/cli/sessions.db")),
             codex_db: home.join(".codex/sqlite/codex.db"),
             codex_sessions: home.join(".codex/sessions"),
+            codex_dir: home.join(".codex"),
             claude_projects: home.join(".claude/projects"),
             claude_todos: home.join(".claude/todos"),
             cursor_db: appdata_buf
@@ -98,6 +100,9 @@ pub struct SourceCache {
     devin_sessions: HashMap<String, CachedDevinMsg>,
     dirs: DirCache,
     adapters: HashMap<&'static str, AdapterSlot>,
+    /// Arkiverede Codex/ChatGPT-tråde fra nyeste `~/.codex/state_*.sqlite`,
+    /// cachet pr. (sti, DB-fingeraftryk).
+    codex_archived: Option<(PathBuf, (i64, u64), HashSet<String>)>,
 }
 
 /// Seneste resultat og næste frist for én adapter. Adaptere der ikke er
@@ -193,7 +198,7 @@ fn exes_for_cached_agent(agent: &str) -> &'static [&'static str] {
     match agent {
         "antigravity" => &["antigravity", "language_server"],
         "devin" => &["devin"],
-        "codex" => &["codex", "codex-cli"],
+        "codex" => &["codex", "codex-cli", "chatgpt"],
         "claude-code" => &["claude", "claude-code"],
         "cursor" => &["cursor"],
         "gemini" => &["gemini"],

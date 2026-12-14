@@ -39,7 +39,9 @@ const PERSIST_HEARTBEAT: Duration = Duration::from_secs(120);
 use super::{
     artwork::resolve_artwork,
     aumid::resolve_source_name,
-    compute_timeline_ms, mark_timeline_missing,
+    compute_timeline_ms,
+    featured::split_featured,
+    mark_timeline_missing,
     persist::{self, PersistedTimer},
     snapshots_differ, sync_fallback_duration, update_fallback_timer,
     youtube::{resolve_fallback_duration_ms, DurationLookupState},
@@ -751,6 +753,7 @@ fn read_session_snapshot(
         .AlbumTitle()
         .map(|s| s.to_string_lossy())
         .unwrap_or_default();
+    let featured = split_featured(&title, &artist);
 
     let status = match info.PlaybackStatus().unwrap_or(WinPlaybackStatus::Closed) {
         WinPlaybackStatus::Playing => PlaybackStatus::Playing,
@@ -873,7 +876,10 @@ fn read_session_snapshot(
         status,
         source,
         title,
+        title_clean: featured.title_clean,
         artist,
+        artist_clean: featured.artist_clean,
+        featuring: featured.featuring,
         album,
         art_url,
         art_color,

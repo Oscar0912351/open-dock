@@ -29,6 +29,11 @@ export function filterAgentSessions(
 ): AgentSession[] {
   const windowMs = recentWindowMin * 60_000;
   return sessions.filter((session) => {
+    // En lukket app har ingen sessioner i widgetten. En igangværende tur
+    // beholdes, så et haltende proces-tjek ikke skjuler rigtigt arbejde.
+    if (!session.processRunning) {
+      return session.status === "working" || session.status === "waiting";
+    }
     if (session.status === "working" || session.status === "waiting") {
       return true;
     }

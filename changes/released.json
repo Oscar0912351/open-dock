@@ -1,6 +1,16 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1797273923,
+    "changes": [
+      {
+        "kind": "fixed",
+        "text": "A running agent no longer disappears from the agents widget for a moment and then comes back. The widget now keeps the session visible for the whole turn, including Freebuff threads that have worked for more than an hour."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1797270846,
     "changes": [
       {

@@ -798,8 +798,15 @@ export type MediaSnapshot = MediaSnapshot_Serialize;
 export type MediaSnapshot_Deserialize = {
 	status: PlaybackStatus,
 	source: string,
+	/**  Rå titel fra kilden. Bruges til nøgler, artwork og varighedsopslag. */
 	title: string,
+	/**  Titel uden `(feat. …)` til visning. */
+	titleClean: string,
 	artist: string,
+	/**  Kunstner uden `feat. …` til visning. */
+	artistClean: string,
+	/**  Medvirkende kunstnere fra titel og kunstnerfelt. */
+	featuring: string[],
 	album: string,
 	artUrl?: string | null,
 	artColor?: [number, number, number] | null,
@@ -820,8 +827,15 @@ export type MediaSnapshot_Deserialize = {
 export type MediaSnapshot_Serialize = {
 	status: PlaybackStatus,
 	source: string,
+	/**  Rå titel fra kilden. Bruges til nøgler, artwork og varighedsopslag. */
 	title: string,
+	/**  Titel uden `(feat. …)` til visning. */
+	titleClean: string,
 	artist: string,
+	/**  Kunstner uden `feat. …` til visning. */
+	artistClean: string,
+	/**  Medvirkende kunstnere fra titel og kunstnerfelt. */
+	featuring: string[],
 	album: string,
 	artUrl: string | null,
 	artColor: [number, number, number] | null,

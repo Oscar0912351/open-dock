@@ -83,6 +83,7 @@ export const en: Messages = {
     seekUnsupported: "{source} can't seek",
     positionUnknown: "{source} doesn't report the playback position",
     sources: "Sources",
+    feat: "feat. {artists}",
   },
   system: {
     cpu: "CPU",

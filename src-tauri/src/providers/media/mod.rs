@@ -15,6 +15,7 @@ use crate::util::unix_now_ms;
 mod artwork;
 mod aumid;
 mod color;
+mod featured;
 mod gsmtc;
 mod levels;
 mod persist;
@@ -187,8 +188,15 @@ pub enum RepeatMode {
 pub struct MediaSnapshot {
     pub status: PlaybackStatus,
     pub source: String,
+    /// Rå titel fra kilden. Bruges til nøgler, artwork og varighedsopslag.
     pub title: String,
+    /// Titel uden `(feat. …)` til visning.
+    pub title_clean: String,
     pub artist: String,
+    /// Kunstner uden `feat. …` til visning.
+    pub artist_clean: String,
+    /// Medvirkende kunstnere fra titel og kunstnerfelt.
+    pub featuring: Vec<String>,
     pub album: String,
     pub art_url: Option<String>,
     pub art_color: Option<[u8; 3]>,
@@ -212,7 +220,10 @@ impl Default for MediaSnapshot {
             status: PlaybackStatus::None,
             source: String::new(),
             title: String::new(),
+            title_clean: String::new(),
             artist: String::new(),
+            artist_clean: String::new(),
+            featuring: Vec::new(),
             album: String::new(),
             art_url: None,
             art_color: None,

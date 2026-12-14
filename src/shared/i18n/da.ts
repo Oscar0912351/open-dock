@@ -81,6 +81,7 @@ export const da = {
     seekUnsupported: "Spoling er ikke tilgængelig i {source}",
     positionUnknown: "{source} oplyser ikke, hvor langt du er",
     sources: "Kilder",
+    feat: "feat. {artists}",
   },
   system: {
     cpu: "CPU",
