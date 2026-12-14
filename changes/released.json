@@ -1,6 +1,16 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1797266705,
+    "changes": [
+      {
+        "kind": "improved",
+        "text": "What’s new now groups changes under distinct icons. When an update includes several types of changes, you can filter the list to see just the new features, improvements or fixes."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1797197333,
     "changes": [
       {

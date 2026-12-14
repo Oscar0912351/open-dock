@@ -254,6 +254,8 @@ export const en: Messages = {
   },
   window: {
     minimize: "Minimize",
+    minimizeWidget: "Minimize to system tray",
+    minimizeFailed: "Could not minimize",
     maximize: "Maximize",
     close: "Close",
   },

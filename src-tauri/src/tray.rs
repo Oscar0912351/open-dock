@@ -3,10 +3,7 @@ use std::sync::{atomic::Ordering, OnceLock};
 use parking_lot::Mutex;
 use tauri::{
     image::Image,
-    menu::{
-        CheckMenuItem, CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder,
-        PredefinedMenuItem, SubmenuBuilder,
-    },
+    menu::{Menu, MenuBuilder, SubmenuBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Manager, Wry,
 };
@@ -14,10 +11,10 @@ use tauri::{
 use crate::{
     commands,
     config::schema::{Language, WidgetKind},
-    desktop::drag,
+    desktop::{drag, zorder},
     error::AppError,
     state::AppState,
-    windows::control,
+    windows::{control, widget},
 };
 
 const TRAY_ID: &str = "open-dock-tray";
@@ -29,6 +26,8 @@ struct TraySyncKey {
     language: Language,
     edit_mode: bool,
     visible: bool,
+    widget_count: usize,
+    minimized: Vec<(String, WidgetKind)>,
     paused: bool,
     update_ready: bool,
 }
@@ -103,9 +102,13 @@ fn sync_on_main_thread(app: &AppHandle) {
         Ok(menu) => {
             if let Err(error) = tray.set_menu(Some(menu)) {
                 log::warn!(target: "tray", "Kunne ikke opdatere tray-menu: {error}");
+                return;
             }
         }
-        Err(error) => log::warn!(target: "tray", "Kunne ikke bygge tray-menu: {error:?}"),
+        Err(error) => {
+            log::warn!(target: "tray", "Kunne ikke bygge tray-menu: {error:?}");
+            return;
+        }
     }
 
     *last_key_lock().lock() = Some(next);
@@ -113,9 +116,15 @@ fn sync_on_main_thread(app: &AppHandle) {
 
 pub fn handle_menu_event(app: &AppHandle, menu_id: &str) {
     match menu_id {
-        "tray:open" => {
-            if let Err(error) = control::open(app, None) {
+        "tray:open" | "tray:settings" => {
+            let route = (menu_id == "tray:settings").then(|| "/settings".to_string());
+            if let Err(error) = control::open(app, route) {
                 log::warn!(target: "tray", "Kunne ikke åbne kontrolcentret: {error:?}");
+            }
+        }
+        "tray:restore" => {
+            if let Err(error) = commands::app::set_widgets_visible(app, true) {
+                log::warn!(target: "tray", "Kunne ikke gendanne widgets: {error:?}");
             }
         }
         "tray:edit" => {
@@ -123,11 +132,6 @@ pub fn handle_menu_event(app: &AppHandle, menu_id: &str) {
             tauri::async_runtime::spawn(async move {
                 let state = handle.state::<AppState>();
                 let next = !state.edit_mode.load(Ordering::Acquire);
-                if next && !state.widgets_visible.load(Ordering::Acquire) {
-                    if let Err(error) = commands::app::set_widgets_visible(&handle, true) {
-                        log::warn!(target: "tray", "Kunne ikke vise widgets før redigering: {error:?}");
-                    }
-                }
                 if let Err(error) = drag::set_edit_mode(&handle, next) {
                     log::warn!(target: "tray", "Kunne ikke skifte redigeringstilstand: {error:?}");
                 }
@@ -203,6 +207,15 @@ pub fn handle_menu_event(app: &AppHandle, menu_id: &str) {
             commands::app::quit_app(app);
         }
         other => {
+            if let Some(label) = other.strip_prefix("tray:restore:") {
+                if let Some(window) = app.get_webview_window(label) {
+                    if let Err(error) = widget::set_minimized(&window, false) {
+                        log::warn!(target: "tray", "Kunne ikke gendanne {label}: {error:?}");
+                        notify(app, copy_for(current_key(app).language).restore_failed);
+                    }
+                }
+                return;
+            }
             if let Some(kind_str) = other.strip_prefix("tray:add:") {
                 if let Some(kind) = parse_add_kind(kind_str) {
                     let kind_label = kind_str.to_string();
@@ -305,6 +318,8 @@ fn parse_add_kind(raw: &str) -> Option<WidgetKind> {
         "weather" => Some(WidgetKind::Weather),
         "note" => Some(WidgetKind::Note),
         "discord" => Some(WidgetKind::Discord),
+        "timer" => Some(WidgetKind::Timer),
+        "agents" => Some(WidgetKind::Agents),
         _ => None,
     }
 }
@@ -317,10 +332,20 @@ fn current_key(app: &AppHandle) -> TraySyncKey {
     let state = app.state::<AppState>();
     let cfg = state.config.get();
     let update_ready = update_ready_for_tray(app);
+    let minimized = zorder::minimized_labels();
     TraySyncKey {
         language: cfg.general.language,
         edit_mode: state.edit_mode.load(Ordering::Acquire),
         visible: state.widgets_visible.load(Ordering::Acquire),
+        widget_count: cfg.widgets.len(),
+        minimized: cfg
+            .widgets
+            .iter()
+            .filter_map(|widget| {
+                let label = widget.window_label();
+                minimized.contains(&label).then_some((label, widget.kind))
+            })
+            .collect(),
         paused: state.paused.load(Ordering::Acquire),
         update_ready,
     }
@@ -337,10 +362,17 @@ fn tooltip_text(lang: Language, paused: bool) -> &'static str {
 
 struct TrayCopy {
     open: &'static str,
+    settings: &'static str,
+    restore: &'static str,
+    restore_many: &'static str,
+    restore_all: &'static str,
+    restore_failed: &'static str,
     edit: &'static str,
+    finish_edit: &'static str,
     hide_widgets: &'static str,
     show_widgets: &'static str,
     pause: &'static str,
+    resume: &'static str,
     add_widget: &'static str,
     clock: &'static str,
     now_playing: &'static str,
@@ -348,6 +380,9 @@ struct TrayCopy {
     weather: &'static str,
     note: &'static str,
     discord: &'static str,
+    timer: &'static str,
+    agents: &'static str,
+    cluster: &'static str,
     all_in_one: &'static str,
     update_check: &'static str,
     update_install: &'static str,
@@ -358,10 +393,17 @@ fn copy_for(lang: Language) -> TrayCopy {
     match lang {
         Language::Da => TrayCopy {
             open: "Åbn Open Dock",
+            settings: "Indstillinger",
+            restore: "Gendan widget",
+            restore_many: "Gendan widgets",
+            restore_all: "Gendan alle",
+            restore_failed: "Widgetten kunne ikke gendannes. Prøv igen.",
             edit: "Flyt widgets",
-            hide_widgets: "Skjul widgets",
-            show_widgets: "Vis widgets",
-            pause: "Pause",
+            finish_edit: "Afslut flytning",
+            hide_widgets: "Skjul alle widgets",
+            show_widgets: "Vis alle widgets",
+            pause: "Sæt widgets på pause",
+            resume: "Genoptag widgets",
             add_widget: "Tilføj widget",
             clock: "Ur",
             now_playing: "Afspiller",
@@ -369,6 +411,9 @@ fn copy_for(lang: Language) -> TrayCopy {
             weather: "Vejr",
             note: "Note",
             discord: "Discord",
+            timer: "Timer",
+            agents: "AI-agenter",
+            cluster: "Widgetgruppe",
             all_in_one: "Alt i én",
             update_check: "Søg efter opdatering",
             update_install: "Installer opdatering og genstart",
@@ -376,10 +421,17 @@ fn copy_for(lang: Language) -> TrayCopy {
         },
         Language::En => TrayCopy {
             open: "Show Open Dock",
+            settings: "Settings",
+            restore: "Restore widget",
+            restore_many: "Restore widgets",
+            restore_all: "Restore all",
+            restore_failed: "Could not restore the widget. Please try again.",
             edit: "Edit layout",
-            hide_widgets: "Hide widgets",
-            show_widgets: "Show widgets",
-            pause: "Pause",
+            finish_edit: "Finish editing",
+            hide_widgets: "Hide all widgets",
+            show_widgets: "Show all widgets",
+            pause: "Pause widgets",
+            resume: "Resume widgets",
             add_widget: "Add widget",
             clock: "Clock",
             now_playing: "Player",
@@ -387,6 +439,9 @@ fn copy_for(lang: Language) -> TrayCopy {
             weather: "Weather",
             note: "Note",
             discord: "Discord",
+            timer: "Timer",
+            agents: "AI Agents",
+            cluster: "Widget group",
             all_in_one: "All in one",
             update_check: "Check for update",
             update_install: "Install update and restart",
@@ -395,84 +450,95 @@ fn copy_for(lang: Language) -> TrayCopy {
     }
 }
 
-fn build_check_item(
-    app: &AppHandle,
-    id: &str,
-    text: &str,
-    checked: bool,
-    accelerator: Option<&str>,
-) -> Result<CheckMenuItem<Wry>, AppError> {
-    let mut builder = CheckMenuItemBuilder::with_id(id, text).checked(checked);
-    if let Some(accel) = accelerator.filter(|s| !s.trim().is_empty()) {
-        builder = builder.accelerator(accel);
-    }
-    match builder.build(app) {
-        Ok(item) => Ok(item),
-        Err(_) => Ok(CheckMenuItemBuilder::with_id(id, text)
-            .checked(checked)
-            .build(app)?),
+impl TrayCopy {
+    fn widget_name(&self, kind: WidgetKind) -> &'static str {
+        match kind {
+            WidgetKind::Clock => self.clock,
+            WidgetKind::NowPlaying => self.now_playing,
+            WidgetKind::System => self.system,
+            WidgetKind::Weather => self.weather,
+            WidgetKind::Note => self.note,
+            WidgetKind::Discord => self.discord,
+            WidgetKind::Timer => self.timer,
+            WidgetKind::Agents => self.agents,
+            WidgetKind::Cluster => self.cluster,
+        }
     }
 }
 
 fn build_menu(app: &AppHandle, key: &TraySyncKey) -> Result<Menu<Wry>, AppError> {
     let copy = copy_for(key.language);
-
-    let open_item = MenuItemBuilder::with_id("tray:open", copy.open).build(app)?;
-    let edit_item = build_check_item(app, "tray:edit", copy.edit, key.edit_mode, None)?;
-    let (visible_text, visible_checked) = if key.visible {
-        (copy.hide_widgets, false)
+    let mut menu = MenuBuilder::new(app);
+    if !key.visible {
+        menu = menu.text("tray:visible", copy.show_widgets);
     } else {
-        (copy.show_widgets, true)
-    };
-    let visible_item = build_check_item(app, "tray:visible", visible_text, visible_checked, None)?;
-    let pause_item = build_check_item(app, "tray:pause", copy.pause, key.paused, None)?;
+        match key.minimized.as_slice() {
+            [] => {}
+            [(label, _)] => {
+                menu = menu.text(format!("tray:restore:{label}"), copy.restore);
+            }
+            widgets => {
+                let title = format!("{} ({})", copy.restore_many, widgets.len());
+                let mut restore = SubmenuBuilder::new(app, title)
+                    .text("tray:restore", copy.restore_all)
+                    .separator();
+                for (index, (label, kind)) in widgets.iter().enumerate() {
+                    let name = copy.widget_name(*kind);
+                    let text = if widgets.iter().filter(|(_, k)| k == kind).count() > 1 {
+                        let n = widgets[..=index].iter().filter(|(_, k)| k == kind).count();
+                        format!("{name} {n}")
+                    } else {
+                        name.to_string()
+                    };
+                    restore = restore.text(format!("tray:restore:{label}"), text);
+                }
+                menu = menu.item(&restore.build()?);
+            }
+        }
+    }
 
-    let add_clock = MenuItemBuilder::with_id("tray:add:clock", copy.clock).build(app)?;
-    let add_np = MenuItemBuilder::with_id("tray:add:nowPlaying", copy.now_playing).build(app)?;
-    let add_sys = MenuItemBuilder::with_id("tray:add:system", copy.system).build(app)?;
-    let add_wx = MenuItemBuilder::with_id("tray:add:weather", copy.weather).build(app)?;
-    let add_note = MenuItemBuilder::with_id("tray:add:note", copy.note).build(app)?;
-    let add_discord = MenuItemBuilder::with_id("tray:add:discord", copy.discord).build(app)?;
-    let add_sep = PredefinedMenuItem::separator(app)?;
-    let add_aio =
-        MenuItemBuilder::with_id("tray:add:cluster:allInOne", copy.all_in_one).build(app)?;
-
-    let add_submenu = SubmenuBuilder::new(app, copy.add_widget)
-        .item(&add_clock)
-        .item(&add_np)
-        .item(&add_sys)
-        .item(&add_wx)
-        .item(&add_note)
-        .item(&add_discord)
-        .item(&add_sep)
-        .item(&add_aio)
+    let add = SubmenuBuilder::new(app, copy.add_widget)
+        .text("tray:add:clock", copy.clock)
+        .text("tray:add:timer", copy.timer)
+        .text("tray:add:weather", copy.weather)
+        .text("tray:add:nowPlaying", copy.now_playing)
+        .text("tray:add:system", copy.system)
+        .text("tray:add:note", copy.note)
+        .text("tray:add:discord", copy.discord)
+        .text("tray:add:agents", copy.agents)
+        .separator()
+        .text("tray:add:cluster:allInOne", copy.all_in_one)
         .build()?;
 
-    let sep1 = PredefinedMenuItem::separator(app)?;
-    let sep2 = PredefinedMenuItem::separator(app)?;
-    // Native flugtvej der virker selv hvis alle webviews er brudt: søg efter
-    // opdatering, eller installér når en er klar.
+    menu = menu
+        .text("tray:open", copy.open)
+        .text("tray:settings", copy.settings)
+        .separator()
+        .item(&add);
+    if key.widget_count > 0 || key.edit_mode {
+        let edit = if key.edit_mode {
+            copy.finish_edit
+        } else {
+            copy.edit
+        };
+        menu = menu.text("tray:edit", edit);
+    }
+    if key.visible && key.widget_count > key.minimized.len() {
+        menu = menu.text("tray:visible", copy.hide_widgets);
+    }
+    let pause = if key.paused { copy.resume } else { copy.pause };
+    // Opdatering skal også virke, hvis kontrolcentret ikke kan åbne.
     let (update_id, update_text) = if key.update_ready {
         ("tray:update:install", copy.update_install)
     } else {
         ("tray:update:check", copy.update_check)
     };
-    let update_item = MenuItemBuilder::with_id(update_id, update_text).build(app)?;
-    let quit_item = MenuItemBuilder::with_id("tray:quit", copy.quit).build(app)?;
-
-    let menu = MenuBuilder::new(app)
-        .item(&open_item)
-        .item(&edit_item)
-        .item(&visible_item)
-        .item(&pause_item)
-        .item(&sep1)
-        .item(&add_submenu)
-        .item(&sep2)
-        .item(&update_item)
-        .item(&quit_item)
-        .build()?;
-
-    Ok(menu)
+    Ok(menu
+        .text("tray:pause", pause)
+        .separator()
+        .text(update_id, update_text)
+        .text("tray:quit", copy.quit)
+        .build()?)
 }
 
 fn tray_icon_image(paused: bool) -> Image<'static> {

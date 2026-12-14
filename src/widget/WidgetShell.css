@@ -285,6 +285,63 @@
   display: flex;
   flex-direction: column;
 }
+/* Kun den lille kapsel tegnes. Klikfeltet går helt op til glassets kant. */
+.widget-minimize {
+  position: absolute;
+  z-index: var(--z-edit);
+  top: 0;
+  left: 50%;
+  translate: -50% 0;
+  width: calc(28 * var(--u));
+  height: calc(14 * var(--u));
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-1);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms var(--e-soft);
+}
+.widget:hover .widget-minimize,
+.widget-minimize:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.widget-minimize svg {
+  width: calc(18 * var(--u));
+  height: calc(10 * var(--u));
+  border-radius: calc(8 * var(--u));
+  background: rgba(var(--scrim-rgb), .46);
+  box-shadow: inset 0 0 0 var(--hair) var(--edge);
+  transition: background var(--d-fast) var(--e-soft), transform 120ms var(--e-press);
+}
+.widget-minimize:is(:hover, :focus-visible) svg {
+  background: rgba(var(--scrim-rgb), .8);
+}
+.widget-minimize:focus-visible { outline: none; }
+.widget-minimize:focus-visible svg {
+  outline: calc(2 * var(--u)) solid var(--ink-1);
+}
+.widget-minimize:active svg { transform: scale(.94); }
+.widget-minimize:disabled { cursor: wait; }
+.widget-minimize:disabled svg { opacity: .6; }
+.widget-minimize-error {
+  position: absolute;
+  z-index: var(--z-edit);
+  top: calc(16 * var(--u));
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: 100%;
+  padding: calc(4 * var(--u)) calc(8 * var(--u));
+  background: var(--surface-solid);
+  border-radius: calc(8 * var(--u));
+  color: var(--ink-1);
+  pointer-events: none;
+}
 .edit-chrome {
   z-index: var(--z-edit);
   pointer-events: none;

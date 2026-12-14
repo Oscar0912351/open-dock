@@ -251,6 +251,8 @@ export const da = {
   },
   window: {
     minimize: "Minimér",
+    minimizeWidget: "Minimér til ikonet ved uret",
+    minimizeFailed: "Kunne ikke minimere",
     maximize: "Maksimér",
     close: "Luk",
   },

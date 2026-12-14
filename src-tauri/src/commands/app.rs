@@ -104,6 +104,7 @@ pub fn set_widgets_visible(app: &AppHandle, visible: bool) -> Result<(), AppErro
         .widgets_visible
         .store(visible, std::sync::atomic::Ordering::Release);
     widget::set_all_visible(app, visible);
+    crate::desktop::hover::poke();
     fullscreen::recompute_pause(app);
     if let Err(error) = crate::events::AppVisibleEvent(AppVisible { visible }).emit(app) {
         log::warn!(target: "cmd", "Kunne ikke sende app://visible: {error}");

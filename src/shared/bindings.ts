@@ -37,6 +37,7 @@ export const commands = {
 	widgetSceneRegions: (look: number, rects: ([number, number, number, number])[], options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_scene_regions", { look, rects }, options),
 	/**  The view has drawn the dock after a wallpaper scene. */
 	widgetDockShown: (look: number, fadeMs: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_dock_shown", { look, fadeMs }, options),
+	widgetMinimize: (options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_minimize", undefined, options),
 	widgetSetFocusable: (id: string, focusable: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_set_focusable", { id, focusable }, options),
 	widgetContextMenu: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("widget_context_menu", { id }, options),
 	widgetLiveLuma: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<WidgetLiveLuma_Serialize>("widget_live_luma", { id }, options),

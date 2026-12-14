@@ -1,8 +1,9 @@
-import { ArrowsOutSimple, X } from "@phosphor-icons/react";
+import { ArrowsOutSimple, Minus, X } from "@phosphor-icons/react";
 import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   type CSSProperties,
   type MouseEvent,
   type PointerEvent,
@@ -10,6 +11,7 @@ import {
   type RefObject,
 } from "react";
 import { t, useLocale } from "../shared/i18n";
+import { reportFailure } from "../shared/logging";
 import widgetGeometry from "../shared/widgetGeometry.json";
 import type { GlassEngine } from "../shared/bindings";
 import type { Layer } from "../shared/bindings";
@@ -94,6 +96,7 @@ interface WidgetShellProps {
   canCycleSize?: boolean;
   onBeginDrag?: () => void;
   onLongPressDrag?: () => void;
+  onMinimize?: () => Promise<unknown>;
   onRemoveWidget?: () => void;
   onCycleSize?: () => void;
   glass?: GlassPlacementInfo | null;
@@ -133,6 +136,7 @@ export function WidgetShell({
   canCycleSize = true,
   onBeginDrag,
   onLongPressDrag,
+  onMinimize,
   onRemoveWidget,
   onCycleSize,
   glass,
@@ -370,6 +374,9 @@ export function WidgetShell({
         <div ref={contentRef} className="content">
           {children}
         </div>
+        {onMinimize && !preview && !isEditing && !isDragging && !hiddenIdle && !scene?.plan && (
+          <MinimizeButton onMinimize={onMinimize} />
+        )}
         <div className="edit-chrome" aria-hidden={!isEditing}>
           {isEditing && (
             <>
@@ -404,5 +411,43 @@ export function WidgetShell({
         </div>
       </div>
     </div>
+  );
+}
+
+function MinimizeButton({ onMinimize }: { onMinimize: () => Promise<unknown> }) {
+  const [status, setStatus] = useState<"idle" | "pending" | "failed">("idle");
+  const label = t("window.minimizeWidget");
+
+  useEffect(() => {
+    if (status !== "failed") return;
+    const timer = window.setTimeout(() => setStatus("idle"), 3000);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+
+  return (
+    <>
+      <button
+        type="button"
+        className="widget-minimize"
+        aria-label={label}
+        title={label}
+        disabled={status === "pending"}
+        onClick={async () => {
+          setStatus("pending");
+          try {
+            await onMinimize();
+            setStatus("idle");
+          } catch (reason) {
+            reportFailure("widget_minimize", reason);
+            setStatus("failed");
+          }
+        }}
+      >
+        <Minus weight="bold" aria-hidden="true" />
+      </button>
+      {status === "failed" && (
+        <span className="widget-minimize-error meta" role="alert">{t("window.minimizeFailed")}</span>
+      )}
+    </>
   );
 }

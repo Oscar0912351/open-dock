@@ -482,6 +482,16 @@ pub fn widget_ready(app: AppHandle, id: String) -> Result<WidgetBoot, AppError> 
 
 #[tauri::command]
 #[specta::specta]
+pub fn widget_minimize(window: tauri::WebviewWindow) -> Result<(), AppError> {
+    let result = widget::set_minimized(&window, true);
+    if let Err(error) = &result {
+        log::error!(target: "cmd", "widget_minimize fejlede for {}: {error:?}", window.label());
+    }
+    result
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn widget_set_focusable(app: AppHandle, id: String, focusable: bool) -> Result<(), AppError> {
     let result = crate::windows::widget::set_focusable(&app, &id, focusable);
     if let Err(error) = &result {

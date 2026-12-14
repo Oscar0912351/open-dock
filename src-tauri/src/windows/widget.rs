@@ -147,7 +147,11 @@ pub fn spawn_one(app: &AppHandle, instance: &WidgetInstance) -> Result<(), AppEr
                     .state::<AppState>()
                     .widgets_visible
                     .load(Ordering::Acquire);
-                if !visible {
+                if !visible
+                    || window
+                        .hwnd()
+                        .is_ok_and(|h| zorder::is_minimized(HWND(h.0 as _)))
+                {
                     return;
                 }
                 log::warn!("widget_ready blev ikke kaldt inden for 4 sekunder; viser {label}");
@@ -213,6 +217,42 @@ fn sync_widget_click_through(
     }
 }
 
+fn hide_widget(window: &WebviewWindow, hwnd: HWND) {
+    // Tauris hide() er en no-op på de subklassede widget-vinduer.
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_HIDE);
+    }
+    crate::windows::webview_opt::set_webview_suspended(window, true);
+}
+
+pub fn set_minimized(window: &WebviewWindow, minimized: bool) -> Result<(), AppError> {
+    let app = window.app_handle();
+    let state = app.state::<AppState>();
+    let layer = zorder::layer_for_label(window.label()).ok_or(AppError::WidgetNotFound)?;
+    if minimized && state.edit_mode.load(Ordering::Acquire) {
+        return Ok(());
+    }
+    let hwnd = HWND(window.hwnd()?.0 as _);
+    zorder::set_minimized(hwnd, minimized)?;
+    if minimized {
+        hide_widget(window, hwnd);
+    } else {
+        let hidden_by_fs = widget_hidden_by_fullscreen(app, hwnd, layer);
+        zorder::set_fullscreen_hidden(hwnd, hidden_by_fs);
+        if state.widgets_visible.load(Ordering::Acquire) && !hidden_by_fs {
+            crate::windows::webview_opt::set_webview_suspended(window, false);
+            if let Err(error) = zorder::show_without_activation(hwnd) {
+                zorder::set_minimized(hwnd, true)?;
+                hide_widget(window, hwnd);
+                return Err(error.into());
+            }
+        }
+    }
+    crate::desktop::hover::poke();
+    crate::tray::sync(app);
+    Ok(())
+}
+
 pub fn set_all_visible(app: &AppHandle, visible: bool) {
     let state = app.state::<AppState>();
     let config = state.config.get();
@@ -228,13 +268,13 @@ pub fn set_all_visible(app: &AppHandle, visible: bool) {
         let hwnd = HWND(raw_hwnd.0 as _);
         let hidden_by_fs = widget_hidden_by_fullscreen(app, hwnd, widget.layer);
         zorder::set_fullscreen_hidden(hwnd, hidden_by_fs);
-        if !visible || hidden_by_fs {
-            // Tauris `hide()` er en no-op på de subklassede widget-vinduer;
-            // skjul direkte på HWND'et i stedet.
-            unsafe {
-                let _ = ShowWindow(hwnd, SW_HIDE);
+        if visible {
+            if let Err(error) = zorder::set_minimized(hwnd, false) {
+                log::warn!("Kunne ikke gendanne widget {label}: {error}");
             }
-            crate::windows::webview_opt::set_webview_suspended(&window, true);
+        }
+        if !visible || hidden_by_fs {
+            hide_widget(&window, hwnd);
             continue;
         }
         crate::windows::webview_opt::set_webview_suspended(&window, false);
@@ -362,15 +402,14 @@ pub fn sync_fullscreen_widgets(
         any_active |= overlay;
         zorder::set_widget_game_overlay(hwnd, overlay);
         zorder::set_fullscreen_hidden(hwnd, hidden);
-        if hidden || !visible {
-            // Tauris `hide()` er en no-op på de subklassede widget-vinduer.
-            unsafe {
-                let _ = ShowWindow(hwnd, SW_HIDE);
+        if hidden || !visible || zorder::is_minimized(hwnd) {
+            hide_widget(&window, hwnd);
+        } else {
+            crate::windows::webview_opt::set_webview_suspended(&window, false);
+            if let Err(error) = zorder::show_without_activation(hwnd) {
+                log::error!("Kunne ikke vise widget {label} igen: {error}");
             }
-        } else if let Err(error) = zorder::show_without_activation(hwnd) {
-            log::error!("Kunne ikke vise widget {label} igen: {error}");
         }
-        crate::windows::webview_opt::set_webview_suspended(&window, hidden || !visible);
         sync_widget_click_through(hwnd, widget.click_through, edit_mode, &label);
         if let Err(error) = crate::events::GameOverlayEvent(GameOverlayState { active: overlay })
             .emit_to(app, &label)

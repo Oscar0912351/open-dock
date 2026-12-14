@@ -33,6 +33,12 @@ struct DragOtherItem {
 
 pub fn set_edit_mode(app: &AppHandle, on: bool) -> Result<(), AppError> {
     let state = app.state::<AppState>();
+    if on
+        && (!state.widgets_visible.load(Ordering::Acquire)
+            || !zorder::minimized_labels().is_empty())
+    {
+        crate::commands::app::set_widgets_visible(app, true)?;
+    }
     state.edit_mode.store(on, Ordering::Release);
     if on && !std::mem::take(&mut *state.scene_monitors.write()).is_empty() {
         // A long-press may start a drag in this same call; never take its

@@ -197,6 +197,9 @@ export function WidgetApp({ id }: WidgetAppProps) {
         isEditing={isEditing}
         isSelected={isSelected}
         isDragging={isDragging}
+        onMinimize={
+          instance && !instance.clickThrough && !boot?.gameOverlayActive ? ipc.widgetMinimize : undefined
+        }
         canCycleSize={canCycleSize}
         onBeginDrag={() => {
           if (id) fireIpc(ipc.editBeginDrag(id), `edit_begin_drag (${id})`);

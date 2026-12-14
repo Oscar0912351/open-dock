@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
         atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering},
         Arc, LazyLock,
@@ -41,6 +41,7 @@ struct HwndState {
     activatable: AtomicBool,
     click_through: AtomicBool,
     idle_hidden: AtomicBool,
+    minimized: AtomicBool,
     scene: AtomicBool,
     /// Counts every switch between dock and scene. The view quotes it when
     /// it has drawn the new look, so a late answer cannot undo a newer one.
@@ -60,6 +61,7 @@ impl HwndState {
             activatable: AtomicBool::new(false),
             click_through: AtomicBool::new(false),
             idle_hidden: AtomicBool::new(false),
+            minimized: AtomicBool::new(false),
             scene: AtomicBool::new(false),
             look: AtomicU32::new(0),
             veiled: AtomicBool::new(false),
@@ -386,6 +388,26 @@ pub fn point_on_widget(hwnd: HWND, x: i32, y: i32) -> bool {
     }
 }
 
+// Minimering følger vinduet og forsvinder automatisk ved WM_NCDESTROY.
+pub fn set_minimized(hwnd: HWND, minimized: bool) -> windows::core::Result<()> {
+    let state = state_for(hwnd).ok_or_else(windows::core::Error::from_thread)?;
+    state.minimized.store(minimized, Ordering::Release);
+    Ok(())
+}
+
+pub fn is_minimized(hwnd: HWND) -> bool {
+    state_for(hwnd).is_some_and(|s| s.minimized.load(Ordering::Acquire))
+}
+
+pub fn minimized_labels() -> HashSet<String> {
+    REGISTRY
+        .lock()
+        .values()
+        .filter(|s| s.minimized.load(Ordering::Acquire))
+        .map(|s| s.label.clone())
+        .collect()
+}
+
 pub fn set_fullscreen_hidden(hwnd: HWND, hidden: bool) {
     if let Some(state) = state_for(hwnd) {
         state.fullscreen_hidden.store(hidden, Ordering::Release);
@@ -436,6 +458,7 @@ pub fn reassert_game_overlay() {
     }
     for (hwnd, state) in registry_snapshot() {
         if !state.overlay_active.load(Ordering::Acquire)
+            || state.minimized.load(Ordering::Acquire)
             || state.fullscreen_hidden.load(Ordering::Acquire)
         {
             continue;
@@ -535,10 +558,9 @@ fn place_now(hwnd: HWND, layer: Layer) -> windows::core::Result<()> {
         .as_ref()
         .map(|s| s.overlay_active.load(Ordering::Acquire))
         .unwrap_or(false);
-    let fullscreen_hidden = state
-        .as_ref()
-        .map(|s| s.fullscreen_hidden.load(Ordering::Acquire))
-        .unwrap_or(false);
+    let hidden = state.as_ref().is_some_and(|s| {
+        s.fullscreen_hidden.load(Ordering::Acquire) || s.minimized.load(Ordering::Acquire)
+    });
     let always_on_top =
         overlay || layer == Layer::Top || (layer == Layer::Desktop && show_desktop());
     let insert_after = if overlay {
@@ -552,7 +574,7 @@ fn place_now(hwnd: HWND, layer: Layer) -> windows::core::Result<()> {
     };
     // A hidden widget (Bruger valgte "Skjul alle") must stay hidden when the
     // desktop layer is reapplied: only re-show it when widgets are meant visible.
-    let show = !fullscreen_hidden
+    let show = !hidden
         && super::app_handle()
             .map(|app| {
                 app.state::<crate::state::AppState>()

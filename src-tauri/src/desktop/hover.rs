@@ -135,6 +135,9 @@ fn rebuild_targets(app: &AppHandle, edit_mode: bool) -> Vec<Target> {
             .filter_map(|w| {
                 let label = w.window_label();
                 let hwnd = app.get_webview_window(&label)?.hwnd().ok()?.0 as isize;
+                if super::zorder::is_minimized(HWND(hwnd as _)) {
+                    return None;
+                }
                 Some(Target {
                     id: w.id,
                     label,
