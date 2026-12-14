@@ -1,6 +1,16 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1797275074,
+    "changes": [
+      {
+        "kind": "new",
+        "text": "The player now lists every artist the way Spotify does, separated by commas. Featured artists no longer show the word \"feat.\" in the artist line."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1797274705,
     "changes": [
       {
