@@ -82,7 +82,7 @@ fn scan_hermes_cached(
         };
         if let Some(cached) = cache
             .as_deref()
-            .and_then(|c| c.get_db_if_unchanged(&db, fp, procs, now))
+            .and_then(|c| c.get_db_if_unchanged(&db, fp, procs))
         {
             out.extend(cached);
             continue;

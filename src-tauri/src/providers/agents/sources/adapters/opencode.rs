@@ -45,7 +45,6 @@ fn scan_opencode_cached(
         &mut cache,
         &paths.opencode_db,
         procs,
-        now,
         |fp| fp,
         |_| scan_opencode_impl(&paths.opencode_db, procs, now),
     )

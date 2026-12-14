@@ -83,10 +83,10 @@ fn scan_freebuff_cached(
         dbs.truncate(MAX_PROJECT_DBS);
     }
 
-    // Ingen DB-resultatcache her: `reconcile_cached_sessions` nedgraderer
-    // "arbejder" efter tre minutters uro i `last_active_ms`, og Freebuff skriver
-    // ikke nødvendigvis til `messages` så tit. Kadencen pr. adapter og
-    // mtime-filteret ovenfor holder alligevel antallet af åbninger nede.
+    // Ingen DB-resultatcache her: både `updated_at` og `parts_json` ændres
+    // løbende mens en tur kører, så et cachet svar ville være forældet med det
+    // samme. Kadencen pr. adapter og mtime-filteret ovenfor holder antallet af
+    // åbninger nede.
     let mut out = Vec::new();
     for (db_path, _) in dbs {
         out.extend(scan_freebuff_db(&db_path, procs, now));

@@ -54,7 +54,6 @@ fn scan_qoder_cached(
         &mut cache,
         db_path,
         procs,
-        now,
         |fp| {
             turn_fp
                 .map(|(m, l)| (fp.0.max(m), fp.1.saturating_add(l)))

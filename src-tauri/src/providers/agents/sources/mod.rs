@@ -157,13 +157,12 @@ impl SourceCache {
         path: &Path,
         fp: (i64, u64),
         procs: &ProcessIndex,
-        now: i64,
     ) -> Option<Vec<AgentSession>> {
         let entry = self.db_entries.get(path)?;
         if entry.fingerprint != fp {
             return None;
         }
-        Some(reconcile_cached_sessions(&entry.sessions, procs, now))
+        Some(reconcile_cached_sessions(&entry.sessions, procs))
     }
 
     fn store_db(&mut self, path: &Path, fp: Option<(i64, u64)>, sessions: &[AgentSession]) {
@@ -208,11 +207,17 @@ fn exes_for_cached_agent(agent: &str) -> &'static [&'static str] {
     }
 }
 
-fn reconcile_cached_sessions(
-    cached: &[AgentSession],
-    procs: &ProcessIndex,
-    now: i64,
-) -> Vec<AgentSession> {
+/// Genbrug af en adapters seneste resultat i de loops hvor adapteren ikke er
+/// "due".
+///
+/// Adapteren er den eneste der kender sin egen kilde til livstegn: Freebuff
+/// bruger fx `updated_at` som hjertebliv, mens `last_active_ms` er tidspunktet
+/// for den seneste prompt og derfor kan være flere timer gammel midt i en tur.
+/// Her opdaterer vi derfor kun proces-info, og nedgraderer "arbejder" når
+/// processen ikke kører. Vi rører hverken `status`-tidsgrænser eller fjerner
+/// sessioner: en session der forsvandt her ville dukke op igen ved næste scan
+/// og give synlig vinglen i widgetten.
+fn reconcile_cached_sessions(cached: &[AgentSession], procs: &ProcessIndex) -> Vec<AgentSession> {
     let mut out = Vec::with_capacity(cached.len());
     for s in cached {
         let mut item = s.clone();
@@ -220,19 +225,15 @@ fn reconcile_cached_sessions(
         if !exes.is_empty() {
             item.process_running = procs.has_any(exes);
             item.pid = procs.first_pid(exes);
+            if !item.process_running
+                && matches!(item.status, AgentStatus::Working | AgentStatus::Waiting)
+            {
+                item.status = AgentStatus::Idle;
+                item.detail = None;
+                item.subagent_count = 0;
+            }
         }
-        let age = now - item.last_active_ms;
-        if matches!(item.status, AgentStatus::Working | AgentStatus::Waiting)
-            && (!item.process_running || age > WORKING_TIMEOUT_MS)
-        {
-            item.status = AgentStatus::Idle;
-            item.detail = None;
-            item.subagent_count = 0;
-        }
-        let still_active = matches!(item.status, AgentStatus::Working | AgentStatus::Waiting);
-        if still_active || (item.last_active_ms > 0 && age <= MAX_RECENT_MS) {
-            out.push(item);
-        }
+        out.push(item);
     }
     out
 }
@@ -242,7 +243,6 @@ impl SourceCache {
         cache: &mut Option<&mut SourceCache>,
         path: &Path,
         procs: &ProcessIndex,
-        now: i64,
         key: impl FnOnce((i64, u64)) -> (i64, u64),
         scan: impl FnOnce(Option<&mut SourceCache>) -> Vec<AgentSession>,
     ) -> Vec<AgentSession> {
@@ -252,7 +252,7 @@ impl SourceCache {
         let fp = key(base_fp);
         if let Some(cached) = cache
             .as_deref()
-            .and_then(|c| c.get_db_if_unchanged(path, fp, procs, now))
+            .and_then(|c| c.get_db_if_unchanged(path, fp, procs))
         {
             return cached;
         }
@@ -295,7 +295,7 @@ pub fn scan_all_sessions(
             if now < due {
                 // Ikke tid endnu: genbrug seneste resultat, men nedgradér
                 // "arbejder" der ikke længere kan være sandt.
-                sessions.extend(reconcile_cached_sessions(&cached_sessions, procs, now));
+                sessions.extend(reconcile_cached_sessions(&cached_sessions, procs));
                 next_due_ms = next_due_ms.min(due);
                 continue;
             }
@@ -359,8 +359,77 @@ pub use adapters::{
     opencode::scan_opencode,
     qoder::scan_qoder,
 };
+pub use common::WORKING_TIMEOUT_MS;
 #[allow(unused_imports)]
 pub use common::{
     parse_markdown_todos, parse_timestamp_ms, project_from_path_str, project_from_uri,
 };
-pub use common::{MAX_RECENT_MS, WORKING_TIMEOUT_MS};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn now_ms() -> i64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0)
+    }
+
+    fn session(id: &str, agent: &str, status: AgentStatus, last_active_ms: i64) -> AgentSession {
+        AgentSession {
+            id: id.to_string(),
+            agent: agent.to_string(),
+            agent_label: agent.to_string(),
+            title: None,
+            project: None,
+            status,
+            last_active_ms,
+            detail: None,
+            subagent_count: 0,
+            todo: None,
+            pid: None,
+            process_running: true,
+        }
+    }
+
+    /// Freebuff kan arbejde i timer efter den seneste prompt. En cachet
+    /// "arbejder"-session må derfor hverken nedgraderes eller fjernes, når
+    /// `last_active_ms` er gammel.
+    #[test]
+    fn cachet_arbejder_bevares_selv_om_last_active_er_gammel() {
+        let old = now_ms() - 2 * common::MAX_RECENT_MS;
+        let cached = vec![session(
+            "freebuff:t1",
+            "freebuff",
+            AgentStatus::Working,
+            old,
+        )];
+        let procs = ProcessIndex::from_exes(&["freebuff"]);
+
+        let out = reconcile_cached_sessions(&cached, &procs);
+
+        assert_eq!(out.len(), 1, "sessionen må ikke forsvinde: {out:?}");
+        assert_eq!(out[0].status, AgentStatus::Working);
+        assert!(out[0].process_running);
+    }
+
+    /// Når processen er væk, skal et cachet "arbejder" blive ærligt til pause,
+    /// men sessionen bliver stadig i listen indtil næste scan hos adapteren.
+    #[test]
+    fn cachet_arbejder_bliver_pause_uden_proces() {
+        let cached = vec![session(
+            "freebuff:t2",
+            "freebuff",
+            AgentStatus::Working,
+            now_ms(),
+        )];
+        let procs = ProcessIndex::empty();
+
+        let out = reconcile_cached_sessions(&cached, &procs);
+
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].status, AgentStatus::Idle);
+        assert!(!out[0].process_running);
+    }
+}

@@ -48,7 +48,7 @@ fn scan_codex_cached(
     if let Some(fp) = db_fingerprint(&paths.codex_db) {
         let db_sessions = if let Some(cached) = cache
             .as_deref()
-            .and_then(|c| c.get_db_if_unchanged(&paths.codex_db, fp, procs, now))
+            .and_then(|c| c.get_db_if_unchanged(&paths.codex_db, fp, procs))
         {
             cached
         } else {

@@ -24,7 +24,6 @@ impl AgentAdapter for AntigravityAdapter {
             &mut cache,
             &paths.agy_db,
             procs,
-            now,
             |fp| fp,
             |_| scan_antigravity(paths, procs, now),
         )

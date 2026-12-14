@@ -25,7 +25,6 @@ impl AgentAdapter for CursorAdapter {
             &mut cache,
             db_path,
             procs,
-            now,
             |fp| fp,
             |_| scan_cursor(db_path, procs, now),
         )

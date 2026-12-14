@@ -27,7 +27,6 @@ impl AgentAdapter for DevinAdapter {
             &mut cache,
             db_path,
             procs,
-            now,
             |fp| fp,
             |inner| scan_devin_cached(db_path, procs, now, inner),
         )

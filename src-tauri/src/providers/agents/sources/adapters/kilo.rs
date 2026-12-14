@@ -51,7 +51,6 @@ fn scan_kilo_cached(
         &mut cache,
         &paths.kilo_db,
         procs,
-        now,
         |fp| fp,
         |_| scan_kilo_impl(&paths.kilo_db, procs, now),
     )
