@@ -701,6 +701,8 @@ export const en: Messages = {
   },
   whatsNew: {
     title: "What's new",
+    all: "All",
+    filter: "Filter changes",
     show: "See what's new",
     installedBuild: "You are now running the build from {date}.",
     pendingBuild: "The build from {date}",

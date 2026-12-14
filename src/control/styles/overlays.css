@@ -148,7 +148,7 @@
 
 .cc-whatsnew {
   margin: auto;
-  width: 540px;
+  width: 600px;
   max-width: calc(100% - 48px);
   max-height: calc(100% - 48px);
   border-radius: var(--c-r-l);
@@ -162,21 +162,50 @@
 }
 
 .cc-whatsnew-head {
+  position: relative;
   flex: none;
+  padding: 24px 208px 24px 28px;
+  min-height: 152px;
+  background: radial-gradient(ellipse at 86% 32%, var(--c-surface-3), transparent 68%);
+  border-bottom: 1px solid var(--c-line);
+}
+
+.cc-whatsnew-head::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(var(--c-dot-grid) 1px, transparent 1px) center / 12px 12px;
+  mask-image: linear-gradient(90deg, transparent 48%, black);
+}
+
+.cc-whatsnew-art {
+  position: absolute;
+  width: 140px;
+  right: 36px;
+  top: 50%;
+  transform: translateY(-50%) rotate(-7deg);
+}
+
+.cc-whatsnew-brand {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 24px 24px 20px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cc-whatsnew-brand span,
+.cc-whatsnew-group h4 span {
+  color: var(--c-ink-2);
+  font-size: 11.5px;
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
 }
 
 .cc-whatsnew-head h3 {
-  margin: 0;
-  font-family: var(--ff-display);
-  font-size: 22px;
-  font-weight: 500;
-  letter-spacing: -0.025em;
-  line-height: 1.15;
-  color: var(--c-ink-1);
+  margin: 12px 0 6px;
+  font: 550 32px/1.1 var(--ff-display);
+  letter-spacing: -0.035em;
 }
 
 .cc-whatsnew-head p {
@@ -187,63 +216,80 @@
   font-variant-numeric: tabular-nums;
 }
 
+.cc-whatsnew-filters {
+  flex: none;
+  padding: 16px 24px 0;
+}
+
+.cc-whatsnew-filters .cc-seg-btn:focus-visible {
+  outline-offset: -2px;
+}
+
 .cc-whatsnew-body {
-  flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 24px;
-  border-top: 1px solid var(--c-line);
+  overscroll-behavior: contain;
+  padding: 0 28px;
 }
 
-.cc-whatsnew-release {
-  padding: 20px 0;
+.cc-whatsnew-filters + .cc-whatsnew-body {
+  height: clamp(256px, 46vh, 400px);
 }
 
-.cc-whatsnew-release + .cc-whatsnew-release {
-  border-top: 1px solid var(--c-line);
-}
-
-.cc-whatsnew-date {
-  margin: 0 0 14px;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--c-ink-1);
-  font-variant-numeric: tabular-nums;
-}
-
-.cc-whatsnew-groups {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+.cc-window .cc-whatsnew-body:focus-visible {
+  outline-offset: -3px;
 }
 
 .cc-whatsnew-group {
-  display: grid;
-  grid-template-columns: 76px minmax(0, 1fr);
-  column-gap: 16px;
-  row-gap: 10px;
+  padding: 16px 0;
 }
 
-.cc-whatsnew-group dt {
-  grid-column: 1;
-  font-size: 12.5px;
-  font-weight: 500;
-  line-height: 1.56;
-  color: var(--c-ink-3);
+.cc-whatsnew-group + .cc-whatsnew-group {
+  border-top: 1px solid var(--c-line);
 }
 
-.cc-whatsnew-group dd {
-  grid-column: 2;
+.cc-whatsnew-group h4 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.cc-whatsnew-group h4 svg {
+  background: var(--c-surface-3);
+  box-shadow: var(--c-specular);
+  border-radius: var(--c-r-s);
+  padding: 6px;
+  width: 30px;
+  height: 30px;
+}
+
+.cc-whatsnew-group h4 span {
+  margin-left: auto;
+}
+
+.cc-whatsnew-group ul {
   margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--c-ink-1);
+  padding: 0 0 0 42px;
+  list-style: none;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--c-ink-2);
   overflow-wrap: anywhere;
   user-select: text;
+}
+
+.cc-whatsnew-group strong {
+  color: var(--c-ink-1);
+  font-weight: 425;
+}
+
+.cc-whatsnew-group li + li {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--c-line);
 }
 
 .cc-whatsnew .cc-inline-error.is-flush {
