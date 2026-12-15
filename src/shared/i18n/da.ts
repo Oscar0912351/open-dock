@@ -7,6 +7,22 @@ export const da = {
     themes: "Temaer",
     settings: "Indstillinger",
   },
+  profile: {
+    title: "OSSI Central",
+    optional: "Valgfrit",
+    signIn: "Log ind",
+    signOut: "Log ud af Open Dock",
+    remove: "Fjern lokal profil",
+    loading: "Indlæser…",
+    help: "Vis dit brugernavn og profilbillede i sidepanelet. Alle funktioner virker uden login.",
+    waiting: "Fortsæt i browseren. Du kan annullere og bruge alle funktioner uden login.",
+    connected: "Din OSSI Central-profil vises kun på denne pc. Alle funktioner virker også, når du logger ud.",
+    error: {
+      load: "Den lokale profil kunne ikke læses. Fjern den for at logge ind igen.",
+      signIn: "Login blev ikke gennemført. Prøv igen, eller fortsæt uden login.",
+      signOut: "Profilen kunne ikke fjernes fra denne pc. Prøv igen.",
+    },
+  },
   status: {
     active: "Kører · {n} widgets",
     activeOne: "Kører · 1 widget",
@@ -671,7 +687,7 @@ export const da = {
     resetAll: "Nulstil Open Dock",
     resetConfirmTitle: "Nulstil Open Dock?",
     resetConfirmBody:
-      "Alle widgets og noter slettes, og indstillingerne nulstilles. Det kan ikke fortrydes.",
+      "Alle widgets, noter og den lokale profil slettes, og indstillingerne nulstilles. Det kan ikke fortrydes.",
     resetConfirmAction: "Nulstil Open Dock",
     cancel: "Annullér",
     quitApp: "Afslut Open Dock",

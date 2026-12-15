@@ -1,5 +1,6 @@
 pub mod agents;
 pub mod app;
+pub mod central;
 pub mod config;
 pub mod discord;
 pub mod edit;

@@ -42,6 +42,7 @@ panic = "unwind"
 [dependencies]
 base64 = "0.23.1"
 ed25519-dalek = "3.0.0"
+getrandom = "0.4"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "bmp"] }
 jiff = "0.2"
 log = "0.4.35"
@@ -61,7 +62,7 @@ tauri-plugin-notification = "2.8.1"
 tauri-plugin-opener = "2.7.3"
 tauri-plugin-single-instance = "2.5.5"
 thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["rt", "time", "sync", "macros"] }
+tokio = { version = "1.54.1", features = ["rt", "time", "sync", "macros", "net", "io-util"] }
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 specta = { version = "=2.0.0-rc.28", features = ["derive", "uuid", "serde_json"] }
 specta-typescript = "=0.0.15"

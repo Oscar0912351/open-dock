@@ -146,6 +146,7 @@ pub fn run() {
             );
             app.manage(AppState::new(config_store, Vec::new()));
             app.manage(update::UpdateTracker::default());
+            app.manage(commands::central::ProfileLogin::default());
             let scheduler = providers::scheduler::Scheduler::new(app.handle().clone());
             scheduler.discord().configure(app.handle());
             app.manage(scheduler);

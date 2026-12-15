@@ -26,7 +26,12 @@ Most desktop widget tools rely on polling loops, heavy Electron processes, or We
 - **~17 MB native release executable** (`17.59 MB` / `16.78 MiB` measured December 2026 with the full D3D11 wallpaper engine included) with no bundled Node runtime.
 - **Push-based IPC — zero polling loops:** Providers are reference-counted per active widget window (`src-tauri/src/providers/scheduler.rs`) and emit Tauri events on OS changes or hardware cadence. Widgets animate in CSS without idle `requestAnimationFrame` loops.
 - **Direct Win32 desktop integration:** Widgets anchor underneath normal application windows on the desktop layer (`HWND_BOTTOM`), never steal focus (`MA_NOACTIVATE`), survive Explorer restarts (`TaskbarCreated`), and respond properly to `Win+D` Show Desktop.
-- **No accounts, no home-grown telemetry:** Open Dock itself collects nothing — no analytics pipeline, no crash uploader, no server run by the authors. Features do talk to third-party services when the feature requires it, always through Rust: weather forecasts (MET Norway / Open-Meteo), curated wallpaper downloads (Unsplash), update checks (GitHub Releases), Discord Rich Presence and avatars (discord.com / cdn.discordapp.com, optionally via ossidev.dk), and song-duration lookup for browser media that doesn't report it (youtube.com). Nothing is sent anywhere else. Audio for the visualizers (media equalizer and Discord speaking bars) is analysed locally in memory only — never stored, never sent anywhere.
+- **Every feature works without an account.** Under Settings → General, you can optionally sign in with OSSI Central to display your username and profile picture in the sidebar. Signing out removes the local profile from this PC. Widgets, notes and settings stay local.
+- **Privacy:** Open Dock has no analytics or crash uploads. Rust fetches weather forecasts (MET Norway / Open-Meteo), wallpapers (Unsplash), updates (GitHub Releases), Discord Rich Presence and avatars (discord.com / cdn.discordapp.com, optionally via ossidev.dk), and song durations for browser media (youtube.com). Audio for the visualizers is analysed locally in memory.
+
+### Optional OSSI Central profile
+
+Only when you click Sign in, Open Dock opens `https://ossidev.dk/authorize` in your browser. After confirmation, Rust exchanges a one-time code at `https://ossidev.dk/api/auth/oauth/exchange` using PKCE and a temporary loopback address. It downloads the profile image once from `avatars.githubusercontent.com`, `cdn.discordapp.com` or `lh3.googleusercontent.com` when available. The sidebar falls back to your initial. Open Dock stores only the username and optional image in `%LOCALAPPDATA%\dev.opendock.app\central-profile.json`. To refresh them, sign out of Open Dock and sign in again.
 
 ---
 

@@ -105,6 +105,68 @@
   outline-offset: -2px;
 }
 
+.cc-profile-setting {
+  padding-bottom: 4px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--c-line);
+}
+
+.cc-profile-setting .cc-setting-row:first-child {
+  padding-top: 0;
+}
+
+.cc-profile-setting .cc-setting-title {
+  overflow-wrap: anywhere;
+}
+
+.cc-profile-setting .cc-setting-lead .cc-row-icon {
+  width: 32px;
+  height: 32px;
+}
+
+.cc-profile-label {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: var(--c-r-s);
+  background: var(--c-surface-2);
+  color: var(--c-ink-1);
+}
+
+.cc-profile-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--c-surface-2);
+  color: var(--c-ink-1);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cc-profile-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cc-sidebar-profile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 4px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.cc-sidebar-profile > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .cc-preview-choice {
   min-width: 0;
   padding: 0 0 24px;

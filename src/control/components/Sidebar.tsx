@@ -11,6 +11,7 @@ import { t } from "../../shared/i18n";
 import { ipc } from "../../shared/ipc";
 import { useControlStore, type ControlRoute } from "../store";
 import { runIpc } from "../runIpc";
+import { SidebarProfile } from "./CentralProfile";
 
 const NAV_ITEMS: ReadonlyArray<{
   route: ControlRoute;
@@ -72,6 +73,7 @@ export function Sidebar() {
       </nav>
 
       <div className="cc-sidebar-footer">
+        <SidebarProfile />
         <div className={`cc-status-line${statusWarn ? " is-warn" : ""}`}>
           <span className="cc-status-dot" aria-hidden="true" />
           <span>{statusText}</span>

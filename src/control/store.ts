@@ -9,6 +9,7 @@ import { ipc, on, subscribeAll } from "../shared/ipc";
 import { reportFailure } from "../shared/logging";
 import { replaceEqualDeep } from "../shared/structuralShare";
 import { runIpc } from "./runIpc";
+import { updateProfile } from "./centralProfile";
 
 export type ControlRoute = "gallery" | "desktop" | "wallpapers" | "settings";
 
@@ -160,6 +161,7 @@ export function showUndoRemoveToast(instance: WidgetInstance) {
 
 export function initControlStore(): () => void {
   let active = true;
+  void updateProfile("load");
   const store = useControlStore.getState();
   const unsubscribeLocale = subscribeLocale(() => {
     useControlStore.setState({ locale: getLocale() });

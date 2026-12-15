@@ -20,6 +20,9 @@ export const commands = {
 	appStats: (options?: InvokeOptions) => __TAURI_INVOKE<AppStats>("app_stats", undefined, options),
 	appOpenFolder: (kind: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("app_open_folder", { kind }, options),
 	appReset: (options?: InvokeOptions) => __TAURI_INVOKE<null>("app_reset", undefined, options),
+	centralProfile: (options?: InvokeOptions) => __TAURI_INVOKE<CentralProfile_Serialize | null>("central_profile", undefined, options),
+	centralSignIn: (options?: InvokeOptions) => __TAURI_INVOKE<CentralProfile_Serialize | null>("central_sign_in", undefined, options),
+	centralSignOut: (options?: InvokeOptions) => __TAURI_INVOKE<null>("central_sign_out", undefined, options),
 	appLogTail: (maxLines: number | null, options?: InvokeOptions) => __TAURI_INVOKE<LogFileTail[]>("app_log_tail", { maxLines }, options),
 	configGet: (options?: InvokeOptions) => __TAURI_INVOKE<Config_Serialize>("config_get", undefined, options),
 	configTakeRestoreNotice: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("config_take_restore_notice", undefined, options),
@@ -365,6 +368,18 @@ export type Appearance_Serialize = {
 };
 
 export type AutoRule = "none" | "expandWhenPlaying" | "collapseWhenIdle" | "expandWhenHighLoad" | "expandWhenActive" | "expandWhenInCall" | "fillRemainingSpace" | "showOnHover";
+
+export type CentralProfile = CentralProfile_Serialize;
+
+export type CentralProfile_Deserialize = {
+	username: string,
+	avatar?: string | null,
+};
+
+export type CentralProfile_Serialize = {
+	username: string,
+	avatar: string | null,
+};
 
 export type ChangeKind = "new" | "improved" | "fixed";
 

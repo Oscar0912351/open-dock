@@ -281,6 +281,7 @@ pub fn app_open_folder(
 #[specta::specta]
 pub async fn app_reset(window: tauri::Window, app: AppHandle) -> Result<(), AppError> {
     crate::commands::ensure_control_window(&window)?;
+    app.state::<super::central::ProfileLogin>().clear()?;
     let state = app.state::<AppState>();
     if state.edit_mode.load(std::sync::atomic::Ordering::Acquire) {
         drag::set_edit_mode(&app, false)?;

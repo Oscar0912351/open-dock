@@ -19,6 +19,8 @@ import { ipc } from "../../shared/ipc";
 import { errorMessage, reportFailure } from "../../shared/logging";
 import { Button } from "../components/Button";
 import { SettingRow } from "../components/Card";
+import { ProfileSetting } from "../components/CentralProfile";
+import { updateProfile } from "../centralProfile";
 import { ConfirmDialog, Drawer } from "../components/Drawer";
 import { LogViewer } from "../components/LogViewer";
 import { Segmented } from "../components/Segmented";
@@ -129,6 +131,7 @@ export function Settings() {
       </div>
       <UpdateBanner update={update} />
       <Panel id="general" active={tab}>
+        <ProfileSetting />
         <PreviewChoice<ControlTheme>
           title={t("settings.uiTheme")}
           description={t("settings.uiThemeHelp")}
@@ -400,7 +403,7 @@ function Help({ update }: { update: ReturnType<typeof useUpdateStatus> }) {
         title={t("settings.resetConfirmTitle")}
         body={t("settings.resetConfirmBody")}
         confirmLabel={t("settings.resetConfirmAction")}
-        onConfirm={() => runIpc(ipc.appReset(), "app_reset")}
+        onConfirm={() => runIpc(ipc.appReset().finally(() => updateProfile("load")), "app_reset")}
         onClose={() => setResetConfirmOpen(false)}
       />
     </>
