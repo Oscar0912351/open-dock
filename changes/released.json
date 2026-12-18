@@ -1,6 +1,16 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1797634122,
+    "changes": [
+      {
+        "kind": "improved",
+        "text": "This release is a completely clean build, compiled from scratch with nothing carried over from earlier builds."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1797359385,
     "changes": [
       {
