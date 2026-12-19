@@ -178,7 +178,7 @@ export const en: Messages = {
   agents: {
     empty: {
       title: "No agents working",
-      body: "Follow Antigravity, Devin, Claude Code, Codex, Qoder, Hermes, Grok Bot and more as they work.",
+      body: "Follow OpenBot, Antigravity, Devin, Claude Code, Codex, Qoder, Hermes, Grok Bot and more as they work.",
     },
     working: "Working…",
     waiting: "Waiting for you",
@@ -206,7 +206,7 @@ export const en: Messages = {
     aria: "AI agents: {summary}",
     ariaEmpty: "AI agents: none working",
     drawerTitle: "AI agents",
-    drawerSubtitle: "Show activity from coding agents on this computer.",
+    drawerSubtitle: "Show activity from AI agents on this computer.",
     sourcesTitle: "Files and folders",
     enabled: "Read agent activity",
     enabledHelp:

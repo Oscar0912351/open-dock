@@ -372,14 +372,12 @@ fn classify_parts(parts: &[Value]) -> Option<(AgentStatus, Option<String>, u32)>
                     subagent_count,
                 ));
             }
-            "agent" => {
-                if part.get("status").and_then(Value::as_str) != Some("done") {
-                    return Some((
-                        AgentStatus::Working,
-                        Some("Kører underagent".to_string()),
-                        subagent_count,
-                    ));
-                }
+            "agent" if part.get("status").and_then(Value::as_str) != Some("done") => {
+                return Some((
+                    AgentStatus::Working,
+                    Some("Kører underagent".to_string()),
+                    subagent_count,
+                ));
             }
             _ => {}
         }

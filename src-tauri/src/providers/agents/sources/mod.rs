@@ -25,6 +25,7 @@ pub struct AgentPaths {
     pub cursor_db: Option<PathBuf>,
     pub gemini_tmp: PathBuf,
     pub opencode_db: PathBuf,
+    pub openbot_db: PathBuf,
     pub freebuff_projects: PathBuf,
     pub appdata: Option<PathBuf>,
     pub hermes_root: Option<PathBuf>,
@@ -70,6 +71,10 @@ impl AgentPaths {
                 .map(|p| p.join("Cursor/User/globalStorage/state.vscdb")),
             gemini_tmp: home.join(".gemini/tmp"),
             opencode_db: home.join(".local/share/opencode/opencode.db"),
+            openbot_db: appdata_buf
+                .as_ref()
+                .map(|p| p.join("OpenBot/openbot.db"))
+                .unwrap_or_else(|| home.join("AppData/Roaming/OpenBot/openbot.db")),
             freebuff_projects: home.join(".config/freebuff-desktop/projects"),
             hermes_root: local_appdata.map(|p| p.join("hermes")),
             grokbot_persistence: appdata_buf
@@ -203,6 +208,7 @@ fn exes_for_cached_agent(agent: &str) -> &'static [&'static str] {
         "cursor" => &["cursor"],
         "gemini" => &["gemini"],
         "opencode" => &["opencode"],
+        "openbot" => &["openbot"],
         "freebuff" => &["freebuff"],
         "grok-bot" => &["grok bot"],
         "hermes" => &["hermes", "hermes-acp"],
@@ -361,6 +367,7 @@ pub use adapters::{
     grok_bot::scan_grok_bot,
     hermes::scan_hermes,
     kilo::scan_kilo,
+    openbot::scan_openbot,
     opencode::scan_opencode,
     qoder::scan_qoder,
 };

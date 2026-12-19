@@ -12,6 +12,7 @@ import grokbotLogo from "./logos/grokbot.png";
 import hermesLogo from "./logos/hermes.png";
 import kiloLogo from "./logos/kilo.png";
 import opencodeLogo from "./logos/opencode.svg";
+import openbotLogo from "./logos/openbot.png";
 import qoderLogo from "./logos/qoder.png";
 
 type Glyph =
@@ -31,6 +32,7 @@ const AGENT_STYLES: Record<string, AgentStyle> = {
   codex: { glyph: { kind: "icon", Icon: OpenAiLogo } },
   gemini: { glyph: { kind: "img", src: geminiLogo } },
   opencode: { glyph: { kind: "img", src: opencodeLogo }, mono: true },
+  openbot: { glyph: { kind: "img", src: openbotLogo } },
   cline: { glyph: { kind: "img", src: clineLogo }, mono: true },
   kilo: { glyph: { kind: "img", src: kiloLogo } },
   cursor: { glyph: { kind: "img", src: cursorLogo }, mono: true },

@@ -175,7 +175,7 @@ export const da = {
   agents: {
     empty: {
       title: "Ingen agenter i gang",
-      body: "Her vises aktivitet fra bl.a. Devin, Claude Code og Codex.",
+      body: "Følg OpenBot, Antigravity, Devin, Claude Code, Codex, Qoder, Hermes, Grok Bot og flere mens de arbejder.",
     },
     working: "Arbejder…",
     waiting: "Venter på dig",
@@ -203,7 +203,7 @@ export const da = {
     aria: "AI-agenter: {summary}",
     ariaEmpty: "AI-agenter: ingen i gang",
     drawerTitle: "AI-agenter",
-    drawerSubtitle: "Vis aktivitet fra kodeagenter på denne computer.",
+    drawerSubtitle: "Vis aktivitet fra AI-agenter på denne computer.",
     sourcesTitle: "Filer og mapper",
     enabled: "Læs agenternes aktivitet",
     enabledHelp:

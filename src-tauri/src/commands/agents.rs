@@ -71,6 +71,7 @@ pub fn agents_sources(window: tauri::Window) -> Result<Vec<AgentSource>, AppErro
             paths.gemini_tmp,
         ),
         ("opencode-db", "OpenCode — database", paths.opencode_db),
+        ("openbot-db", "OpenBot — database", paths.openbot_db),
         (
             "freebuff-projects",
             "Freebuff — projektdatabaser",

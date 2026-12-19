@@ -14,6 +14,7 @@ pub(super) mod gemini_cli;
 pub(super) mod grok_bot;
 pub(super) mod hermes;
 pub(super) mod kilo;
+pub(super) mod openbot;
 pub(super) mod opencode;
 pub(super) mod qoder;
 
@@ -81,6 +82,11 @@ pub(super) const ALL_ADAPTERS: &[AdapterSpec] = &[
         id: "opencode",
         exes: &["opencode"],
         adapter: &opencode::OpenCodeAdapter,
+    },
+    AdapterSpec {
+        id: "openbot",
+        exes: &["openbot"],
+        adapter: &openbot::OpenBotAdapter,
     },
     AdapterSpec {
         id: "freebuff",

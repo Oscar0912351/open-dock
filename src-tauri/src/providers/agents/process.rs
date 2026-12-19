@@ -34,6 +34,7 @@ const TRACKED_AGENT_EXES: &[&str] = &[
     "vscodium",
     "gemini",
     "opencode",
+    "openbot",
     "aider",
     "qoder",
     "freebuff",
@@ -335,6 +336,7 @@ fn target_exes_for_agent(agent: &str) -> (&'static [&'static str], &str) {
                 _ => "aider",
             },
         ),
+        "openbot" => (&["openbot"], "openbot"),
         "cline" => (
             &[
                 "code",
