@@ -27,7 +27,7 @@ use crate::util::unix_now_ms;
 
 pub use process::focus_agent_window;
 use process::ProcessIndex;
-pub use sources::{scan_all_sessions, AgentPaths, SourceCache};
+pub use sources::{openbot_db_candidates, scan_all_sessions, AgentPaths, SourceCache};
 
 /// Ventetid når provideren er slået fra, så et tændt agents-widget stadig
 /// reagerer hurtigt uden at scanne i tomgang.

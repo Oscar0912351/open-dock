@@ -3,7 +3,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::super::common::*;
-use super::super::{AgentPaths, SourceCache};
+use super::super::{openbot_db_candidates, AgentPaths, SourceCache};
 use super::AgentAdapter;
 use crate::providers::agents::{
     process::ProcessIndex, sqlite::open_readonly, AgentSession, AgentStatus, AgentTodoProgress,
@@ -24,7 +24,7 @@ impl AgentAdapter for OpenBotAdapter {
 }
 
 // ---------------------------------------------------------------------------
-// OpenBot (%APPDATA%\OpenBot\openbot.db)
+// OpenBot (%APPDATA%\OpenBot\openbot.db eller local-servers\<id>\openbot.db)
 //
 // OpenBot gemmer tråde, ture og beskeder i projection_-tabellerne. En tråd er
 // aktiv mens dens active_turn_id peger på en running-turn. prompt.requested /
@@ -35,7 +35,7 @@ const OPENBOT_EXES: &[&str] = &["openbot"];
 
 #[allow(dead_code)]
 pub fn scan_openbot(paths: &AgentPaths, procs: &ProcessIndex, now: i64) -> Vec<AgentSession> {
-    scan_openbot_impl(&paths.openbot_db, procs, now)
+    scan_openbot_cached(paths, procs, now, None)
 }
 
 fn scan_openbot_cached(
@@ -47,13 +47,25 @@ fn scan_openbot_cached(
     if !procs.has_any(OPENBOT_EXES) {
         return Vec::new();
     }
-    SourceCache::scan_db_cached(
-        &mut cache,
-        &paths.openbot_db,
-        procs,
-        |fp| fp,
-        |_| scan_openbot_impl(&paths.openbot_db, procs, now),
-    )
+    let mut out = Vec::new();
+    for db_path in openbot_db_candidates(paths) {
+        let fresh = SourceCache::scan_db_cached(
+            &mut cache,
+            &db_path,
+            procs,
+            |fp| fp,
+            |_| scan_openbot_impl(&db_path, procs, now),
+        );
+        for session in fresh {
+            if !out
+                .iter()
+                .any(|existing: &AgentSession| existing.id == session.id)
+            {
+                out.push(session);
+            }
+        }
+    }
+    out
 }
 
 struct OpenBotTurn {

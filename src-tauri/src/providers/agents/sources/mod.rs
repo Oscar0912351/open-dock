@@ -97,6 +97,36 @@ impl AgentPaths {
     }
 }
 
+fn push_unique_path(paths: &mut Vec<PathBuf>, path: PathBuf) {
+    if !paths.iter().any(|existing| existing == &path) {
+        paths.push(path);
+    }
+}
+
+/// Alle kendte lokale OpenBot-databaser. Nyere OpenBot-versioner gemmer hver
+/// lokal server under `local-servers/<id>/openbot.db`; ældre versioner brugte
+/// én database direkte i `OpenBot/openbot.db`.
+pub fn openbot_db_candidates(paths: &AgentPaths) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if paths.openbot_db.is_file() {
+        push_unique_path(&mut out, paths.openbot_db.clone());
+    }
+    let Some(root) = paths.openbot_db.parent() else {
+        return out;
+    };
+    let local_servers = root.join("local-servers");
+    if let Ok(entries) = std::fs::read_dir(local_servers) {
+        for entry in entries.flatten() {
+            let candidate = entry.path().join("openbot.db");
+            if candidate.is_file() {
+                push_unique_path(&mut out, candidate);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
 /// Cache af DB-resultater, parsed fil-haler og manglende mapper så uændrede kilder aldrig genlæses fra disk.
 const MISSING_DIR_TTL_MS: i64 = 60_000;
 const MAX_CACHED_FILES: usize = 256;
@@ -295,41 +325,88 @@ type ProviderSessionKey = (String, String);
 type OpenBotProviderThreads = HashMap<ProviderSessionKey, String>;
 
 fn load_openbot_provider_threads(paths: &AgentPaths) -> OpenBotProviderThreads {
-    let Some(conn) = open_readonly(&paths.openbot_db) else {
-        return HashMap::new();
-    };
-    let mut stmt = match conn.prepare(
-        "SELECT provider, external_session_id, thread_id \
-         FROM projection_provider_sessions",
-    ) {
-        Ok(stmt) => stmt,
-        Err(err) => {
-            log::debug!(target: "provider:agents", "OpenBot provider-map SQL-fejl: {err}");
-            return HashMap::new();
+    let mut out = HashMap::new();
+    for db_path in openbot_db_candidates(paths) {
+        let Some(conn) = open_readonly(&db_path) else {
+            continue;
+        };
+        let mut stmt = match conn.prepare(
+            "SELECT provider, external_session_id, thread_id \
+             FROM projection_provider_sessions",
+        ) {
+            Ok(stmt) => stmt,
+            Err(err) => {
+                log::debug!(target: "provider:agents", "OpenBot provider-map SQL-fejl i {}: {err}", db_path.display());
+                continue;
+            }
+        };
+        let rows = match stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        }) {
+            Ok(rows) => rows,
+            Err(err) => {
+                log::debug!(target: "provider:agents", "OpenBot provider-map query-fejl i {}: {err}", db_path.display());
+                continue;
+            }
+        };
+        for (provider, external, thread) in rows.flatten() {
+            out.insert((provider, external), thread);
         }
-    };
-    let rows = match stmt.query_map([], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, String>(2)?,
-        ))
-    }) {
-        Ok(rows) => rows,
-        Err(err) => {
-            log::debug!(target: "provider:agents", "OpenBot provider-map query-fejl: {err}");
-            return HashMap::new();
-        }
-    };
-    rows.flatten()
-        .map(|(provider, external, thread)| ((provider, external), thread))
-        .collect()
+    }
+    out
 }
 
-fn external_provider_key(session: &AgentSession) -> Option<ProviderSessionKey> {
-    let (source, external) = session.id.split_once(':')?;
-    (source == session.agent && !external.is_empty())
-        .then(|| (source.to_string(), external.to_string()))
+fn provider_ids_for_adapter(agent: &str) -> Vec<&str> {
+    match agent {
+        // OpenBot kalder Claude Code-provideren blot "claude".
+        "claude-code" => vec!["claude", "claude-code"],
+        _ => vec![agent],
+    }
+}
+
+fn external_session_variants(agent: &str, external: &str) -> Vec<String> {
+    let mut variants = vec![external.to_string()];
+    if agent == "hermes" {
+        if let Some((_, id)) = external.rsplit_once(':') {
+            if !id.is_empty() && id != external {
+                variants.push(id.to_string());
+            }
+        }
+    }
+    if matches!(agent, "claude-code" | "gemini") {
+        if let Some(stem) = Path::new(external)
+            .file_stem()
+            .and_then(|name| name.to_str())
+        {
+            if !stem.is_empty() && stem != external {
+                variants.push(stem.to_string());
+            }
+        }
+    }
+    variants
+}
+
+fn external_provider_keys(session: &AgentSession) -> Vec<ProviderSessionKey> {
+    let Some((source, external)) = session.id.split_once(':') else {
+        return Vec::new();
+    };
+    if source != session.agent || external.is_empty() {
+        return Vec::new();
+    }
+    let mut keys = Vec::new();
+    for provider in provider_ids_for_adapter(&session.agent) {
+        for external in external_session_variants(&session.agent, external) {
+            let key = (provider.to_string(), external);
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+    }
+    keys
 }
 
 fn weak_openbot_title(title: Option<&str>) -> bool {
@@ -386,16 +463,40 @@ fn collapse_openbot_provider_sessions_with_map(
         })
         .collect();
 
+    // Den eksterne sessionsnøgle er i sig selv næsten altid globalt unik.
+    // Derfor kan en OpenBot-session også genkendes når provideren er "acp"
+    // eller en brugerdefineret ACP-agent, hvis kun én OpenBot-tråd bruger
+    // nøglen. Tvetydige nøgler kræver stadig et provider-match.
+    let mut threads_by_external: HashMap<String, HashSet<String>> = HashMap::new();
+    for ((_, external), thread_id) in provider_threads {
+        threads_by_external
+            .entry(external.clone())
+            .or_default()
+            .insert(thread_id.clone());
+    }
+
     let mut best_provider_by_thread: HashMap<String, (usize, u8, i64)> = HashMap::new();
     let mut owned_indices = HashSet::new();
     for (index, session) in sessions.iter().enumerate() {
         if session.agent == "openbot" {
             continue;
         }
-        let Some(key) = external_provider_key(session) else {
-            continue;
-        };
-        let Some(thread_id) = provider_threads.get(&key) else {
+        let keys = external_provider_keys(session);
+        let thread_id = keys
+            .iter()
+            .find_map(|key| provider_threads.get(key))
+            .or_else(|| {
+                keys.iter().find_map(|(_, external)| {
+                    threads_by_external.get(external).and_then(|threads| {
+                        if threads.len() == 1 {
+                            threads.iter().next()
+                        } else {
+                            None
+                        }
+                    })
+                })
+            });
+        let Some(thread_id) = thread_id else {
             continue;
         };
         owned_indices.insert(index);
@@ -607,6 +708,46 @@ mod tests {
     }
 
     #[test]
+    fn openbot_db_candidates_finder_roddatabase_og_lokale_servere() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let base = std::env::temp_dir().join(format!(
+            "open-dock-openbot-dbs-{}-{unique}",
+            std::process::id()
+        ));
+        let home = base.join("home");
+        let appdata = base.join("appdata");
+        let openbot_root = appdata.join("OpenBot");
+        let server_a = openbot_root.join("local-servers/server-a");
+        let server_b = openbot_root.join("local-servers/server-b");
+        let server_without_db = openbot_root.join("local-servers/server-uden-db");
+        std::fs::create_dir_all(&server_a).unwrap();
+        std::fs::create_dir_all(&server_b).unwrap();
+        std::fs::create_dir_all(&server_without_db).unwrap();
+        let root_db = openbot_root.join("openbot.db");
+        let server_a_db = server_a.join("openbot.db");
+        let server_b_db = server_b.join("openbot.db");
+        std::fs::write(&root_db, b"").unwrap();
+        std::fs::write(&server_a_db, b"").unwrap();
+        std::fs::write(&server_b_db, b"").unwrap();
+
+        let paths = AgentPaths::from_roots(&home, Some(&appdata), None);
+        let found = openbot_db_candidates(&paths);
+
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert!(found.contains(&root_db));
+        assert!(found.contains(&server_a_db));
+        assert!(found.contains(&server_b_db));
+        assert!(!found
+            .iter()
+            .any(|path| path.starts_with(&server_without_db)));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn openbot_providersession_foldes_ind_i_openbot_traad() {
         let now = now_ms();
         let mut openbot = session("openbot:thread-1", "openbot", AgentStatus::Ready, now);
@@ -676,5 +817,148 @@ mod tests {
         assert!(!sessions.iter().any(|s| s.id == "devin:wary-sandal"));
         assert!(!sessions.iter().any(|s| s.id == "devin:stale-provider"));
         assert!(!sessions.iter().any(|s| s.id == "devin:orphaned"));
+    }
+
+    #[test]
+    fn opencode_providersession_foldes_ind_i_openbot_traad() {
+        let now = now_ms();
+        let mut openbot = session(
+            "openbot:thread-opencode",
+            "openbot",
+            AgentStatus::Ready,
+            now,
+        );
+        openbot.title = Some("Continuation, not a blind repeat".to_string());
+        let mut provider = session(
+            "opencode:ses_abc123",
+            "opencode",
+            AgentStatus::Working,
+            now + 1000,
+        );
+        provider.title = Some("Fiks agentoversigten".to_string());
+        provider.detail = Some("Redigerer Rust-kode".to_string());
+        let independent = session("opencode:ses_manual", "opencode", AgentStatus::Ready, now);
+
+        let mut sessions = vec![openbot, provider, independent];
+        let map: OpenBotProviderThreads = [(
+            ("opencode".to_string(), "ses_abc123".to_string()),
+            "thread-opencode".to_string(),
+        )]
+        .into_iter()
+        .collect();
+
+        collapse_openbot_provider_sessions_with_map(&mut sessions, &map);
+
+        assert_eq!(sessions.len(), 2, "{sessions:?}");
+        let merged = sessions
+            .iter()
+            .find(|s| s.id == "openbot:thread-opencode")
+            .unwrap();
+        assert_eq!(merged.status, AgentStatus::Working);
+        assert_eq!(merged.title.as_deref(), Some("Fiks agentoversigten"));
+        assert_eq!(merged.detail.as_deref(), Some("Redigerer Rust-kode"));
+        assert!(!sessions.iter().any(|s| s.id == "opencode:ses_abc123"));
+        assert!(sessions.iter().any(|s| s.id == "opencode:ses_manual"));
+    }
+
+    #[test]
+    fn openbot_providersession_genkendes_uden_providernavn_men_ikke_ved_tvetydighed() {
+        let now = now_ms();
+        let openbot = session("openbot:thread-acp", "openbot", AgentStatus::Ready, now);
+        let provider = session(
+            "opencode:ses_custom",
+            "opencode",
+            AgentStatus::Working,
+            now + 1000,
+        );
+        let mut sessions = vec![openbot, provider];
+        let map: OpenBotProviderThreads = [(
+            ("acp".to_string(), "ses_custom".to_string()),
+            "thread-acp".to_string(),
+        )]
+        .into_iter()
+        .collect();
+
+        collapse_openbot_provider_sessions_with_map(&mut sessions, &map);
+
+        assert_eq!(sessions.len(), 1, "{sessions:?}");
+        assert_eq!(sessions[0].id, "openbot:thread-acp");
+
+        let openbot = session("openbot:thread-ambig", "openbot", AgentStatus::Ready, now);
+        let provider = session(
+            "opencode:ses_delte",
+            "opencode",
+            AgentStatus::Working,
+            now + 1000,
+        );
+        let mut sessions = vec![openbot, provider];
+        let map: OpenBotProviderThreads = [
+            (
+                ("acp".to_string(), "ses_delte".to_string()),
+                "thread-ambig".to_string(),
+            ),
+            (
+                ("anden-provider".to_string(), "ses_delte".to_string()),
+                "en-anden-traad".to_string(),
+            ),
+        ]
+        .into_iter()
+        .collect();
+
+        collapse_openbot_provider_sessions_with_map(&mut sessions, &map);
+
+        assert_eq!(sessions.len(), 2, "{sessions:?}");
+        assert!(sessions.iter().any(|s| s.id == "opencode:ses_delte"));
+    }
+
+    #[test]
+    fn providernoegler_daekker_alias_og_id_formater() {
+        let claude = session(
+            "claude-code:sessions/abc123.jsonl",
+            "claude-code",
+            AgentStatus::Ready,
+            now_ms(),
+        );
+        let keys = external_provider_keys(&claude);
+        assert!(
+            keys.iter()
+                .any(|(provider, external)| provider == "claude" && external == "abc123"),
+            "{keys:?}"
+        );
+        assert!(
+            keys.iter()
+                .any(|(provider, external)| provider == "claude-code" && external == "abc123"),
+            "{keys:?}"
+        );
+
+        let hermes = session(
+            "hermes:arbejde:chat-42",
+            "hermes",
+            AgentStatus::Ready,
+            now_ms(),
+        );
+        let keys = external_provider_keys(&hermes);
+        assert!(
+            keys.iter()
+                .any(|(provider, external)| provider == "hermes" && external == "arbejde:chat-42"),
+            "{keys:?}"
+        );
+        assert!(
+            keys.iter()
+                .any(|(provider, external)| provider == "hermes" && external == "chat-42"),
+            "{keys:?}"
+        );
+
+        let opencode = session(
+            "opencode:ses_abc123",
+            "opencode",
+            AgentStatus::Ready,
+            now_ms(),
+        );
+        let keys = external_provider_keys(&opencode);
+        assert_eq!(
+            keys,
+            vec![("opencode".to_string(), "ses_abc123".to_string())]
+        );
     }
 }

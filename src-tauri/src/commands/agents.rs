@@ -3,7 +3,10 @@ use std::path::PathBuf;
 use serde::Serialize;
 use specta::Type;
 
-use crate::{error::AppError, providers::agents::AgentPaths};
+use crate::{
+    error::AppError,
+    providers::agents::{openbot_db_candidates, AgentPaths},
+};
 
 #[tauri::command]
 #[specta::specta]
@@ -37,6 +40,10 @@ pub struct AgentSource {
 pub fn agents_sources(window: tauri::Window) -> Result<Vec<AgentSource>, AppError> {
     crate::commands::ensure_control_window(&window)?;
     let paths = AgentPaths::from_env();
+    let mut openbot_dbs = openbot_db_candidates(&paths);
+    if openbot_dbs.is_empty() {
+        openbot_dbs.push(paths.openbot_db.clone());
+    }
 
     let mut entries: Vec<(&str, &str, PathBuf)> = vec![
         (
@@ -71,7 +78,6 @@ pub fn agents_sources(window: tauri::Window) -> Result<Vec<AgentSource>, AppErro
             paths.gemini_tmp,
         ),
         ("opencode-db", "OpenCode — database", paths.opencode_db),
-        ("openbot-db", "OpenBot — database", paths.openbot_db),
         (
             "freebuff-projects",
             "Freebuff — projektdatabaser",
@@ -111,7 +117,7 @@ pub fn agents_sources(window: tauri::Window) -> Result<Vec<AgentSource>, AppErro
         ));
     }
 
-    Ok(entries
+    let mut sources: Vec<AgentSource> = entries
         .into_iter()
         .map(|(id, label, path)| AgentSource {
             id: id.to_string(),
@@ -120,5 +126,19 @@ pub fn agents_sources(window: tauri::Window) -> Result<Vec<AgentSource>, AppErro
             is_dir: path.is_dir(),
             path: path.to_string_lossy().to_string(),
         })
-        .collect())
+        .collect();
+    for (index, path) in openbot_dbs.into_iter().enumerate() {
+        sources.push(AgentSource {
+            id: if index == 0 {
+                "openbot-db".to_string()
+            } else {
+                format!("openbot-db-{}", index + 1)
+            },
+            label: "OpenBot — database".to_string(),
+            exists: path.exists(),
+            is_dir: path.is_dir(),
+            path: path.to_string_lossy().to_string(),
+        });
+    }
+    Ok(sources)
 }

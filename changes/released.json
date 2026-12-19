@@ -1,6 +1,16 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1797646942,
+    "changes": [
+      {
+        "kind": "fixed",
+        "text": "OpenBot agents no longer fill the AI agents list with duplicate technical sessions. Each agent now appears once with a cleaner task title, even when the message started with an attachment."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1797640694,
     "changes": [
       {
