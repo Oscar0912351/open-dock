@@ -1,6 +1,16 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1797640011,
+    "changes": [
+      {
+        "kind": "new",
+        "text": "OpenBot agents now appear in the AI agents widget while they work, wait for you, or are ready with an answer. You can also see the local OpenBot data source in the agent settings."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1797634122,
     "changes": [
       {

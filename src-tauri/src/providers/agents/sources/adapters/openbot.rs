@@ -203,6 +203,50 @@ fn read_openbot_todo(
     .and_then(|json| parse_openbot_plan(&json))
 }
 
+fn clean_openbot_prompt(raw: &str) -> Option<String> {
+    let first_line = raw.lines().find(|line| !line.trim().is_empty())?.trim();
+    if first_line.to_ascii_lowercase().starts_with("status:") {
+        return None;
+    }
+    let mut text = first_line;
+    for prefix in [
+        "Opgave fra brugeren:",
+        "Brugerens opgave:",
+        "Opgave:",
+        "Onboarding uden kodeændringer:",
+    ] {
+        if let Some(rest) = text.strip_prefix(prefix) {
+            text = rest.trim_start();
+            break;
+        }
+    }
+    short_title_len(text, 64)
+}
+
+fn read_openbot_prompt(
+    conn: &rusqlite::Connection,
+    thread_id: &str,
+    turn_id: &str,
+) -> Option<String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT COALESCE(json_extract(message_json, '$.text'), '') \
+             FROM projection_thread_messages \
+             WHERE thread_id = ?1 AND turn_id = ?2 AND author IN ('user', 'agent') \
+             ORDER BY created_at ASC LIMIT 4",
+        )
+        .ok()?;
+    let rows = stmt
+        .query_map([thread_id, turn_id], |r| r.get::<_, String>(0))
+        .ok()?;
+    for raw in rows.flatten() {
+        if let Some(prompt) = clean_openbot_prompt(&raw) {
+            return Some(prompt);
+        }
+    }
+    None
+}
+
 fn scan_openbot_impl(db_path: &Path, procs: &ProcessIndex, now: i64) -> Vec<AgentSession> {
     let running = procs.has_any(OPENBOT_EXES);
     if !running {
@@ -322,17 +366,20 @@ fn scan_openbot_impl(db_path: &Path, procs: &ProcessIndex, now: i64) -> Vec<Agen
             continue;
         }
 
+        let prompt_title = turn
+            .as_ref()
+            .and_then(|t| read_openbot_prompt(&conn, &thread_id, &t.id));
         let clean_agent_name = non_empty_trimmed(&agent_name);
         let agent_label = clean_agent_name
-            .as_deref()
-            .map(|name| format!("OpenBot · {name}"))
+            .clone()
             .unwrap_or_else(|| "OpenBot".to_string());
-        let title = non_empty_trimmed(&raw_title).filter(|title| {
+        let thread_title = non_empty_trimmed(&raw_title).filter(|title| {
             clean_agent_name
                 .as_deref()
                 .map(|name| !title.eq_ignore_ascii_case(name))
                 .unwrap_or(true)
         });
+        let title = prompt_title.or(thread_title);
 
         out.push(AgentSession {
             id: format!("openbot:{thread_id}"),
@@ -472,6 +519,15 @@ mod tests {
         );
         conn.execute(
             "INSERT INTO projection_thread_messages VALUES (
+                'thread-working', 'm-user', 'turn-working', 'user', 'completed', NULL,
+                '2026-12-19T00:00:01.000Z',
+                '{\"text\":\"Ret navnevisning og opgave\"}'
+            )",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO projection_thread_messages VALUES (
                 'thread-working', 'm-plan', 'turn-working', 'assistant', 'streaming', 'plan',
                 '2026-12-19T00:00:05.000Z',
                 '{\"plan\":{\"steps\":[{\"text\":\"Færdig\",\"status\":\"completed\"},{\"text\":\"Nu kører\",\"status\":\"inProgress\"},{\"text\":\"Senere\",\"status\":\"pending\"}]}}'
@@ -541,8 +597,8 @@ mod tests {
             .find(|s| s.id == "openbot:thread-working")
             .unwrap();
         assert_eq!(working.status, AgentStatus::Working);
-        assert_eq!(working.agent_label, "OpenBot · Dock Lead");
-        assert_eq!(working.title, None);
+        assert_eq!(working.agent_label, "Dock Lead");
+        assert_eq!(working.title.as_deref(), Some("Ret navnevisning og opgave"));
         let todo = working.todo.as_ref().unwrap();
         assert_eq!(todo.done, 1);
         assert_eq!(todo.total, 3);
@@ -564,6 +620,19 @@ mod tests {
         assert_eq!(ready.detail.as_deref(), Some("Klar til svar"));
 
         let _ = fs::remove_dir_all(db.parent().unwrap());
+    }
+
+    #[test]
+    fn openbot_prompt_renses_til_kort_opgavetekst() {
+        assert_eq!(
+            clean_openbot_prompt("Opgave fra brugeren: lav dark mode\nMere kontekst").as_deref(),
+            Some("lav dark mode")
+        );
+        assert_eq!(
+            clean_openbot_prompt("Hej, kan du rette docken?").as_deref(),
+            Some("Hej, kan du rette docken?")
+        );
+        assert_eq!(clean_openbot_prompt("Status: done Result: færdig"), None);
     }
 
     #[test]
