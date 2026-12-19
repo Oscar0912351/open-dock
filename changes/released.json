@@ -1,6 +1,16 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1797640694,
+    "changes": [
+      {
+        "kind": "improved",
+        "text": "OpenBot agents in the AI agents widget now show their own name without an OpenBot prefix. While they work, the row uses the current task as its title when OpenBot provides one."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1797640011,
     "changes": [
       {
