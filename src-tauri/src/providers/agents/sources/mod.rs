@@ -5,7 +5,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{process::ProcessIndex, sqlite::db_fingerprint, AgentSession, AgentStatus};
+use super::{
+    process::ProcessIndex,
+    sqlite::{db_fingerprint, open_readonly},
+    AgentSession, AgentStatus,
+};
 
 mod adapters;
 mod common;
@@ -287,6 +291,160 @@ pub struct ScanOutcome {
     pub next_due_ms: i64,
 }
 
+type ProviderSessionKey = (String, String);
+type OpenBotProviderThreads = HashMap<ProviderSessionKey, String>;
+
+fn load_openbot_provider_threads(paths: &AgentPaths) -> OpenBotProviderThreads {
+    let Some(conn) = open_readonly(&paths.openbot_db) else {
+        return HashMap::new();
+    };
+    let mut stmt = match conn.prepare(
+        "SELECT provider, external_session_id, thread_id \
+         FROM projection_provider_sessions",
+    ) {
+        Ok(stmt) => stmt,
+        Err(err) => {
+            log::debug!(target: "provider:agents", "OpenBot provider-map SQL-fejl: {err}");
+            return HashMap::new();
+        }
+    };
+    let rows = match stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+        ))
+    }) {
+        Ok(rows) => rows,
+        Err(err) => {
+            log::debug!(target: "provider:agents", "OpenBot provider-map query-fejl: {err}");
+            return HashMap::new();
+        }
+    };
+    rows.flatten()
+        .map(|(provider, external, thread)| ((provider, external), thread))
+        .collect()
+}
+
+fn external_provider_key(session: &AgentSession) -> Option<ProviderSessionKey> {
+    let (source, external) = session.id.split_once(':')?;
+    (source == session.agent && !external.is_empty())
+        .then(|| (source.to_string(), external.to_string()))
+}
+
+fn weak_openbot_title(title: Option<&str>) -> bool {
+    let Some(title) = title else {
+        return true;
+    };
+    let lower = title.trim_start().to_ascii_lowercase();
+    lower.starts_with("continuation,")
+        || lower.starts_with("status:")
+        || lower.starts_with("onboarding uden kodeændringer")
+}
+
+fn merged_status_priority(status: AgentStatus) -> u8 {
+    match status {
+        AgentStatus::Waiting => 4,
+        AgentStatus::Working => 3,
+        AgentStatus::Ready => 2,
+        AgentStatus::Idle => 1,
+    }
+}
+
+fn merge_provider_into_openbot(target: &mut AgentSession, provider: &AgentSession) {
+    if provider.title.is_some() && weak_openbot_title(target.title.as_deref()) {
+        target.title = provider.title.clone();
+    }
+    if merged_status_priority(provider.status) > merged_status_priority(target.status) {
+        target.status = provider.status;
+        target.detail = provider.detail.clone();
+    } else if target.detail.is_none() {
+        target.detail = provider.detail.clone();
+    }
+    if target.todo.is_none() {
+        target.todo = provider.todo.clone();
+    }
+    target.subagent_count = target.subagent_count.max(provider.subagent_count);
+    target.last_active_ms = target.last_active_ms.max(provider.last_active_ms);
+}
+
+fn collapse_openbot_provider_sessions_with_map(
+    sessions: &mut Vec<AgentSession>,
+    provider_threads: &OpenBotProviderThreads,
+) {
+    if provider_threads.is_empty() {
+        return;
+    }
+
+    let openbot_index_by_thread: HashMap<String, usize> = sessions
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.agent == "openbot")
+        .filter_map(|(index, s)| {
+            s.id.strip_prefix("openbot:")
+                .map(|thread| (thread.to_string(), index))
+        })
+        .collect();
+
+    let mut best_provider_by_thread: HashMap<String, (usize, u8, i64)> = HashMap::new();
+    let mut owned_indices = HashSet::new();
+    for (index, session) in sessions.iter().enumerate() {
+        if session.agent == "openbot" {
+            continue;
+        }
+        let Some(key) = external_provider_key(session) else {
+            continue;
+        };
+        let Some(thread_id) = provider_threads.get(&key) else {
+            continue;
+        };
+        owned_indices.insert(index);
+        let score = (
+            merged_status_priority(session.status),
+            session.last_active_ms,
+        );
+        match best_provider_by_thread.get_mut(thread_id) {
+            Some((best_index, best_priority, best_activity))
+                if score.0 > *best_priority
+                    || (score.0 == *best_priority && score.1 > *best_activity) =>
+            {
+                *best_index = index;
+                *best_priority = score.0;
+                *best_activity = score.1;
+            }
+            Some(_) => {}
+            None => {
+                best_provider_by_thread.insert(thread_id.clone(), (index, score.0, score.1));
+            }
+        }
+    }
+
+    for (thread_id, (provider_index, _, _)) in best_provider_by_thread {
+        let Some(&target_index) = openbot_index_by_thread.get(&thread_id) else {
+            continue;
+        };
+        if provider_index == target_index {
+            continue;
+        }
+        let provider = sessions[provider_index].clone();
+        merge_provider_into_openbot(&mut sessions[target_index], &provider);
+    }
+
+    let mut owned: Vec<usize> = owned_indices.into_iter().collect();
+    owned.sort_unstable_by(|a, b| b.cmp(a));
+    for index in owned {
+        sessions.remove(index);
+    }
+}
+
+/// OpenBot-agenter kører selv gennem Devin/OpenCode/Codex. De underliggende
+/// providersessioner er implementation details, ikke separate brugeropgaver,
+/// så de foldes ind i den OpenBot-agenttråd de tilhører.
+fn collapse_openbot_provider_sessions(sessions: &mut Vec<AgentSession>, paths: &AgentPaths) {
+    let provider_threads = load_openbot_provider_threads(paths);
+    collapse_openbot_provider_sessions_with_map(sessions, &provider_threads);
+}
+
 pub fn scan_all_sessions(
     paths: &AgentPaths,
     procs: &ProcessIndex,
@@ -341,6 +499,8 @@ pub fn scan_all_sessions(
         sessions.extend(fresh);
     }
 
+    collapse_openbot_provider_sessions(&mut sessions, paths);
+
     sessions.sort_by(|a, b| {
         b.status_rank()
             .cmp(&a.status_rank())
@@ -380,6 +540,7 @@ pub use common::{
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::providers::agents::AgentTodoProgress;
 
     fn now_ms() -> i64 {
         std::time::SystemTime::now()
@@ -443,5 +604,77 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].status, AgentStatus::Idle);
         assert!(!out[0].process_running);
+    }
+
+    #[test]
+    fn openbot_providersession_foldes_ind_i_openbot_traad() {
+        let now = now_ms();
+        let mut openbot = session("openbot:thread-1", "openbot", AgentStatus::Ready, now);
+        openbot.agent_label = "AI & Hostages".to_string();
+        openbot.title = Some("Continuation, not a blind repeat".to_string());
+        openbot.pid = Some(123);
+        let mut provider = session(
+            "devin:wary-sandal",
+            "devin",
+            AgentStatus::Working,
+            now + 1000,
+        );
+        provider.title = Some("Implement suspect movement in Spil".to_string());
+        provider.detail = Some("Redigerer filer".to_string());
+        provider.todo = Some(AgentTodoProgress {
+            done: 2,
+            total: 5,
+            current: Some("Implementér NavMesh".to_string()),
+        });
+        provider.pid = Some(456);
+        let mut stale_provider = session(
+            "devin:stale-provider",
+            "devin",
+            AgentStatus::Ready,
+            now + 2000,
+        );
+        stale_provider.title = Some("Gammel afsluttet providersession".to_string());
+        let mut independent = session("devin:independent", "devin", AgentStatus::Ready, now);
+        independent.title = Some("Brugerens egen Devin-session".to_string());
+        let orphan = session("devin:orphaned", "devin", AgentStatus::Ready, now);
+
+        let mut sessions = vec![openbot, stale_provider, provider, independent, orphan];
+        let map: OpenBotProviderThreads = [
+            (
+                ("devin".to_string(), "stale-provider".to_string()),
+                "thread-1".to_string(),
+            ),
+            (
+                ("devin".to_string(), "wary-sandal".to_string()),
+                "thread-1".to_string(),
+            ),
+            (
+                ("devin".to_string(), "orphaned".to_string()),
+                "thread-som-er-vaek".to_string(),
+            ),
+        ]
+        .into_iter()
+        .collect();
+
+        collapse_openbot_provider_sessions_with_map(&mut sessions, &map);
+
+        assert_eq!(sessions.len(), 2, "{sessions:?}");
+        let merged = sessions
+            .iter()
+            .find(|s| s.id == "openbot:thread-1")
+            .unwrap();
+        assert_eq!(merged.agent_label, "AI & Hostages");
+        assert_eq!(merged.status, AgentStatus::Working);
+        assert_eq!(
+            merged.title.as_deref(),
+            Some("Implement suspect movement in Spil")
+        );
+        assert_eq!(merged.detail.as_deref(), Some("Redigerer filer"));
+        assert_eq!(merged.todo.as_ref().map(|t| t.total), Some(5));
+        assert_eq!(merged.pid, Some(123));
+        assert!(sessions.iter().any(|s| s.id == "devin:independent"));
+        assert!(!sessions.iter().any(|s| s.id == "devin:wary-sandal"));
+        assert!(!sessions.iter().any(|s| s.id == "devin:stale-provider"));
+        assert!(!sessions.iter().any(|s| s.id == "devin:orphaned"));
     }
 }

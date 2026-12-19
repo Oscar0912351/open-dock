@@ -203,12 +203,42 @@ fn read_openbot_todo(
     .and_then(|json| parse_openbot_plan(&json))
 }
 
+fn without_openbot_attachments(raw: &str) -> String {
+    const MARKER: &str = "](attachment:";
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    loop {
+        let Some(start) = rest.find("@[") else {
+            out.push_str(rest);
+            break;
+        };
+        let Some(marker_rel) = rest[start..].find(MARKER) else {
+            out.push_str(rest);
+            break;
+        };
+        let content_start = start + marker_rel + MARKER.len();
+        let Some(end_rel) = rest[content_start..].find(')') else {
+            out.push_str(rest);
+            break;
+        };
+        out.push_str(&rest[..start]);
+        rest = &rest[content_start + end_rel + 1..];
+    }
+    out
+}
+
 fn clean_openbot_prompt(raw: &str) -> Option<String> {
-    let first_line = raw.lines().find(|line| !line.trim().is_empty())?.trim();
+    let without_attachments = without_openbot_attachments(raw);
+    let first_line = without_attachments
+        .lines()
+        .find(|line| !line.trim().is_empty())?
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     if first_line.to_ascii_lowercase().starts_with("status:") {
         return None;
     }
-    let mut text = first_line;
+    let mut text = first_line.as_str();
     for prefix in [
         "Opgave fra brugeren:",
         "Brugerens opgave:",
@@ -631,6 +661,13 @@ mod tests {
         assert_eq!(
             clean_openbot_prompt("Hej, kan du rette docken?").as_deref(),
             Some("Hej, kan du rette docken?")
+        );
+        assert_eq!(
+            clean_openbot_prompt(
+                "@[image.png](attachment:d7e5377b-f739-4125-8e27-2b8f058f7edc)  Ret agentvisningen"
+            )
+            .as_deref(),
+            Some("Ret agentvisningen")
         );
         assert_eq!(clean_openbot_prompt("Status: done Result: færdig"), None);
     }
