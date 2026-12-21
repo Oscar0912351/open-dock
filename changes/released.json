@@ -1,6 +1,16 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1797699905,
+    "changes": [
+      {
+        "kind": "fixed",
+        "text": "Agent activity no longer lists OpenBot's underlying OpenCode, Claude, Codex, or other provider sessions as separate agents. They are folded into the OpenBot conversation that owns them."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1797646942,
     "changes": [
       {
