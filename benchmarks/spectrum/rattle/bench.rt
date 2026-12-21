@@ -1,0 +1,267 @@
+// Rattle port of Open Dock's spectrum analyzer
+// (src-tauri/src/providers/audio/spectrum.rs).
+//
+// STATUS: source port only — NOT compiled or run in this workspace.
+// Rattle (https://github.com/anthropics/rattle) is a research preview that
+// targets x86-64 Linux only and has no prebuilt compiler binary; its compiler
+// must be bootstrapped with Bazel first. Run this on an x86-64 Linux machine
+// with a built Rattle toolchain and record the result with
+// `benchmarks/run.mjs --rattle <path-to-rattle-output>`.
+//
+// The code below mirrors the Rust implementation and follows Rattle's
+// Rust-like surface syntax. Contracts are omitted; add `requires`/`ensures`
+// clauses where the toolchain asks for them.
+
+const FFT_SIZE: usize = 2048;
+const SAMPLE_RATE: u32 = 48_000;
+const PUSH_SAMPLES: usize = 1600;
+
+struct AdaptiveRange {
+    hi: f32,
+    lo: f32,
+    init: bool,
+}
+
+impl AdaptiveRange {
+    fn new() -> Self {
+        Self { hi: 0.0, lo: 0.0, init: false }
+    }
+
+    fn level(&mut self, db: f32, floor_db: f32) -> f32 {
+        if !db.is_finite() {
+            return 0.0;
+        }
+        if !self.init {
+            self.hi = db;
+            self.lo = db - 10.0;
+            self.init = true;
+        } else {
+            if db > self.hi {
+                self.hi = db;
+            } else {
+                self.hi -= 0.08;
+            }
+            if db < self.lo {
+                self.lo = (self.lo - 0.5).max(db);
+            } else {
+                self.lo += 0.08;
+            }
+        }
+        if self.hi - self.lo < 10.0 {
+            self.lo = self.hi - 10.0;
+        }
+        self.lo = self.lo.max(floor_db);
+        if db <= self.lo {
+            return 0.0;
+        }
+        ((db - self.lo) / (self.hi - self.lo)).clamp(0.0, 1.0)
+    }
+}
+
+fn fft_inplace(re: &mut [f32], im: &mut [f32]) {
+    let n = re.len();
+    let mut j: usize = 0;
+    let mut i: usize = 1;
+    while i < n {
+        let mut bit = n >> 1;
+        while j & bit != 0 {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j |= bit;
+        if i < j {
+            let tr = re[i];
+            re[i] = re[j];
+            re[j] = tr;
+            let ti = im[i];
+            im[i] = im[j];
+            im[j] = ti;
+        }
+        i += 1;
+    }
+
+    let mut len: usize = 2;
+    while len <= n {
+        let ang = -2.0 * core::f32::consts::PI / len as f32;
+        let w_re = ang.cos();
+        let w_im = ang.sin();
+        let half = len / 2;
+        let mut start: usize = 0;
+        while start < n {
+            let mut cur_re = 1.0f32;
+            let mut cur_im = 0.0f32;
+            let mut k: usize = 0;
+            while k < half {
+                let a = start + k;
+                let b = a + half;
+                let t_re = re[b] * cur_re - im[b] * cur_im;
+                let t_im = re[b] * cur_im + im[b] * cur_re;
+                re[b] = re[a] - t_re;
+                im[b] = im[a] - t_im;
+                re[a] += t_re;
+                im[a] += t_im;
+                let next_re = cur_re * w_re - cur_im * w_im;
+                cur_im = cur_re * w_im + cur_im * w_re;
+                cur_re = next_re;
+                k += 1;
+            }
+            start += len;
+        }
+        len *= 2;
+    }
+}
+
+struct SpectrumAnalyzer {
+    sample_rate: u32,
+    ring: [f32; FFT_SIZE],
+    pos: usize,
+    ranges: [AdaptiveRange; 4],
+    out: [f32; 4],
+    hann: [f32; FFT_SIZE],
+}
+
+impl SpectrumAnalyzer {
+    fn new(sample_rate: u32) -> Self {
+        let hann = core::array::from_fn(|i| {
+            0.5 - 0.5 * (2.0 * core::f32::consts::PI * i as f32 / FFT_SIZE as f32).cos()
+        });
+        Self {
+            sample_rate: sample_rate.max(1),
+            ring: [0.0; FFT_SIZE],
+            pos: 0,
+            ranges: [
+                AdaptiveRange::new(),
+                AdaptiveRange::new(),
+                AdaptiveRange::new(),
+                AdaptiveRange::new(),
+            ],
+            out: [0.0; 4],
+            hann,
+        }
+    }
+
+    fn push(&mut self, mono: &[f32]) {
+        let mut i = 0;
+        while i < mono.len() {
+            let s = mono[i];
+            self.ring[self.pos] = if s.is_finite() { s } else { 0.0 };
+            self.pos = (self.pos + 1) % FFT_SIZE;
+            i += 1;
+        }
+    }
+
+    fn tick(&mut self) -> [u8; 4] {
+        let (head, tail) = self.ring.split_at(self.pos);
+        let mut rms_acc = 0.0f32;
+        let mut idx = 0;
+        // tail first, then head — same order as the Rust ring split.
+        for &s in tail.iter().chain(head.iter()) {
+            let _ = idx;
+            rms_acc += s * s;
+            idx += 1;
+        }
+        if (rms_acc / FFT_SIZE as f32).sqrt() < 1e-4 {
+            let mut result = [0u8; 4];
+            let mut band = 0;
+            while band < 4 {
+                self.out[band] *= 0.82;
+                result[band] = (self.out[band] * 100.0).round().clamp(0.0, 100.0) as u8;
+                band += 1;
+            }
+            return result;
+        }
+
+        let mut re = [0.0f32; FFT_SIZE];
+        let mut im = [0.0f32; FFT_SIZE];
+        let mut i = 0;
+        for &sample in tail.iter().chain(head.iter()) {
+            re[i] = sample * self.hann[i];
+            i += 1;
+        }
+        fft_inplace(&mut re, &mut im);
+
+        let mut max_hi = f32::NEG_INFINITY;
+        for r in self.ranges.iter() {
+            if r.hi > max_hi {
+                max_hi = r.hi;
+            }
+        }
+        let floor_db = max_hi - 48.0;
+        let mut target = [0.0f32; 4];
+        let nyquist_bin = FFT_SIZE / 2;
+        let edges = [(40.0f32, 160.0f32), (160.0, 630.0), (630.0, 2500.0), (2500.0, 10000.0)];
+        let mut band = 0;
+        while band < 4 {
+            let (lo, hi) = edges[band];
+            let k_lo = ((lo * FFT_SIZE as f32 / self.sample_rate as f32).ceil() as usize).min(nyquist_bin);
+            let k_hi = ((hi * FFT_SIZE as f32 / self.sample_rate as f32).ceil() as usize).min(nyquist_bin);
+            let k_hi = if k_hi > k_lo { k_hi } else { (k_lo + 1).min(nyquist_bin) };
+            let mut power = 0.0f32;
+            let mut k = k_lo;
+            while k < k_hi {
+                power += re[k] * re[k] + im[k] * im[k];
+                k += 1;
+            }
+            power /= (k_hi - k_lo).max(1) as f32;
+            power /= (FFT_SIZE as f32) * (FFT_SIZE as f32);
+            let db = 10.0 * (power + 1e-12).log10();
+            target[band] = self.ranges[band].level(db, floor_db);
+            band += 1;
+        }
+
+        let mut result = [0u8; 4];
+        let mut b = 0;
+        while b < 4 {
+            self.out[b] = target[b].max(self.out[b] * 0.82);
+            result[b] = (self.out[b] * 100.0).round().clamp(0.0, 100.0) as u8;
+            b += 1;
+        }
+        result
+    }
+}
+
+// The benchmark driver (deterministic four-tone signal, warmup, timing of
+// `tick()`, percentiles, checksum/trace JSON) is intentionally not repeated
+// here: it uses platform clock/stdio APIs that differ in Rattle's standard
+// library. Wire the analyzer above into Rattle's own timing example and print
+// the same fields as the other ports in benchmarks/README.md.
+fn main() {
+    let mut analyzer = SpectrumAnalyzer::new(SAMPLE_RATE);
+    let mut phases = [0u32, 0x4000_0000, 0x8000_0000, 0xC000_0000];
+    let freqs = [110u32, 440, 1760, 6600];
+    let weights = [0.375f32, 0.25, 0.125, 0.0625];
+    let mut inc = [0u32; 4];
+    let mut f = 0;
+    while f < 4 {
+        inc[f] = (((freqs[f] as u64) << 32) / SAMPLE_RATE as u64) as u32;
+        f += 1;
+    }
+    let mut lcg: u32 = 0x1234_5678;
+    let mut chunk = [0.0f32; PUSH_SAMPLES];
+    let mut tick_index: u32 = 0;
+    let mut t = 0;
+    while t < 200 {
+        let amp = if (tick_index / 40) % 2 == 0 { 1.0f32 } else { 0.25f32 };
+        let mut i = 0;
+        while i < PUSH_SAMPLES {
+            let mut s = 0.0f32;
+            let mut k = 0;
+            while k < 4 {
+                phases[k] = phases[k].wrapping_add(inc[k]);
+                let x = (phases[k] >> 16) as i32;
+                let v = if x < 32768 { x } else { 65535 - x };
+                let tri = (2 * v - 32768) as f32 / 32768.0;
+                s += weights[k] * tri;
+                k += 1;
+            }
+            lcg = lcg.wrapping_mul(1664525).wrapping_add(1013904223);
+            let noise = (((lcg >> 8) as f32) / 8388608.0 - 1.0) * (1.0 / 64.0);
+            chunk[i] = amp * s + noise;
+            i += 1;
+        }
+        tick_index += 1;
+        analyzer.push(&chunk);
+        let _bands = analyzer.tick();
+        t += 1;
+    }
+}

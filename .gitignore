@@ -7,5 +7,6 @@ src-tauri/gen/schemas/
 artifacts/
 release/
 coverage/
+benchmarks/.build/
 design/teaser/*.mp4
 design/teaser/*.webm

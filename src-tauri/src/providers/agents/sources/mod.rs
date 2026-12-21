@@ -142,6 +142,10 @@ pub struct SourceCache {
     /// Arkiverede Codex/ChatGPT-tråde fra nyeste `~/.codex/state_*.sqlite`,
     /// cachet pr. (sti, DB-fingeraftryk).
     codex_archived: Option<(PathBuf, (i64, u64), HashSet<String>)>,
+    /// Cachet OpenBot-provider→tråd-map nøglet på kandidat-databasernes
+    /// (sti, fingeraftryk), så uændrede DB'er ikke åbnes og forespørges på
+    /// hver scan (agent-scannet kan køre så ofte som hvert 0,5 sekund).
+    openbot_provider_threads: Option<(Vec<(PathBuf, Option<(i64, u64)>)>, OpenBotProviderThreads)>,
 }
 
 /// Seneste resultat og næste frist for én adapter. Adaptere der ikke er
@@ -360,6 +364,35 @@ fn load_openbot_provider_threads(paths: &AgentPaths) -> OpenBotProviderThreads {
     out
 }
 
+/// Indlæs OpenBot-provider-mappet, men genbrug det cachede map når ingen af
+/// kandidat-databaserne har ændret fingeraftryk (mtime + størrelse på DB og
+/// `-wal`). Kun fil-metadata læses i det uændrede tilfælde.
+fn load_openbot_provider_threads_cached(
+    paths: &AgentPaths,
+    cache: Option<&mut SourceCache>,
+) -> OpenBotProviderThreads {
+    let fingerprints: Vec<(PathBuf, Option<(i64, u64)>)> = openbot_db_candidates(paths)
+        .into_iter()
+        .map(|path| {
+            let fp = db_fingerprint(&path);
+            (path, fp)
+        })
+        .collect();
+    let mut cache = cache;
+    if let Some(c) = cache.as_deref() {
+        if let Some((cached_fp, cached_map)) = &c.openbot_provider_threads {
+            if *cached_fp == fingerprints {
+                return cached_map.clone();
+            }
+        }
+    }
+    let map = load_openbot_provider_threads(paths);
+    if let Some(c) = cache.as_deref_mut() {
+        c.openbot_provider_threads = Some((fingerprints, map.clone()));
+    }
+    map
+}
+
 fn provider_ids_for_adapter(agent: &str) -> Vec<&str> {
     match agent {
         // OpenBot kalder Claude Code-provideren blot "claude".
@@ -541,8 +574,12 @@ fn collapse_openbot_provider_sessions_with_map(
 /// OpenBot-agenter kører selv gennem Devin/OpenCode/Codex. De underliggende
 /// providersessioner er implementation details, ikke separate brugeropgaver,
 /// så de foldes ind i den OpenBot-agenttråd de tilhører.
-fn collapse_openbot_provider_sessions(sessions: &mut Vec<AgentSession>, paths: &AgentPaths) {
-    let provider_threads = load_openbot_provider_threads(paths);
+fn collapse_openbot_provider_sessions(
+    sessions: &mut Vec<AgentSession>,
+    paths: &AgentPaths,
+    cache: Option<&mut SourceCache>,
+) {
+    let provider_threads = load_openbot_provider_threads_cached(paths, cache);
     collapse_openbot_provider_sessions_with_map(sessions, &provider_threads);
 }
 
@@ -600,7 +637,7 @@ pub fn scan_all_sessions(
         sessions.extend(fresh);
     }
 
-    collapse_openbot_provider_sessions(&mut sessions, paths);
+    collapse_openbot_provider_sessions(&mut sessions, paths, cache);
 
     sessions.sort_by(|a, b| {
         b.status_rank()
@@ -705,6 +742,61 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].status, AgentStatus::Idle);
         assert!(!out[0].process_running);
+    }
+
+    #[test]
+    fn openbot_provider_map_caches_and_invalidates_on_db_change() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let base = std::env::temp_dir().join(format!(
+            "open-dock-openbot-cache-{}-{unique}",
+            std::process::id()
+        ));
+        let appdata = base.join("appdata");
+        let server = appdata.join("OpenBot/local-servers/server-a");
+        std::fs::create_dir_all(&server).unwrap();
+        let db_path = server.join("openbot.db");
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE projection_provider_sessions (provider TEXT, external_session_id TEXT, thread_id TEXT);\
+             INSERT INTO projection_provider_sessions VALUES ('devin', 's1', 't1');",
+        )
+        .unwrap();
+        drop(conn);
+
+        let paths = AgentPaths::from_roots(&base.join("home"), Some(&appdata), None);
+        let mut cache = SourceCache::default();
+        let first = load_openbot_provider_threads_cached(&paths, Some(&mut cache));
+        assert_eq!(
+            first
+                .get(&("devin".to_string(), "s1".to_string()))
+                .map(String::as_str),
+            Some("t1")
+        );
+        assert!(cache.openbot_provider_threads.is_some());
+
+        // Uændret DB: det cachede map genbruges uden at åbne SQLite igen.
+        let second = load_openbot_provider_threads_cached(&paths, Some(&mut cache));
+        assert_eq!(first, second);
+
+        // Ny række ændrer filstørrelse/fingeraftryk → cachen skal invalideres.
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "INSERT INTO projection_provider_sessions VALUES ('devin', 's2', 't2');",
+        )
+        .unwrap();
+        drop(conn);
+        let third = load_openbot_provider_threads_cached(&paths, Some(&mut cache));
+        assert_eq!(
+            third
+                .get(&("devin".to_string(), "s2".to_string()))
+                .map(String::as_str),
+            Some("t2")
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

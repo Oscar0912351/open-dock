@@ -1,0 +1,190 @@
+{
+  "generated_at": "2026-12-21T18:56:10.856Z",
+  "quick": false,
+  "warmup_ticks": 100,
+  "machine": {
+    "cpu": "AMD Ryzen 7 7700X 8-Core Processor",
+    "logical_cpus": 16,
+    "platform": "win32 10.0.26300 x64",
+    "node": "v24.19.0"
+  },
+  "reference": "rust-o3",
+  "results": [
+    {
+      "id": "rust-o3",
+      "language": "rust",
+      "label": "Rust (rustc -C opt-level=3)",
+      "ticks": 20000,
+      "warmup": 100,
+      "total_ms": 461.007,
+      "mean_us": 23.05,
+      "p50_us": 21.9,
+      "p95_us": 29.1,
+      "p99_us": 32.1,
+      "max_us": 117.4,
+      "ticks_per_sec": 43383.3,
+      "checksum": "8995f923",
+      "band_sums": [
+        1136215,
+        1136418,
+        1139183,
+        1185628
+      ],
+      "wall_ms": 1054,
+      "comparison": {
+        "max_trace_delta": 0,
+        "trace_within_1_pct": 100,
+        "dominant_band_mismatches": 0
+      }
+    },
+    {
+      "id": "rust-os",
+      "language": "rust",
+      "label": "Rust (opt-level=s, app release profile)",
+      "ticks": 20000,
+      "warmup": 100,
+      "total_ms": 453.579,
+      "mean_us": 22.679,
+      "p50_us": 21.7,
+      "p95_us": 29.8,
+      "p99_us": 34.8,
+      "max_us": 163.4,
+      "ticks_per_sec": 44093.7,
+      "checksum": "8995f923",
+      "band_sums": [
+        1136215,
+        1136418,
+        1139183,
+        1185628
+      ],
+      "wall_ms": 2001,
+      "comparison": {
+        "max_trace_delta": 0,
+        "trace_within_1_pct": 100,
+        "dominant_band_mismatches": 0
+      }
+    },
+    {
+      "id": "go",
+      "language": "go",
+      "label": "Go",
+      "ticks": 20000,
+      "warmup": 100,
+      "total_ms": 468.1266,
+      "mean_us": 23.40633,
+      "p50_us": 21.7,
+      "p95_us": 32.4,
+      "p99_us": 39.1,
+      "max_us": 439,
+      "ticks_per_sec": 42723.48548448219,
+      "checksum": "8995f923",
+      "band_sums": [
+        1136215,
+        1136418,
+        1139183,
+        1185628
+      ],
+      "wall_ms": 1917,
+      "comparison": {
+        "max_trace_delta": 0,
+        "trace_within_1_pct": 100,
+        "dominant_band_mismatches": 0
+      }
+    },
+    {
+      "id": "csharp",
+      "language": "csharp",
+      "label": "C# (.NET Framework csc -optimize+)",
+      "ticks": 20000,
+      "warmup": 100,
+      "total_ms": 561.357,
+      "mean_us": 28.068,
+      "p50_us": 24.7,
+      "p95_us": 43,
+      "p99_us": 47.2,
+      "max_us": 1847.1,
+      "ticks_per_sec": 35627.9,
+      "checksum": "8995f923",
+      "band_sums": [
+        1136215,
+        1136418,
+        1139183,
+        1185628
+      ],
+      "wall_ms": 1038,
+      "comparison": {
+        "max_trace_delta": 0,
+        "trace_within_1_pct": 100,
+        "dominant_band_mismatches": 0
+      }
+    },
+    {
+      "id": "node",
+      "language": "javascript",
+      "label": "JavaScript (Node.js / V8)",
+      "ticks": 5000,
+      "warmup": 100,
+      "total_ms": 145.3582,
+      "mean_us": 29.07164,
+      "p50_us": 26.5,
+      "p95_us": 41.5,
+      "p99_us": 51.3,
+      "max_us": 165.1,
+      "ticks_per_sec": 34397.78423233089,
+      "checksum": "a88c1443",
+      "band_sums": [
+        284247,
+        284232,
+        285017,
+        296502
+      ],
+      "wall_ms": 277,
+      "comparison": {
+        "max_trace_delta": 0,
+        "trace_within_1_pct": 100,
+        "dominant_band_mismatches": 0
+      }
+    },
+    {
+      "id": "bun",
+      "language": "javascript",
+      "label": "JavaScript (Bun / JavaScriptCore)",
+      "ticks": 5000,
+      "warmup": 100,
+      "total_ms": 139.0477,
+      "mean_us": 27.809540000000002,
+      "p50_us": 24.5,
+      "p95_us": 40.1,
+      "p99_us": 58.1,
+      "max_us": 230.3,
+      "ticks_per_sec": 35958.88317462281,
+      "checksum": "a88c1443",
+      "band_sums": [
+        284247,
+        284232,
+        285017,
+        296502
+      ],
+      "wall_ms": 394,
+      "comparison": {
+        "max_trace_delta": 0,
+        "trace_within_1_pct": 100,
+        "dominant_band_mismatches": 0
+      }
+    }
+  ],
+  "skipped": [
+    {
+      "id": "python",
+      "language": "python",
+      "label": "Python 3 (pure stdlib)",
+      "reason": "Python 3 not installed on this machine"
+    },
+    {
+      "id": "rattle",
+      "language": "rattle",
+      "label": "Rattle (research preview, x86-64 Linux only)",
+      "reason": "Rattle compiler is not installed; it targets x86-64 Linux and has no prebuilt compiler binary. Source port: spectrum/rattle/bench.rt"
+    }
+  ]
+}

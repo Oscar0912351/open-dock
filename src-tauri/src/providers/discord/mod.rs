@@ -846,6 +846,9 @@ fn authenticate_or_reopen_pipe(
 fn subscribe_initial_events(pipe: &mut DiscordIpcPipe) {
     let _ = pipe.send_command("SUBSCRIBE", json!({}), Some("VOICE_CHANNEL_SELECT"));
     let _ = pipe.send_command("SUBSCRIBE", json!({}), Some("VOICE_SETTINGS_UPDATE"));
+    // Egen skærmdeling (kræver rpc.screenshare.read). Discord sender kun dette
+    // for den lokale bruger — ikke for andre i opkaldet.
+    let _ = pipe.send_command("SUBSCRIBE", json!({}), Some("SCREENSHARE_STATE_UPDATE"));
     let _ = pipe.send_command("GET_VOICE_SETTINGS", json!({}), None);
     let _ = pipe.send_command("GET_SELECTED_VOICE_CHANNEL", json!({}), None);
 }
@@ -866,6 +869,7 @@ struct RpcSessionState {
     speaking_ids: HashSet<String>,
     self_mute: bool,
     self_deaf: bool,
+    self_streaming: bool,
     can_control_voice: bool,
     call_started_at: Option<i64>,
     self_session_id: Option<String>,
@@ -883,6 +887,7 @@ impl RpcSessionState {
             speaking_ids: HashSet::new(),
             self_mute: false,
             self_deaf: false,
+            self_streaming: false,
             can_control_voice,
             call_started_at: None,
             self_session_id: None,
@@ -920,6 +925,7 @@ impl RpcSessionState {
                 self.speaking_ids.clear();
                 self.call_started_at = None;
                 self.self_session_id = None;
+                self.self_streaming = false;
                 timer.clear();
             }
             Some(ch) => {
@@ -1013,7 +1019,7 @@ impl RpcSessionState {
                     muted: raw.muted,
                     deafened: raw.deafened,
                     is_self: raw.is_self,
-                    streaming: raw.streaming,
+                    streaming: raw.streaming || (raw.is_self && self.self_streaming),
                 }
             })
             .collect();
@@ -1596,6 +1602,11 @@ fn process_rpc_frame(
     };
 
     if evt == "ERROR" {
+        if cmd == "SUBSCRIBE" {
+            if let Some(msg) = ipc::extract_rpc_error(val) {
+                log::warn!(target: "provider:discord", "Discord afviste SUBSCRIBE: {msg}");
+            }
+        }
         return false;
     }
 
@@ -1612,6 +1623,15 @@ fn process_rpc_frame(
                 state.self_mute = mute;
                 state.self_deaf = deaf;
                 return true;
+            }
+            false
+        }
+        ("DISPATCH", "SCREENSHARE_STATE_UPDATE") => {
+            if let Some(active) = ipc::parse_screenshare_active(data) {
+                if state.self_streaming != active {
+                    state.self_streaming = active;
+                    return true;
+                }
             }
             false
         }

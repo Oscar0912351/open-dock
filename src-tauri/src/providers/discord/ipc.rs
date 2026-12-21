@@ -388,7 +388,13 @@ pub fn extract_rpc_error(val: &Value) -> Option<String> {
     Some(msg.to_string())
 }
 
-const AUTHORIZE_SCOPE_FALLBACKS: [&[&str]; 3] = [
+const AUTHORIZE_SCOPE_FALLBACKS: [&[&str]; 4] = [
+    &[
+        "rpc",
+        "rpc.voice.read",
+        "rpc.voice.write",
+        "rpc.screenshare.read",
+    ],
     &["rpc", "rpc.voice.read", "rpc.voice.write"],
     &["rpc", "rpc.voice.read"],
     &["rpc"],
@@ -788,6 +794,10 @@ pub fn parse_voice_channel(data: &Value, self_user_id: Option<&str>) -> Option<P
     })
 }
 
+pub fn parse_screenshare_active(data: &Value) -> Option<bool> {
+    data.get("active").and_then(|v| v.as_bool())
+}
+
 pub fn parse_voice_settings(data: &Value) -> Option<(bool, bool)> {
     let mute = data.get("mute").and_then(|v| v.as_bool());
     let deaf = data.get("deaf").and_then(|v| v.as_bool());
@@ -945,6 +955,20 @@ mod tests {
                 .expect("participant")
                 .streaming
         );
+    }
+
+    #[test]
+    fn parse_screenshare_state() {
+        assert_eq!(
+            parse_screenshare_active(&json!({ "active": true })),
+            Some(true)
+        );
+        assert_eq!(
+            parse_screenshare_active(&json!({ "active": false })),
+            Some(false)
+        );
+        assert_eq!(parse_screenshare_active(&json!({})), None);
+        assert_eq!(parse_screenshare_active(&json!({ "active": "yes" })), None);
     }
 
     #[test]

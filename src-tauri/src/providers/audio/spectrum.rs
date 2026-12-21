@@ -62,6 +62,11 @@ impl AdaptiveRange {
     }
 
     pub fn level(&mut self, db: f32, floor_db: f32) -> f32 {
+        // Et ikke-endeligt input (NaN/Inf fra overflow i FFT'en) må ikke
+        // forgifte hi/lo — så ville alle senere ticks blive 0 for altid.
+        if !db.is_finite() {
+            return 0.0;
+        }
         if !self.init {
             self.hi = db;
             self.lo = db - MIN_SPAN_DB;
@@ -169,7 +174,7 @@ impl SpectrumAnalyzer {
 
     pub fn push(&mut self, mono: &[f32]) {
         for &sample in mono {
-            self.ring[self.pos] = sample;
+            self.ring[self.pos] = if sample.is_finite() { sample } else { 0.0 };
             self.pos = (self.pos + 1) % FFT_SIZE;
         }
     }
@@ -544,5 +549,49 @@ mod tests {
         assert_eq!(smoother.tick(1.0), 1.0);
         let decayed = smoother.tick(0.0);
         assert!((decayed - 0.82).abs() < 1e-6, "release ×0.82: {decayed}");
+    }
+
+    #[test]
+    fn non_finite_and_huge_samples_do_not_poison_analyzer() {
+        let rate = 48_000;
+        let mut analyzer = SpectrumAnalyzer::new(rate);
+        let bad = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1.0e30];
+        for _ in 0..8 {
+            for chunk in bad.chunks(2) {
+                analyzer.push(chunk);
+            }
+            let bands = analyzer.tick();
+            assert!(
+                bands.iter().all(|&b| b <= 100),
+                "niveau uden for 0-100: {bands:?}"
+            );
+        }
+        // Et normalt signal skal stadig analyseres bagefter — rangerne må ikke
+        // være låst i NaN/Inf fra de ugyldige samples.
+        push_sine(&mut analyzer, 1000.0, rate, 0.5);
+        let bands = analyzer.tick();
+        assert!(
+            bands[2] > 0,
+            "signal efter ugyldige samples skal stadig analyseres: {bands:?}"
+        );
+    }
+
+    #[test]
+    fn extreme_sample_rates_stay_in_range() {
+        for rate in [0u32, 1, 8_000, 192_000, 1_000_000] {
+            let mut analyzer = SpectrumAnalyzer::new(rate);
+            push_sine_amp(&mut analyzer, 440.0, 48_000, 0.1, 0.9);
+            for _ in 0..5 {
+                let bands = analyzer.tick();
+                assert!(bands.iter().all(|&b| b <= 100), "rate {rate}: {bands:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn empty_push_keeps_silence_output() {
+        let mut analyzer = SpectrumAnalyzer::new(48_000);
+        analyzer.push(&[]);
+        assert_eq!(analyzer.tick(), [0, 0, 0, 0]);
     }
 }
