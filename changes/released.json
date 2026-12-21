@@ -1,6 +1,16 @@
 [
   {
     "version": "0.1.0",
+    "buildId": 1797874472,
+    "changes": [
+      {
+        "kind": "new",
+        "text": "The Discord widget now shows a LIVE badge next to the name of anyone sharing their screen in the call."
+      }
+    ]
+  },
+  {
+    "version": "0.1.0",
     "buildId": 1797699905,
     "changes": [
       {
