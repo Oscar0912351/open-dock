@@ -504,6 +504,7 @@ export type DiscordParticipant_Deserialize = {
 	muted: boolean,
 	deafened: boolean,
 	isSelf: boolean,
+	streaming: boolean,
 };
 
 export type DiscordParticipant_Serialize = {
@@ -515,6 +516,7 @@ export type DiscordParticipant_Serialize = {
 	muted: boolean,
 	deafened: boolean,
 	isSelf: boolean,
+	streaming: boolean,
 };
 
 export type DiscordRpcStatus = DiscordRpcStatus_Serialize;

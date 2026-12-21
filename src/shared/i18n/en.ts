@@ -144,6 +144,7 @@ export const en: Messages = {
     muted: "Muted",
     deafened: "Deafened",
     speaking: "Speaking",
+    live: "LIVE",
     you: "You",
     fallbackHint: "Guessing from audio · Connect Discord in Settings to see who's in",
     connectedAs: "Connected as {user}",

@@ -142,6 +142,7 @@ export const da = {
     muted: "Mikrofon fra",
     deafened: "Lyd fra",
     speaking: "Taler",
+    live: "LIVE",
     you: "Dig",
     fallbackHint: "Opkald registreres via mikrofonaktivitet. Forbind Discord for at se deltagerne.",
     connectedAs: "Forbundet som {user}",

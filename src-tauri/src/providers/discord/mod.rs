@@ -66,6 +66,7 @@ pub struct DiscordParticipant {
     pub muted: bool,
     pub deafened: bool,
     pub is_self: bool,
+    pub streaming: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
@@ -1012,6 +1013,7 @@ impl RpcSessionState {
                     muted: raw.muted,
                     deafened: raw.deafened,
                     is_self: raw.is_self,
+                    streaming: raw.streaming,
                 }
             })
             .collect();

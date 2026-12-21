@@ -188,6 +188,21 @@
   color: var(--ink-4);
 }
 
+.dc-p-live {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: calc(13 * var(--u));
+  padding: 0 calc(4 * var(--u));
+  border-radius: 999px;
+  background: var(--dc-live);
+  color: #fff;
+  font-size: calc(7.5 * var(--u));
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+
 .dc-p-state {
   display: inline-flex;
   align-items: center;

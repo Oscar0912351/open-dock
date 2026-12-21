@@ -282,6 +282,7 @@ function makeParticipant(id: string): DiscordParticipant {
     muted: false,
     deafened: false,
     isSelf: false,
+    streaming: false,
   };
 }
 

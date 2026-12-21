@@ -155,6 +155,11 @@ export function DiscordParticipantRow({
       <DiscordAvatar participant={participant} sizeU={22} />
       <div className="row g4 grow" style={{ minWidth: 0 }}>
         <span className="dc-p-name trunc">{participant.displayName}</span>
+        {participant.streaming && (
+          <span className="micro dc-p-live" title={t("discord.live")}>
+            {t("discord.live")}
+          </span>
+        )}
         {participant.isSelf && <span className="micro dc-p-you">{t("discord.you")}</span>}
       </div>
       <div className="dc-p-state">

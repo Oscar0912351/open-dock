@@ -54,6 +54,8 @@ pub struct RawParticipant {
     pub is_self: bool,
     /// `voice_state.session_id` — stabilt, unikt id for brugerens voice-session.
     pub session_id: Option<String>,
+    /// `voice_state.self_stream` — brugeren deler skærm via Go Live.
+    pub streaming: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -737,6 +739,10 @@ pub fn parse_voice_state_entry(
         || entry.get("mute").and_then(|v| v.as_bool()).unwrap_or(false);
     let is_self = self_user_id.is_some_and(|sid| sid == id);
     let session_id = vs.and_then(|o| non_empty_str(o.get("session_id")));
+    let streaming = [vs, Some(entry)]
+        .into_iter()
+        .flatten()
+        .any(|obj| flag(Some(obj), "self_stream") || flag(Some(obj), "selfStream"));
 
     Some(RawParticipant {
         id,
@@ -748,6 +754,7 @@ pub fn parse_voice_state_entry(
         deafened,
         is_self,
         session_id,
+        streaming,
     })
 }
 
@@ -847,6 +854,7 @@ mod tests {
                         "deaf": false,
                         "self_mute": true,
                         "self_deaf": false,
+                        "self_stream": true,
                         "suppress": false
                     }
                 },
@@ -882,10 +890,12 @@ mod tests {
             ch.participants[0].session_id.as_deref(),
             Some("sess-friend")
         );
+        assert!(ch.participants[0].streaming);
 
         assert_eq!(ch.participants[1].display_name, "Oscar");
         assert!(!ch.participants[1].muted);
         assert!(ch.participants[1].is_self);
+        assert!(!ch.participants[1].streaming);
 
         let dm = json!({
             "id": "888",
@@ -895,6 +905,46 @@ mod tests {
         });
         let parsed_dm = parse_voice_channel(&dm, None).expect("dm");
         assert_eq!(parsed_dm.name, None);
+    }
+
+    #[test]
+    fn parse_self_stream_from_voice_state_and_top_level() {
+        let with_vs = json!({
+            "user": { "id": "300", "username": "streamer" },
+            "voice_state": { "self_stream": true }
+        });
+        let parsed = parse_voice_state_entry(&with_vs, None).expect("participant");
+        assert!(parsed.streaming);
+
+        let top_level = json!({
+            "user": { "id": "301", "username": "streamer2" },
+            "self_stream": true
+        });
+        assert!(
+            parse_voice_state_entry(&top_level, None)
+                .expect("participant")
+                .streaming
+        );
+
+        let camel = json!({
+            "user": { "id": "302", "username": "streamer3" },
+            "voice_state": { "selfStream": true }
+        });
+        assert!(
+            parse_voice_state_entry(&camel, None)
+                .expect("participant")
+                .streaming
+        );
+
+        let none = json!({
+            "user": { "id": "303", "username": "quiet" },
+            "voice_state": { "self_mute": false }
+        });
+        assert!(
+            !parse_voice_state_entry(&none, None)
+                .expect("participant")
+                .streaming
+        );
     }
 
     #[test]
