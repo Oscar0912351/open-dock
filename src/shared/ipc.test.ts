@@ -32,7 +32,7 @@ function rustCommands(): Set<string> {
 function rustEventWires(): Set<string> {
   const source = readFileSync(join(root, "src-tauri", "src", "events.rs"), "utf8");
   const wires = new Set<string>();
-  for (const match of source.matchAll(/typed_event!\(\w+, "([^"]+)"/g)) {
+  for (const match of source.matchAll(/typed_event!\(\s*\w+\s*,\s*"([^"]+)"/g)) {
     if (match[1]) wires.add(match[1]);
   }
   // events med direkte attribut (ikke macro)

@@ -233,11 +233,10 @@ mod tests {
             .join("resources")
             .join("sounds")
             .join("chime.wav");
-        if path.is_file() {
-            let bytes = fs::read(&path).unwrap();
-            let parts = parse_wav(&bytes).expect("chime.wav skal parse");
-            assert_eq!(parts.bits_per_sample, 16);
-            assert!(parts.data_len > 1000);
-        }
+        assert!(path.is_file(), "chime.wav mangler i resources/sounds");
+        let bytes = fs::read(&path).unwrap();
+        let parts = parse_wav(&bytes).expect("chime.wav skal parse");
+        assert_eq!(parts.bits_per_sample, 16);
+        assert!(parts.data_len > 1000);
     }
 }
