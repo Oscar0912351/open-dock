@@ -334,8 +334,6 @@ mod tests {
         path::{Path, PathBuf},
         time::{SystemTime, UNIX_EPOCH},
     };
-    use sysinfo::{ProcessRefreshKind, RefreshKind, System};
-
     struct TestDir {
         root: PathBuf,
     }
@@ -2280,25 +2278,5 @@ mod tests {
             dead.is_empty(),
             "ingen sessioner uden kørende proces: {dead:?}"
         );
-    }
-
-    #[test]
-    #[ignore = "Kører mod brugerens rigtige lokale databaser"]
-    fn live_scan_smoke() {
-        let paths = AgentPaths::from_env();
-        let mut sys = System::new_with_specifics(
-            RefreshKind::nothing().with_processes(ProcessRefreshKind::nothing()),
-        )
-        .unwrap();
-        let procs = ProcessIndex::scan(&mut sys);
-        let now = unix_now_ms();
-        let sessions = scan_all_sessions(&paths, &procs, now, None).sessions;
-        println!("Live agent-sessioner ({}):", sessions.len());
-        for s in &sessions {
-            println!(
-                "  [{:?}] {} | title={:?} | proj={:?} | detail={:?} | subs={} | todo={:?} | pid={:?}",
-                s.status, s.agent_label, s.title, s.project, s.detail, s.subagent_count, s.todo, s.pid
-            );
-        }
     }
 }

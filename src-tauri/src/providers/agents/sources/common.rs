@@ -545,6 +545,9 @@ mod tests {
         );
 
         // En ny fil ændrer mappens mtime, så netop den mappe læses igen.
+        // Vent et par clock-ticks: Windows' mtime-granularitet kan ellers give
+        // den nye fil samme mtime som den første, så cachen ikke invalideres.
+        std::thread::sleep(std::time::Duration::from_millis(50));
         fs::write(root.join("proj/two.jsonl"), "{}\n").unwrap();
         let found = collect_recent_files(
             &root,
