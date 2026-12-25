@@ -12,14 +12,25 @@ on:
       - '.github/workflows/deploy-landing.yml'
   workflow_dispatch:
 
+# A newer push makes an older run useless. Do not cancel a main deploy.
+concurrency:
+  group: landing-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
-  verify:
-    name: Verify (typecheck + build)
+  landing:
+    name: Verify and deploy landing
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
       run:
         working-directory: landing
+    env:
+      DEPLOYS: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' }}
+      SSH_HOST: ${{ secrets.TRADER_SSH_HOST || '207.180.234.72' }}
+      SSH_USER: ${{ secrets.TRADER_SSH_USER || 'root' }}
+      SSH_KEY: ${{ secrets.TRADER_SSH_KEY }}
+      SSH_HOST_KEY: ${{ secrets.TRADER_SSH_HOST_KEY }}
     steps:
       - uses: actions/checkout@v4
 
@@ -32,35 +43,12 @@ jobs:
       - name: Install dependencies
         run: npm ci --prefer-offline --no-audit --no-fund
 
-      - name: Typecheck
-        run: npm run typecheck
-
+      # `build` runs `tsc --noEmit && vite build`, so no separate typecheck.
       - name: Build
         run: npm run build
 
-      - name: Upload dist artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: open-dock-landing-dist
-          path: landing/dist
-          retention-days: 1
-
-  deploy:
-    name: Deploy to Contabo
-    needs: [verify]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
-    concurrency:
-      group: deploy-open-dock-landing
-      cancel-in-progress: false
-    env:
-      SSH_HOST: ${{ secrets.TRADER_SSH_HOST || '207.180.234.72' }}
-      SSH_USER: ${{ secrets.TRADER_SSH_USER || 'root' }}
-      SSH_KEY: ${{ secrets.TRADER_SSH_KEY }}
-      SSH_HOST_KEY: ${{ secrets.TRADER_SSH_HOST_KEY }}
-    steps:
       - name: Check required secrets
+        if: env.DEPLOYS == 'true'
         run: |
           if [ -z "$SSH_KEY" ]; then
             echo "::error::TRADER_SSH_KEY secret is not set — cannot deploy."
@@ -72,6 +60,7 @@ jobs:
           fi
 
       - name: Setup SSH
+        if: env.DEPLOYS == 'true'
         run: |
           umask 077
           mkdir -p ~/.ssh
@@ -88,21 +77,17 @@ jobs:
           fi
           chmod 600 ~/.ssh/deploy_key ~/.ssh/known_hosts
 
-      - name: Download build artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: open-dock-landing-dist
-          path: dist
-
       - name: Verify and pack artifact
+        if: env.DEPLOYS == 'true'
         run: |
           test -f dist/index.html || {
-            echo "::error::dist/index.html missing — artifact is incomplete."
+            echo "::error::dist/index.html missing — build output is incomplete."
             exit 1
           }
           tar -czf "/tmp/open-dock-landing-${GITHUB_SHA}.tar.gz" -C dist .
 
       - name: Upload tarball
+        if: env.DEPLOYS == 'true'
         run: |
           SSH_OPTS="-i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o ConnectTimeout=30"
           scp $SSH_OPTS \
@@ -110,6 +95,7 @@ jobs:
             "$SSH_USER@$SSH_HOST:/tmp/open-dock-landing-${GITHUB_SHA}.tar.gz"
 
       - name: Atomic remote deploy
+        if: env.DEPLOYS == 'true'
         run: |
           SSH_OPTS="-i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o ConnectTimeout=30"
           ssh $SSH_OPTS "$SSH_USER@$SSH_HOST" bash -s -- "$GITHUB_SHA" <<'EOF'
@@ -150,6 +136,7 @@ jobs:
           EOF
 
       - name: Health check
+        if: env.DEPLOYS == 'true'
         run: |
           body=$(curl -fsSL --retry 4 --retry-delay 5 --retry-all-errors --max-time 20 https://dock.ossidev.dk/)
           echo "$body" | grep -q "Open Dock" || {
