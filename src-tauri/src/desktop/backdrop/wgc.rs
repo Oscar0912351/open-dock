@@ -33,8 +33,8 @@ use super::{
     capture::{fail_pending_replies, rect_dims, remove_worker_if_same, WorkerControl},
     capture_protection,
     duplication::{
-        is_device_reset_hr, post_luma_to_widget, post_swapchain_to_ui, should_log_draw_error,
-        MonitorGpuPipeline,
+        clear_draw_failure, draw_retry_pending, is_device_reset_hr, note_draw_failure,
+        post_luma_to_widget, post_swapchain_to_ui, should_log_draw_error, MonitorGpuPipeline,
     },
 };
 
@@ -217,6 +217,34 @@ pub(super) fn wgc_worker_loop(ctrl: Arc<WorkerControl>) {
             break;
         }
 
+        // Ingen ser på og ingen venter på swapchain: slip capture-sessionen og
+        // sov på condvar'en indtil et target vises, resizes eller skifter
+        // tilstand — samme mønster som Dxgi-workeren.
+        {
+            let mut st = ctrl.state.lock();
+            let idle = !st.targets.is_empty()
+                && !st.display_dirty
+                && st.targets.values().all(|t| t.spec.paused)
+                && st.targets.values().all(|t| !t.needs_swapchain);
+            if idle {
+                let taken = capture.take();
+                if taken.is_some() {
+                    drop(st);
+                    drop(taken);
+                    st = ctrl.state.lock();
+                }
+                ctrl.cv.wait_while(&mut st, |s| {
+                    !s.shutdown
+                        && !s.targets.is_empty()
+                        && !s.display_dirty
+                        && s.targets.values().all(|t| t.spec.paused)
+                        && s.targets.values().all(|t| !t.needs_swapchain)
+                });
+                drop(st);
+                continue;
+            }
+        }
+
         if pipeline.is_none() {
             match MonitorGpuPipeline::create(mon_key) {
                 Ok(p) => pipeline = Some(p),
@@ -245,32 +273,44 @@ pub(super) fn wgc_worker_loop(ctrl: Arc<WorkerControl>) {
             }
         }
 
-        if let Some(cap) = capture.as_mut() {
-            cap.refresh_exclusions();
-            if let Ok(frame) = cap.pool.TryGetNextFrame() {
-                if let Ok(size) = frame.ContentSize() {
-                    let (mw, mh) = rect_dims(mon_rect);
-                    if size.Width != mw as i32 || size.Height != mh as i32 {
-                        ctrl.state.lock().display_dirty = true;
+        // Hent kun frames når mindst ét aktivt target faktisk vil tegne; et
+        // target i fejl-backoff holdes ude indtil dets naeste forsoeg er due.
+        let pump_now = Instant::now();
+        let any_wants_frame = {
+            let st = ctrl.state.lock();
+            st.targets
+                .values()
+                .any(|t| !t.spec.paused && !draw_retry_pending(t.draw_retry_at, pump_now))
+        };
+        if any_wants_frame {
+            if let Some(cap) = capture.as_mut() {
+                cap.refresh_exclusions();
+                if let Ok(frame) = cap.pool.TryGetNextFrame() {
+                    if let Ok(size) = frame.ContentSize() {
+                        let (mw, mh) = rect_dims(mon_rect);
+                        if size.Width != mw as i32 || size.Height != mh as i32 {
+                            ctrl.state.lock().display_dirty = true;
+                        }
                     }
-                }
-                match frame_texture(&frame) {
-                    Ok(tex) => {
-                        let mut desc = Default::default();
-                        unsafe { tex.GetDesc(&mut desc) };
-                        if let Some(pipe) = pipeline.as_mut() {
-                            if let Err(err) = pipe.ingest_desktop_frame(&tex, &desc, &[], true) {
-                                log::warn!("WGC frame kunne ikke indlæses: {err}");
-                            }
-                            let mut st = ctrl.state.lock();
-                            for target in st.targets.values_mut() {
-                                if !target.spec.paused {
-                                    target.needs_redraw = true;
+                    match frame_texture(&frame) {
+                        Ok(tex) => {
+                            let mut desc = Default::default();
+                            unsafe { tex.GetDesc(&mut desc) };
+                            if let Some(pipe) = pipeline.as_mut() {
+                                if let Err(err) = pipe.ingest_desktop_frame(&tex, &desc, &[], true)
+                                {
+                                    log::warn!("WGC frame kunne ikke indlæses: {err}");
+                                }
+                                let mut st = ctrl.state.lock();
+                                for target in st.targets.values_mut() {
+                                    if !target.spec.paused {
+                                        target.needs_redraw = true;
+                                    }
                                 }
                             }
                         }
+                        Err(err) => log::warn!("WGC frame-surface kunne ikke læses: {err}"),
                     }
-                    Err(err) => log::warn!("WGC frame-surface kunne ikke læses: {err}"),
                 }
             }
         }
@@ -298,6 +338,7 @@ pub(super) fn wgc_worker_loop(ctrl: Arc<WorkerControl>) {
                     match result {
                         Ok(sc) => {
                             t.swap_chain = Some(sc.clone());
+                            clear_draw_failure(t);
                             t.needs_swapchain = false;
                             t.needs_redraw = true;
                             post_swapchain_to_ui(hwnd, gen_id, sc.clone());
@@ -322,8 +363,11 @@ pub(super) fn wgc_worker_loop(ctrl: Arc<WorkerControl>) {
             st.targets
                 .iter()
                 .filter_map(|(&hwnd, t)| {
-                    (!t.spec.paused && t.needs_redraw && t.swap_chain.is_some())
-                        .then_some((hwnd, t.swapchain_gen))
+                    (!t.spec.paused
+                        && t.needs_redraw
+                        && t.swap_chain.is_some()
+                        && !draw_retry_pending(t.draw_retry_at, now))
+                    .then_some((hwnd, t.swapchain_gen))
                 })
                 .collect()
         };
@@ -358,11 +402,17 @@ pub(super) fn wgc_worker_loop(ctrl: Arc<WorkerControl>) {
                         t.needs_redraw = false;
                         t.last_redraw_at = Some(now);
                         t.luma_dirty = true;
+                        t.last_draw_err = None;
+                        clear_draw_failure(t);
                     }
                     Err(hr) => {
-                        reset |= is_device_reset_hr(hr);
-                        if should_log_draw_error(&mut t.last_draw_err, hr) {
-                            log::warn!("CaptureWgc draw fejlede for widget {hwnd}: {hr:?}");
+                        if is_device_reset_hr(hr) {
+                            reset = true;
+                            if should_log_draw_error(&mut t.last_draw_err, hr) {
+                                log::warn!("CaptureWgc draw fejlede for widget {hwnd}: {hr:?}");
+                            }
+                        } else {
+                            note_draw_failure(t, hr, now, "CaptureWgc", hwnd);
                         }
                     }
                 }

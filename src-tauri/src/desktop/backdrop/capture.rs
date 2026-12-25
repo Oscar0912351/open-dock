@@ -15,10 +15,12 @@ use windows::Win32::{
     Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory2, IDXGISwapChain1},
 };
 
-use super::duplication::{monitor_worker_loop, TargetRuntime};
+use super::duplication::{clear_draw_failure, monitor_worker_loop, TargetRuntime};
 
 #[cfg(test)]
-use super::duplication::{acquire_min_interval, redraw_wait_ms, target_min_interval};
+use super::duplication::{
+    acquire_min_interval, draw_retry_delay, draw_retry_pending, redraw_wait_ms, target_min_interval,
+};
 #[cfg(test)]
 use super::hdr::{sdr_white_scale_from_raw, HdrToSdrConverter};
 
@@ -444,6 +446,7 @@ pub fn register_sync(spec: CaptureTargetSpec) -> Result<Option<SendSwapChain>, S
             existing.spec = spec;
             existing.rect_changed_at = now;
             existing.needs_redraw = true;
+            clear_draw_failure(existing);
             if existing.phys_w == phys_w
                 && existing.phys_h == phys_h
                 && existing.swap_chain.is_some()
@@ -471,6 +474,8 @@ pub fn register_sync(spec: CaptureTargetSpec) -> Result<Option<SendSwapChain>, S
                     first_drawn: false,
                     logged_first_present: false,
                     last_draw_err: None,
+                    draw_failures: 0,
+                    draw_retry_at: None,
                     last_redraw_at: None,
                     rect_changed_at: now,
                     pending_reply: Some(reply_tx),
@@ -551,6 +556,8 @@ pub fn update_nonblocking(spec: CaptureTargetSpec) {
                 first_drawn: false,
                 logged_first_present: false,
                 last_draw_err: None,
+                draw_failures: 0,
+                draw_retry_at: None,
                 last_redraw_at: None,
                 rect_changed_at: now,
                 pending_reply: None,
@@ -579,6 +586,7 @@ pub fn update_nonblocking(spec: CaptureTargetSpec) {
             }
             t.spec = spec;
             t.needs_redraw = true;
+            clear_draw_failure(t);
             t.rect_changed_at = now;
             st.last_drag_at = Some(now);
             ctrl.cv.notify_all();
@@ -601,6 +609,7 @@ pub fn update_params_nonblocking(widget_hwnd: isize, sigma: f32, sat: f32) {
         t.spec.sigma = sigma;
         t.spec.sat = sat;
         t.needs_redraw = true;
+        clear_draw_failure(t);
         t.rect_changed_at = Instant::now();
         st.last_drag_at = Some(Instant::now());
         ctrl.cv.notify_all();
@@ -623,6 +632,7 @@ pub fn set_paused(widget_hwnd: isize, paused: bool) {
             t.spec.paused = paused;
             if !paused {
                 t.needs_redraw = true;
+                clear_draw_failure(t);
                 t.rect_changed_at = Instant::now();
                 st.last_drag_at = Some(Instant::now());
             }
@@ -646,6 +656,7 @@ pub fn set_game_overlay(widget_hwnd: isize, active: bool) {
         if t.game_overlay != active {
             t.game_overlay = active;
             t.needs_redraw = true;
+            clear_draw_failure(t);
             ctrl.cv.notify_all();
         }
     }
@@ -669,6 +680,7 @@ pub fn request_redraw(widget_hwnd: isize) {
     if let Some(t) = st.targets.get_mut(&widget_hwnd) {
         t.needs_redraw = true;
         t.first_drawn = false;
+        clear_draw_failure(t);
         t.rect_changed_at = now;
         st.last_drag_at = Some(now);
         ctrl.cv.notify_all();
@@ -869,6 +881,35 @@ mod tests {
             Some(0)
         );
         assert_eq!(pick_monitor_index(&[], r(0, 0, 100, 100)), None);
+    }
+
+    #[test]
+    fn draw_retry_backs_off_to_a_cap() {
+        let expected = [
+            Duration::from_millis(250),
+            Duration::from_millis(250),
+            Duration::from_millis(500),
+            Duration::from_millis(1000),
+            Duration::from_millis(2000),
+            Duration::from_millis(4000),
+            Duration::from_secs(5),
+            Duration::from_secs(5),
+            Duration::from_secs(5),
+        ];
+        for (failures, delay) in expected.into_iter().enumerate() {
+            assert_eq!(draw_retry_delay(failures as u32), delay);
+        }
+        let now = Instant::now();
+        assert!(!draw_retry_pending(None, now));
+        assert!(draw_retry_pending(
+            Some(now + Duration::from_millis(200)),
+            now
+        ));
+        assert!(!draw_retry_pending(Some(now), now));
+        assert!(!draw_retry_pending(
+            Some(now - Duration::from_millis(1)),
+            now
+        ));
     }
 
     #[test]
