@@ -77,6 +77,8 @@ pub(super) struct TargetRuntime {
     pub(super) first_drawn: bool,
     pub(super) logged_first_present: bool,
     pub(super) last_draw_err: Option<(HRESULT, Instant)>,
+    pub(super) draw_failures: u32,
+    pub(super) draw_retry_at: Option<Instant>,
     pub(super) last_redraw_at: Option<Instant>,
     pub(super) rect_changed_at: Instant,
     pub(super) pending_reply: Option<SyncSender<Result<SendSwapChain, String>>>,
@@ -865,6 +867,48 @@ pub(super) fn should_log_draw_error(last: &mut Option<(HRESULT, Instant)>, hr: H
     log_it
 }
 
+/// Foerste pause foer et nyt draw-forsoeg efter en fejl, der ikke er en
+/// enheds-reset. Fordobles pr. fejl op til [`DRAW_RETRY_MAX`], saa en
+/// vedvarende fejl koster et forsoeg hvert par sekunder i stedet for et pr.
+/// frame.
+pub(super) const DRAW_RETRY_MIN: Duration = Duration::from_millis(250);
+pub(super) const DRAW_RETRY_MAX: Duration = Duration::from_secs(5);
+
+pub(super) fn draw_retry_delay(failures: u32) -> Duration {
+    let exp = failures.saturating_sub(1).min(5);
+    DRAW_RETRY_MIN
+        .saturating_mul(1_u32 << exp)
+        .min(DRAW_RETRY_MAX)
+}
+
+/// Sand mens et fejlet target venter paa sit naeste draw-forsoeg.
+pub(super) fn draw_retry_pending(retry_at: Option<Instant>, now: Instant) -> bool {
+    retry_at.is_some_and(|at| now < at)
+}
+
+/// Registrer et draw-fejl (ikke enheds-reset): tael fejlen, log ho/jst hvert
+/// 5. s og saet ventetiden foer naeste forsoeg.
+pub(super) fn note_draw_failure(
+    t: &mut TargetRuntime,
+    hr: HRESULT,
+    now: Instant,
+    label: &str,
+    hwnd: isize,
+) {
+    if should_log_draw_error(&mut t.last_draw_err, hr) {
+        log::warn!("{label} draw fejlede for widget {hwnd}: {hr:?}");
+    }
+    t.draw_failures = t.draw_failures.saturating_add(1);
+    t.draw_retry_at = Some(now + draw_retry_delay(t.draw_failures));
+}
+
+/// Ryd fejl-backoff efter et vellykket draw eller en grund til at proeve straks
+/// (vist igen, resize, nye parametre, ny swapchain).
+pub(super) fn clear_draw_failure(t: &mut TargetRuntime) {
+    t.draw_failures = 0;
+    t.draw_retry_at = None;
+}
+
 pub(super) fn is_device_reset_hr(hr: HRESULT) -> bool {
     hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET || hr == D2DERR_RECREATE_TARGET
 }
@@ -1038,7 +1082,12 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
                 let min_wait = st
                     .targets
                     .values()
-                    .filter(|t| !t.spec.paused && t.needs_redraw && t.swap_chain.is_some())
+                    .filter(|t| {
+                        !t.spec.paused
+                            && t.needs_redraw
+                            && t.swap_chain.is_some()
+                            && !draw_retry_pending(t.draw_retry_at, now)
+                    })
                     .map(|t| {
                         let min_int = target_min_interval(t.rect_changed_at, t.game_overlay, now);
                         redraw_wait_ms(
@@ -1392,11 +1441,10 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
                             drop(st);
                             continue 'outer;
                         }
+                        let now = Instant::now();
                         let mut st = ctrl.state.lock();
                         if let Some(t) = st.targets.get_mut(&hwnd) {
-                            if should_log_draw_error(&mut t.last_draw_err, hr) {
-                                log::warn!("CaptureD2d draw fejlede for widget {hwnd}: {hr:?}");
-                            }
+                            note_draw_failure(t, hr, now, "CaptureD2d", hwnd);
                         }
                     }
 
@@ -1405,6 +1453,7 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
                         if let Some(t) = st.targets.get_mut(&hwnd) {
                             if t.swapchain_gen == gen_id {
                                 t.swap_chain = Some(sc.clone());
+                                clear_draw_failure(t);
                                 if initial_drawn {
                                     t.needs_redraw = false;
                                     t.first_drawn = true;
@@ -1466,7 +1515,10 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
                 st.targets
                     .iter()
                     .filter_map(|(&hwnd, t)| {
-                        if t.spec.paused || !t.needs_redraw {
+                        if t.spec.paused
+                            || !t.needs_redraw
+                            || draw_retry_pending(t.draw_retry_at, now)
+                        {
                             return None;
                         }
                         let sc = t.swap_chain.as_ref()?;
@@ -1507,6 +1559,7 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
                                 t.first_drawn = true;
                                 t.luma_dirty = true;
                                 t.last_draw_err = None;
+                                clear_draw_failure(t);
                                 // Step-6-starttidspunktet (før tegning), så
                                 // måle-skævhed ikke halverer redraw-raten.
                                 t.last_redraw_at = Some(now);
@@ -1526,9 +1579,7 @@ pub(super) fn monitor_worker_loop(ctrl: Arc<WorkerControl>) {
                         }
                         let mut st = ctrl.state.lock();
                         if let Some(t) = st.targets.get_mut(&hwnd) {
-                            if should_log_draw_error(&mut t.last_draw_err, hr) {
-                                log::warn!("CaptureD2d draw fejlede for widget {hwnd}: {hr:?}");
-                            }
+                            note_draw_failure(t, hr, now, "CaptureD2d", hwnd);
                         }
                     }
                 }
