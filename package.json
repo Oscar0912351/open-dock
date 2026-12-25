@@ -16,7 +16,7 @@
     "test": "vitest run",
     "bench:languages": "node benchmarks/run.mjs",
     "test:watch": "vitest",
-    "lint": "eslint .",
+    "lint": "eslint . --cache --cache-strategy content --cache-location node_modules/.cache/eslint/",
     "typecheck": "tsc --noEmit",
     "bindings": "cd src-tauri && cargo test export_bindings",
     "tauri": "tauri",

@@ -25,7 +25,8 @@ export default defineConfig({
     },
   },
   test: {
-    environment: "jsdom",
+    // Component tests opt in with `// @vitest-environment jsdom`; the rest is pure logic.
+    environment: "node",
     include: ["src/**/*.test.{ts,tsx}"],
     setupFiles: ["src/test/setup.ts"],
   },
