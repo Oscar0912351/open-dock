@@ -1,85 +1,91 @@
-import { useState } from "react";
-import { Story, Tour, Icon } from "./components/Story";
-import { Setups } from "./components/Setups";
-import { DOWNLOAD, REPO, useRelease } from "./lib/hooks";
-import { SPRITE } from "./lib/sprite";
-import { copy } from "./shared/i18n/da";
-import logo from "./assets/logo.png";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { WeatherSprite } from "../../src/shared/icons/WeatherSprite";
+import { allWindows, anyOpen, type WindowId, type Windows, type WindowState } from "./lib/windows";
+import { WALLS, wallForHour, type WallId } from "./scene/walls";
+import { Desktop } from "./sections/Desktop";
+import { DockSection } from "./sections/Dock";
+import { Ending, Faq } from "./sections/Faq";
+import { WidgetIndex } from "./sections/Index";
+import { Quiet } from "./sections/Quiet";
+import { Taskbar } from "./sections/Taskbar";
+import { da } from "./shared/i18n/da";
 
-export function Download() {
-  return (
-    <a className="button primary" href={DOWNLOAD}>
-      <svg width="17" height="17" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-        <path d="M0 0h9v9H0zM11 0h9v9h-9zM0 11h9v9H0zM11 11h9v9h-9z" />
-      </svg>
-      {copy.windows}
-    </a>
-  );
-}
+/** Vinduerne falder af sig selv kort efter, at billedet er hentet. */
+const DROP_AFTER_MS = 1400;
+
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export default function App() {
-  const { data } = useRelease();
-  const [tour, setTour] = useState(false);
+  const [wallId, setWallId] = useState<WallId>(() => wallForHour(new Date().getHours()));
+  const [windows, setWindows] = useState<Windows>(() => allWindows(reducedMotion() ? "min" : "open"));
+  const touched = useRef(false);
+  const wall = WALLS[wallId];
+
+  const onSet = useCallback((id: WindowId, state: WindowState) => {
+    touched.current = true;
+    setWindows((prev) => ({ ...prev, [id]: state }));
+  }, []);
+  const clear = useCallback(() => {
+    touched.current = true;
+    setWindows((prev) =>
+      Object.fromEntries(Object.entries(prev).map(([id, state]) => [id, state === "open" ? "min" : state])) as Windows);
+  }, []);
+  const toggle = useCallback(() => {
+    touched.current = true;
+    setWindows((prev) => (anyOpen(prev)
+      ? (Object.fromEntries(Object.entries(prev).map(([id, state]) => [id, state === "open" ? "min" : state])) as Windows)
+      : allWindows("open")));
+  }, []);
+
+  useEffect(() => {
+    let timer = 0;
+    let gone = false;
+    const image = new Image();
+    image.src = wall.src;
+    void image.decode().catch(() => {}).then(() => {
+      if (gone) return;
+      timer = window.setTimeout(() => {
+        if (!touched.current) setWindows(allWindows("min"));
+      }, DROP_AFTER_MS);
+    });
+    return () => {
+      gone = true;
+      window.clearTimeout(timer);
+    };
+    // Kun ved indlæsning; et senere baggrundsskift må ikke rydde skrivebordet.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "d" || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest("input:not([type=radio]), textarea, select, [contenteditable='true']")) return;
+      toggle();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toggle]);
+
+  useEffect(() => {
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(document.querySelector(".site")!).getPropertyValue("--paper").trim());
+  }, [wallId]);
 
   return (
-    <>
-      <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden="true" dangerouslySetInnerHTML={{ __html: SPRITE }} />
-      <a className="skip" href="#content">{copy.skip}</a>
-      <header className="top">
-        <a className="brand" href="#top">
-          <svg width="28" height="28" viewBox="0 0 28 28" fill="currentColor" aria-hidden="true">
-            <rect width="12.5" height="12.5" rx="3"/><rect x="15.5" width="12.5" height="12.5" rx="3"/>
-            <rect y="15.5" width="28" height="12.5" rx="3"/>
-          </svg>
-          Open Dock
-        </a>
-        <nav aria-label={copy.nav}>
-          <a href="#widgets">{copy.widgets}</a>
-          <a href="#faq">{copy.questions}</a>
-          <a href={REPO}>GitHub <Icon name="external" size={16} /></a>
-          <a className="button glass-button" href={DOWNLOAD}><Icon name="download" size={16} />{copy.download}</a>
-        </nav>
-      </header>
-      <main id="content">
-        <Story>
-          <h1>{copy.title[0]}<br />{copy.title[1]}</h1>
-          <p className="intro">{copy.intro}</p>
-          <div className="actions">
-            <Download />
-            <button type="button" className="button glass-button" onClick={() => setTour(true)} aria-haspopup="dialog">
-              <Icon name="play" size={18}/>{copy.show}
-            </button>
-          </div>
-          <p className="meta-line">{copy.meta}</p>
-        </Story>
-        <Setups />
-        <section className="faq wrap" id="faq" aria-labelledby="questions">
-          <h2 id="questions">{copy.questions}</h2>
-          <div>
-            {copy.faq.map(([q, a]) => (
-              <details key={q}>
-                <summary>{q}<Icon name="plus" /></summary>
-                <p>{a}</p>
-              </details>
-            ))}
-          </div>
-        </section>
-        <section className="final" aria-label="Open Dock">
-          <img src={logo} width={72} height={72} alt="" loading="lazy" />
-          <h2>Open Dock</h2>
-          <Download />
-          <p className="meta-line">
-            {data ? [`v${data.version}`, data.sizeMb && `${data.sizeMb} MB`, data.published].filter(Boolean).join(" · ") : copy.meta}
-          </p>
-        </section>
+    <div className="site" id="top" data-wall={wallId}>
+      <WeatherSprite />
+      <a className="skip" href="#indhold">{da.skip}</a>
+      <main>
+        <Desktop wall={wallId} onWall={setWallId} windows={windows} onSet={onSet} onToggle={toggle} />
+        <div id="indhold" tabIndex={-1}>
+          <WidgetIndex wall={wall} />
+          <DockSection wall={wall} />
+          <Quiet wall={wall} />
+          <Faq />
+        </div>
       </main>
-      <footer className="foot wrap">
-        <a href="#top">Open Dock ↑</a>
-        <a href={`${REPO}/releases`}>{copy.versions}</a>
-        <a href={`${REPO}/blob/main/LICENSE`}>{copy.license}</a>
-        <a href={`${REPO}#readme`}>{copy.guide}</a>
-      </footer>
-      {tour && <Tour onClose={() => setTour(false)} />}
-    </>
+      <Ending />
+      <Taskbar windows={windows} onSet={onSet} onClear={clear} />
+    </div>
   );
 }

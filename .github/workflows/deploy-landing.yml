@@ -5,10 +5,14 @@ on:
     branches: [main]
     paths:
       - 'landing/**'
+      - 'src/widget/**'
+      - 'src/shared/**'
       - '.github/workflows/deploy-landing.yml'
   pull_request:
     paths:
       - 'landing/**'
+      - 'src/widget/**'
+      - 'src/shared/**'
       - '.github/workflows/deploy-landing.yml'
   workflow_dispatch:
 
