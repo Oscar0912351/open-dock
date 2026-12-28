@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { Download } from "../components";
 import { REPO, useRelease } from "../lib/hooks";
 import { da } from "../shared/i18n/da";
@@ -22,7 +23,7 @@ export function Ending() {
   const release = useRelease();
   return (
     <footer className="ending">
-      <h2>{da.ending.title.map((part) => <span key={part}>{part} </span>)}</h2>
+      <h2>{da.ending.title.map((part) => <Fragment key={part}><span>{part}</span> </Fragment>)}</h2>
       <Download />
       <p>{release ? da.ending.release(release.version, release.sizeMb, release.published) : da.ending.fallback}</p>
       <ul>

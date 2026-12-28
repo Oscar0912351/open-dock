@@ -1,6 +1,4 @@
 import alpenglow from "../assets/alpenglow.webp";
-import earth from "../assets/earth-night.webp";
-import glacier from "../assets/glacier-summit.webp";
 import { CONTOURS } from "./contours";
 
 export type WallId = keyof typeof CONTOURS;
@@ -19,9 +17,7 @@ export interface Wall {
 }
 
 export const WALLS: Record<WallId, Wall> = {
-  "glacier-summit": { id: "glacier-summit", src: glacier, width: 2048, height: 1356, peakX: 935 / 2048, offset: -0.44, bite: 0.3 },
   alpenglow: { id: "alpenglow", src: alpenglow, width: 1672, height: 941, peakX: 1040 / 1672, offset: 0.44, bite: 0.3 },
-  "earth-night": { id: "earth-night", src: earth, width: 2048, height: 1362, peakX: 0.5, offset: 0, bite: 0.2 },
 };
 
 export interface World {

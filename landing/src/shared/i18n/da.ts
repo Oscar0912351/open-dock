@@ -8,10 +8,9 @@ export const da = {
     title: "Et smukkere skrivebord.",
     intro: "Ur, musik, vejr og noter direkte på din baggrund i Windows.",
   },
-  film: {
+  scenes: {
     music: "Din musik, uden at skifte vindue.",
     weather: "Vejret, før du kigger ud.",
-    system: "Din pc, i ét blik.",
     all: "Alt det vigtige, samlet ét sted.",
   },
   faq: {

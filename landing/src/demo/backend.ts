@@ -32,7 +32,7 @@ function setMedia(patch: Partial<MediaSnapshot>) {
   void emit("provider://media", mediaState);
 }
 
-export function setPlaying(playing: boolean) {
+function setPlaying(playing: boolean) {
   setMedia({ status: playing ? "playing" : "paused" });
 }
 

@@ -120,7 +120,7 @@ export function discord(): DiscordSnapshot {
     ],
     selfMute: false,
     selfDeaf: false,
-    canControlVoice: true,
+    canControlVoice: false,
     callStartedAt: Date.now() - 754_000,
     updatedAt: Date.now(),
   };

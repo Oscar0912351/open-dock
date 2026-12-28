@@ -13,7 +13,7 @@ export function Mark({ size = 20 }: { size?: number }) {
 
 export function Download() {
   return (
-    <a className="btn btn-primary" href={DOWNLOAD}>
+    <a className="btn" href={DOWNLOAD}>
       <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
         <path d="M0 0h9v9H0zM11 0h9v9h-9zM0 11h9v9H0zM11 11h9v9h-9z" />
       </svg>

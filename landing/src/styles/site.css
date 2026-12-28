@@ -8,10 +8,6 @@ html {
   background: #000;
   color-scheme: dark;
 }
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation: none;
-}
 
 .site {
   --ink: #fff;
@@ -103,21 +99,17 @@ html {
   transform: scale(1.03);
 }
 
-/* ── Filmen ─────────────────────────────────────────────────────────── */
+/* ── Åbningen ───────────────────────────────────────────────────────── */
 
-.film {
+.f-hero {
   position: relative;
-}
-.f-stage {
-  position: sticky;
-  top: 0;
   height: 100svh;
+  min-height: 560px;
   overflow: hidden;
-  background: #000;
 }
 .f-camera,
 .f-layer,
-.f-fill {
+.f-grade {
   position: absolute;
   inset: 0;
 }
@@ -128,27 +120,10 @@ html {
 .f-layer .f-mirror {
   transform: scaleY(-1);
 }
-.f-fill {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  opacity: 0;
-  pointer-events: none;
-}
-.f-soft {
-  inset: -8%;
-  width: 116%;
-  height: 116%;
-  filter: blur(28px);
-}
-.f-dim {
-  background: #030a18;
-}
 .f-grade {
-  opacity: 1;
   background:
     radial-gradient(120% 90% at 50% 42%, transparent 45%, rgba(0, 0, 0, 0.42)),
-    linear-gradient(rgba(0, 0, 0, 0.28), transparent 18%, transparent 52%, rgba(0, 0, 0, 0.62));
+    linear-gradient(rgba(0, 0, 0, 0.28), transparent 18%, transparent 52%, rgba(0, 0, 0, 0.62) 88%, #000);
 }
 
 .f-clock {
@@ -179,17 +154,12 @@ html {
   text-align: center;
 }
 
-.f-title,
-.f-chapter,
-.f-caption {
+.f-title {
   position: absolute;
   inset-inline: 0;
-  text-align: center;
-  opacity: var(--o, 1);
-}
-.f-title {
   bottom: 8svh;
   padding-inline: 20px;
+  text-align: center;
 }
 .f-title h1 {
   font-size: clamp(36px, 4.6vw, 76px);
@@ -202,45 +172,86 @@ html {
   text-wrap: balance;
 }
 
-/* Gennemsigtigheden ligger på teksten og selve widgetten; på en forælder ville den slå glasset fra. */
-.f-chapter {
-  inset-block: 0;
+/* ── Scenerne ───────────────────────────────────────────────────────── */
+
+.f-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 12px;
+}
+.f-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 5vh;
-  opacity: 1;
-  --o: 0;
+  gap: 44px;
+  height: clamp(520px, 82svh, 860px);
+  overflow: hidden;
+  border-radius: 24px;
+  text-align: center;
 }
-.f-chapter h2,
-.f-caption h2,
-h2.f-caption {
-  font-size: clamp(26px, 2.7vw, 44px);
+.f-panel > img,
+.f-all > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
-.f-chapter h2 {
-  opacity: var(--o);
+.f-panel > img {
+  filter: brightness(0.62);
 }
-.f-caption {
-  --o: 0;
+.f-panel > .f-soft {
+  inset: -8%;
+  width: 116%;
+  height: 116%;
+  filter: blur(28px) brightness(0.8);
+}
+.f-panel > :not(img),
+.f-all > :not(img) {
+  position: relative;
+}
+.f-panel h2 {
   padding-inline: 20px;
+  font-size: clamp(24px, 2.2vw, 36px);
 }
-.f-caption.f-all {
-  bottom: 6svh;
+.f-all {
+  position: relative;
+  padding: 18vh 20px 14vh;
+  overflow: hidden;
+  text-align: center;
 }
-.f-caption.f-all p {
-  margin-top: 10px;
+/* Billedet toner ud i siden både over og under. */
+.f-all > img {
+  -webkit-mask-image: linear-gradient(transparent, #000 25%, #000 70%, transparent);
+  mask-image: linear-gradient(transparent, #000 25%, #000 70%, transparent);
+}
+.f-all h2 {
+  font-size: clamp(30px, 4vw, 64px);
+}
+.f-all > p {
   color: var(--soft);
   font-size: 14px;
 }
 .f-grid {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  --o: 0;
+  margin: 64px auto 32px;
 }
 .f-cell {
   position: absolute;
+}
+@media (max-width: 800px) {
+  .f-pair {
+    grid-template-columns: 1fr;
+  }
+  .f-panel {
+    height: 420px;
+    gap: 32px;
+  }
+  .f-grid {
+    margin-block: 40px 24px;
+  }
 }
 
 /* ── Appens widgets ─────────────────────────────────────────────────── */
@@ -256,22 +267,21 @@ h2.f-caption {
   width: calc(var(--base-w) * var(--u));
   height: calc(var(--base-h) * var(--u));
 }
-/* Baggrunden bevæger sig, så glasset slører det, der faktisk er bag det. */
+/* Glasset slører det, der faktisk ligger bag det, i stedet for appens tapetplade. */
 .demo .glass-anchor-layer {
   display: none;
 }
 .demo .widget {
-  opacity: var(--o, 1) !important;
   -webkit-backdrop-filter: blur(calc(26 * var(--u))) saturate(1.35);
   backdrop-filter: blur(calc(26 * var(--u))) saturate(1.35);
 }
 
-/* ── Efter filmen ───────────────────────────────────────────────────── */
+/* ── Spørgsmål og slutning ───────────────────────────────────────────────────── */
 
 .faq {
   width: min(720px, 100% - 40px);
   margin: 0 auto;
-  padding: 24vh 0 0;
+  padding: 14vh 0 0;
 }
 .faq h2 {
   margin-bottom: 40px;
@@ -289,6 +299,10 @@ h2.f-caption {
   font-size: 19px;
   list-style: none;
   cursor: pointer;
+}
+/* Rammen må ikke skære gennem svaret under spørgsmålet. */
+.faq summary:focus-visible {
+  outline-offset: 0;
 }
 .faq summary::-webkit-details-marker {
   display: none;
@@ -311,7 +325,7 @@ h2.f-caption {
 }
 
 .ending {
-  padding: 28vh 20px 48px;
+  padding: 22vh 20px 48px;
   text-align: center;
 }
 .ending h2 {
@@ -330,7 +344,7 @@ h2.f-caption {
   display: flex;
   justify-content: center;
   gap: 28px;
-  margin-top: 22vh;
+  margin-top: 16vh;
   color: var(--soft);
   font-size: 14px;
   list-style: none;
@@ -343,20 +357,14 @@ h2.f-caption {
 
 @media (prefers-reduced-motion: no-preference) {
   .f-camera {
-    animation: settle 3.6s var(--out) backwards;
+    animation: settle 2.2s var(--out) backwards;
   }
   .f-clock {
-    animation: rise 2.8s 0.35s var(--out) backwards;
+    animation: rise 1.8s 0.1s var(--out) backwards;
   }
   .f-title > *,
   .f-top {
-    animation: appear 1.6s 1.3s ease-out backwards;
-  }
-  .f-title > p {
-    animation-delay: 1.5s;
-  }
-  .f-title > a {
-    animation-delay: 1.7s;
+    animation: appear 0.8s 0.4s ease-out backwards;
   }
 }
 @keyframes settle {
