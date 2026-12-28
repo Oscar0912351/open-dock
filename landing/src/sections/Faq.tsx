@@ -22,11 +22,7 @@ export function Ending() {
   const release = useRelease();
   return (
     <footer className="ending">
-      <h2>
-        {da.ending.title.map((line) => (
-          <span key={line}>{line} </span>
-        ))}
-      </h2>
+      <h2>{da.ending.title.map((part) => <span key={part}>{part} </span>)}</h2>
       <Download />
       <p>{release ? da.ending.release(release.version, release.sizeMb, release.published) : da.ending.fallback}</p>
       <ul>

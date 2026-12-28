@@ -57,7 +57,6 @@ function mediaControl(action: MediaAction) {
 
 const timers = new Map<string, TimerItem[]>();
 const finishing = new Map<string, number>();
-const timerListeners = new Set<() => void>();
 let serial = 0;
 
 function newTimer(label: string, durationMs: number): TimerItem {
@@ -78,7 +77,7 @@ function newTimer(label: string, durationMs: number): TimerItem {
 function timerList(id: string): TimerListSnapshot {
   let items = timers.get(id);
   if (!items) {
-    items = id === "demo-timer" ? [newTimer("Pasta", 9 * 60_000)] : [];
+    items = id === "demo-timer" ? [newTimer("Pasta", 9 * 60_000), newTimer("Vasketøj", 42 * 60_000)] : [];
     timers.set(id, items);
     items.forEach((item) => schedule(id, item));
   }
@@ -99,7 +98,6 @@ function schedule(id: string, item: TimerItem) {
 function publishTimers(id: string, items: TimerItem[]) {
   timers.set(id, items);
   void emit("timer://state", timerList(id));
-  timerListeners.forEach((listener) => listener());
 }
 
 function updateTimer(id: string, itemId: string, change: (item: TimerItem) => TimerItem) {
@@ -126,17 +124,10 @@ export function clearTimers(id: string) {
   publishTimers(id, []);
 }
 
-export const timerCount = (id: string) => timers.get(id)?.length ?? 0;
-
-export function onTimersChanged(listener: () => void) {
-  timerListeners.add(listener);
-  return () => void timerListeners.delete(listener);
-}
-
 /* ── Noter ──────────────────────────────────────────────────────────── */
 
 const notes = new Map<string, string>();
-const DEMO_NOTE = "- [x] Hent pakken\n- [ ] Ring til tandlægen\n- [ ] Vand planterne";
+const DEMO_NOTE = "- [x] Hent pakken\n- [ ] Ring til tandlægen\n- [ ] Vand planterne\n- [ ] Køb kaffebønner\n- [ ] Book togbilletter\n- [ ] Svar Jonas";
 
 /* ── Kommandoer ─────────────────────────────────────────────────────── */
 

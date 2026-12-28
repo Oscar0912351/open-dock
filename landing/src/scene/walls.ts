@@ -1,19 +1,13 @@
 import alpenglow from "../assets/alpenglow.webp";
 import earth from "../assets/earth-night.webp";
 import glacier from "../assets/glacier-summit.webp";
-import alpenglowThumb from "../assets/thumb-alpenglow.webp";
-import earthThumb from "../assets/thumb-earth-night.webp";
-import glacierThumb from "../assets/thumb-glacier-summit.webp";
-import { da } from "../shared/i18n/da";
 import { CONTOURS } from "./contours";
 
 export type WallId = keyof typeof CONTOURS;
 
 export interface Wall {
   id: WallId;
-  name: string;
   src: string;
-  thumb: string;
   width: number;
   height: number;
   /** Hvor i billedet (0..1) uret står bedst. */
@@ -22,24 +16,13 @@ export interface Wall {
   offset: number;
   /** Hvor stor en del af cifrene horisonten højst skjuler. */
   bite: number;
-  /** Glasset widgets viser som standard: hvid tekst forsvinder på neutralt glas over en lys himmel. */
-  glass: "aurora" | "laerk";
-  /** Billedets lyshed bag widgets; styrer appens mørke eller lyse blæk. */
-  luma: number;
-  /** Lodret udsnit (0..1) bag widgets længere nede på siden; lys himmel undgås. */
-  focus: number;
 }
 
 export const WALLS: Record<WallId, Wall> = {
-  "glacier-summit": { id: "glacier-summit", name: da.walls.glacier, src: glacier, thumb: glacierThumb, width: 2048, height: 1356, peakX: 935 / 2048, offset: -0.44, bite: 0.3, luma: 0.9, glass: "laerk", focus: 0.9 },
-  alpenglow: { id: "alpenglow", name: da.walls.alpenglow, src: alpenglow, thumb: alpenglowThumb, width: 1672, height: 941, peakX: 1040 / 1672, offset: 0.44, bite: 0.3, luma: 0.22, glass: "aurora", focus: 0.5 },
-  "earth-night": { id: "earth-night", name: da.walls.earth, src: earth, thumb: earthThumb, width: 2048, height: 1362, peakX: 0.5, offset: 0, bite: 0.2, luma: 0.04, glass: "aurora", focus: 0.5 },
+  "glacier-summit": { id: "glacier-summit", src: glacier, width: 2048, height: 1356, peakX: 935 / 2048, offset: -0.44, bite: 0.3 },
+  alpenglow: { id: "alpenglow", src: alpenglow, width: 1672, height: 941, peakX: 1040 / 1672, offset: 0.44, bite: 0.3 },
+  "earth-night": { id: "earth-night", src: earth, width: 2048, height: 1362, peakX: 0.5, offset: 0, bite: 0.2 },
 };
-
-export function wallForHour(hour: number): WallId {
-  if (hour >= 6 && hour < 16) return "glacier-summit";
-  return hour >= 16 && hour < 21 ? "alpenglow" : "earth-night";
-}
 
 export interface World {
   left: number;

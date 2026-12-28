@@ -27,7 +27,7 @@ export function trackAt(index: number) {
 export function media(): MediaSnapshot {
   return {
     ...trackAt(0),
-    status: "paused",
+    status: "playing",
     source: "Spotify",
     featuring: [],
     positionMs: 74_000,
@@ -41,7 +41,7 @@ export function media(): MediaSnapshot {
     repeat: "none",
     availableSources: ["Spotify", "VLC"],
     sessions: [
-      { source: "Spotify", title: "Clair de lune", artist: "Claude Debussy", status: "paused" },
+      { source: "Spotify", title: "Clair de lune", artist: "Claude Debussy", status: "playing" },
       { source: "VLC", title: "Morgenstemning", artist: "Edvard Grieg", status: "paused" },
     ],
   };
@@ -116,7 +116,6 @@ export function discord(): DiscordSnapshot {
     participants: [
       person("1", "Mikkel", { speaking: true }),
       person("2", "Sara"),
-      person("3", "Jonas", { muted: true }),
       person("4", "Freja", { isSelf: true }),
     ],
     selfMute: false,
@@ -137,7 +136,6 @@ export function agents(): AgentsSnapshot {
     sessions: [
       session("claude-code", "Claude Code", { title: "Ret betalingsflowet", project: "webshop", status: "working", todo: { done: 3, total: 5, current: "Kører tests" } }),
       session("codex", "Codex", { title: "Opdatér afhængigheder", project: "api", status: "waiting", detail: "Stiller et spørgsmål" }),
-      session("cursor", "Cursor", { title: "Ny forside", project: "portfolio", lastActiveMs: now - 4 * 60_000 }),
     ],
     updatedAt: now,
   };
